@@ -422,8 +422,10 @@ mod tests {
         assert_eq!(segments("foo-bar,", WrapMode::Word, 5), vec!["foo-", "bar,"]);
         // leading hyphen or double hyphen flag is not in the middle of a word
         assert_eq!(segments("--flag-arg", WrapMode::Word, 7), vec!["--flag-", "arg"]);
-        assert_eq!(segments("--flag", WrapMode::Word, 5), vec!["--flag"]);
-        assert_eq!(segments("-item", WrapMode::Word, 5), vec!["-item"]);
+        assert_eq!(segments("aa --flag", WrapMode::Word, 8), vec!["aa ", "--flag"]);
+        assert_eq!(segments("aa -item", WrapMode::Word, 6), vec!["aa ", "-item"]);
+        // an oversized word still splits at grapheme boundaries (`WrapMode::Word` contract)
+        assert_eq!(segments("--flag", WrapMode::Word, 5), vec!["--fla", "g"]);
     }
 
     fn list_indent(line: &str) -> usize {

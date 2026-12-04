@@ -22,16 +22,15 @@ The fork is **upstream + one patch**: `vendor/patches/tui-textarea-2.patch`
 `TCT patch`). Never edit `vendor/tui-textarea-2` without regenerating the patch.
 
 ```sh
-scripts/vendor-textarea.sh check            # vendor/ == upstream + patch? newer upstream?
+scripts/vendor-textarea.sh check            # vendor/ == upstream + patch? its tests pass? newer upstream?
 scripts/vendor-textarea.sh refresh-patch    # after editing vendor/tui-textarea-2/src
 scripts/vendor-textarea.sh update [VER]     # bump: re-vendor VER (default latest) + re-apply patch
 ```
 
-Bumping upstream: `update` → resolve any `*.rej` → `refresh-patch` → `cargo test` → commit.
-The vendored crate is not a workspace member, so its own unit tests do not run with
-`cargo test`; run them on a copy (`cp -R vendor/tui-textarea-2 "$tmp" && cd "$tmp" && cargo test --features search`).
-Known failure: the hanging-indent patch breaks `wrap::tests::hyphen_in_middle_of_word_wraps_after_hyphen`
-(`--flag` at width 5 wraps as `--fla`/`g`; pristine upstream passes).
+Bumping upstream: `update` → resolve any `*.rej` → `refresh-patch` → `check` → `cargo test` → commit.
+The vendored crate is not a workspace member, so `cargo test` never runs its own tests (including
+the patch's); `check` runs them on a copy (`--features search`, as tct uses it). Run it after
+every edit under `vendor/`.
 
 If upstream ever ships hanging indent, undo grouping and the highlight fix, drop the fork: delete `vendor/`, restore the registry
 dependency in `Cargo.toml`, and remove the `set_wrap_continuation_indent` call in

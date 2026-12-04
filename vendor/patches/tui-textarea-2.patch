@@ -117,7 +117,7 @@ diff -ruN --exclude=.cargo-ok a/Cargo.toml.orig b/Cargo.toml.orig
 -rustdoc-args = ["--cfg", "docsrs"]
 diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
 --- a/src/highlight.rs	2006-07-24 03:21:28
-+++ b/src/highlight.rs	2026-12-04 11:16:20
++++ b/src/highlight.rs	2026-12-04 14:43:22
 @@ -2,43 +2,23 @@
  use crate::ratatui::text::{Line, Span};
  use crate::util::{num_digits, spaces};
@@ -526,7 +526,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
  
 diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
 --- a/src/history.rs	2006-07-24 03:21:28
-+++ b/src/history.rs	2026-12-04 11:16:20
++++ b/src/history.rs	2026-12-04 14:43:22
 @@ -120,6 +120,8 @@
      kind: EditKind,
      before: Pos,
@@ -705,7 +705,7 @@ diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
      #[test]
 diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
 --- a/src/screen_map.rs	2006-07-24 03:21:28
-+++ b/src/screen_map.rs	2026-12-04 11:16:20
++++ b/src/screen_map.rs	2026-12-04 14:43:22
 @@ -77,6 +77,7 @@
                  end_col: line.chars().count(),
                  first_in_row: true,
@@ -785,7 +785,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
              row: screen_idx,
 diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
 --- a/src/textarea.rs	2006-07-24 03:21:28
-+++ b/src/textarea.rs	2026-12-04 11:16:20
++++ b/src/textarea.rs	2026-12-04 14:43:22
 @@ -219,6 +219,7 @@
      search: Search,
      alignment: Alignment,
@@ -863,7 +863,7 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
          };
 diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
 --- a/src/widget.rs	2006-07-24 03:21:28
-+++ b/src/widget.rs	2026-12-04 11:16:20
++++ b/src/widget.rs	2026-12-04 14:43:22
 @@ -105,7 +105,15 @@
          let mut lines = Vec::with_capacity(bottom_row - top_row);
          for row in &screen_lines[top_row..bottom_row] {
@@ -883,7 +883,7 @@ diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
      }
 diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
 --- a/src/wrap.rs	2006-07-24 03:21:28
-+++ b/src/wrap.rs	2026-12-04 11:16:20
++++ b/src/wrap.rs	2026-12-04 14:43:22
 @@ -31,8 +31,13 @@
      pub end_col: usize,
      pub first_in_row: bool,
@@ -1039,7 +1039,7 @@ diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
      units
  }
  
-@@ -311,5 +389,79 @@
+@@ -311,5 +389,81 @@
      fn tab_width_is_accounted_for_in_wrap() {
          let have = segments("\tX", WrapMode::WordOrGlyph, 2);
          assert_eq!(have, vec!["\t", "X"]);
@@ -1076,8 +1076,10 @@ diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
 +        assert_eq!(segments("foo-bar,", WrapMode::Word, 5), vec!["foo-", "bar,"]);
 +        // leading hyphen or double hyphen flag is not in the middle of a word
 +        assert_eq!(segments("--flag-arg", WrapMode::Word, 7), vec!["--flag-", "arg"]);
-+        assert_eq!(segments("--flag", WrapMode::Word, 5), vec!["--flag"]);
-+        assert_eq!(segments("-item", WrapMode::Word, 5), vec!["-item"]);
++        assert_eq!(segments("aa --flag", WrapMode::Word, 8), vec!["aa ", "--flag"]);
++        assert_eq!(segments("aa -item", WrapMode::Word, 6), vec!["aa ", "-item"]);
++        // an oversized word still splits at grapheme boundaries (`WrapMode::Word` contract)
++        assert_eq!(segments("--flag", WrapMode::Word, 5), vec!["--fla", "g"]);
 +    }
 +
 +    fn list_indent(line: &str) -> usize {

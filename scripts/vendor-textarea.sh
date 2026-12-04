@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Maintain the vendored fork of tui-textarea-2 (see vendor/README.md).
 #
-#   scripts/vendor-textarea.sh check            vendor/ == pristine upstream + patch? any newer upstream?
+#   scripts/vendor-textarea.sh check            vendor/ == pristine upstream + patch? its tests pass? any newer upstream?
 #   scripts/vendor-textarea.sh refresh-patch    regenerate the patch from the current vendor/ edits
 #   scripts/vendor-textarea.sh update [VERSION] re-vendor VERSION (default: latest) and re-apply the patch
 #
@@ -53,6 +53,9 @@ case "${1:-}" in
       exit 1
     fi
     echo "OK: vendor/$CRATE == upstream $v + vendor/patches/$CRATE.patch"
+    # Not a workspace member, so `cargo test` never runs the crate's own tests (incl. the patch's).
+    (cd "$TMP/c" && CARGO_TARGET_DIR="$TMP/target" cargo test --quiet --features search)
+    echo "OK: vendor/$CRATE tests pass"
     latest="$(latest_version || true)"
     if [ -n "$latest" ] && [ "$latest" != "$v" ]; then
       echo "NOTE: upstream has $latest (vendored $v). Run: scripts/vendor-textarea.sh update"
@@ -81,7 +84,7 @@ case "${1:-}" in
     rm -rf "$VENDOR"
     mkdir -p "$VENDOR"
     cp -R "$TMP/new/." "$VENDOR"
-    echo "Vendored $new with patch applied. Now run: scripts/vendor-textarea.sh refresh-patch && cargo test"
+    echo "Vendored $new with patch applied. Now run: scripts/vendor-textarea.sh refresh-patch && scripts/vendor-textarea.sh check && cargo test"
     ;;
   *)
     sed -n '2,8p' "$0"
