@@ -48,7 +48,12 @@ impl TextAreaInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::style::Modifier;
+    use ratatui::widgets::Widget;
     use ratatui::{Terminal, backend::TestBackend};
+    use tui_textarea::CursorMove;
 
     /// `width` is the wrap width: the widget keeps one more column for the caret.
     fn render_rows(text: &str, width: u16, cursor_end: bool) -> Vec<String> {
@@ -271,5 +276,67 @@ mod tests {
         let rows = render_rows("foo-bar,", 5, false);
         assert_eq!(rows[0].trim_end(), "foo-");
         assert_eq!(rows[1].trim_end(), "bar,");
+    }
+
+    // Overlapping highlights (vendor patch: layers instead of a style stack).
+
+    /// Per cell of row 0: background and modifiers.
+    fn cell_styles(input: &TextAreaInput, width: u16) -> Vec<(Color, Modifier)> {
+        let area = Rect::new(0, 0, width, 1);
+        let mut buf = Buffer::empty(area);
+        (&input.textarea).render(area, &mut buf);
+        (0..width)
+            .map(|x| (buf[(x, 0)].bg, buf[(x, 0)].modifier))
+            .collect()
+    }
+
+    fn select(input: &mut TextAreaInput, from: u16, to: u16) {
+        input.textarea.move_cursor(CursorMove::Jump(0, from));
+        input.textarea.start_selection();
+        input.textarea.move_cursor(CursorMove::Jump(0, to));
+    }
+
+    #[test]
+    fn a_selection_crossing_a_custom_highlight_shows_both() {
+        let mut input = TextAreaInput::from_initial("0123456789abcdef");
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        input.textarea.custom_highlight(((0, 0), (0, 10)), bold, 5);
+        input
+            .textarea
+            .set_selection_style(Style::default().bg(Color::Blue));
+        select(&mut input, 5, 15);
+        let cells = cell_styles(&input, 17); // one column more for the caret
+        let (b, n, sel, reset) = (Modifier::BOLD, Modifier::empty(), Color::Blue, Color::Reset);
+        assert_eq!(cells[..5], [(reset, b); 5], "before the selection");
+        assert_eq!(cells[5..10], [(sel, b); 5], "selection over the highlight");
+        assert_eq!(
+            cells[10..15],
+            [(sel, n); 5],
+            "selection after the highlight"
+        );
+        assert_eq!(cells[15], (reset, Modifier::REVERSED), "cursor");
+    }
+
+    #[test]
+    fn a_search_match_crossing_a_custom_highlight_shows_both() {
+        let mut input = TextAreaInput::from_initial("abcdef");
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        input.textarea.custom_highlight(((0, 0), (0, 3)), bold, 5);
+        input.textarea.set_search_pattern("cde").unwrap();
+        input.textarea.move_cursor(CursorMove::End);
+        let cells = cell_styles(&input, 7);
+        let (b, n) = (Modifier::BOLD, Modifier::empty());
+        let search = Color::Blue; // `from_initial`'s search style
+        assert_eq!(
+            cells[..5],
+            [
+                (Color::Reset, b),
+                (Color::Reset, b),
+                (search, b),
+                (search, n),
+                (search, n),
+            ]
+        );
+        assert_eq!(cells[5], (Color::Reset, n));
     }
 }

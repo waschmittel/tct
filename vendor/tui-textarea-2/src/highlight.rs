@@ -2,43 +2,23 @@ use crate::ratatui::style::Style;
 use crate::ratatui::text::{Line, Span};
 use crate::util::{num_digits, spaces};
 use std::borrow::Cow;
-use std::cmp::Ordering;
 use unicode_width::UnicodeWidthChar as _;
 
-enum Boundary {
-    Cursor(Style),
-    Select(Style),
-    #[cfg(feature = "search")]
-    Search(Style),
-    Custom(Style, u8), // style, priority
-    End,
-}
+// TCT patch: highlights are layers over byte ranges, resolved per segment, instead of a
+// push/pop style stack (which mis-styled partially overlapping ranges, e.g. a selection
+// crossing a custom highlight). Higher ranks are on top; each layer patches the ones below
+// (`Style::patch`), except the cursor, which stays opaque.
+const RANK_CURSOR: u8 = 30;
+#[cfg(feature = "search")]
+const RANK_SEARCH: u8 = 20;
+const RANK_SELECT: u8 = 10;
 
-impl Boundary {
-    fn cmp(&self, other: &Boundary) -> Ordering {
-        fn rank(b: &Boundary) -> u8 {
-            match b {
-                Boundary::Cursor(_) => 30,
-                #[cfg(feature = "search")]
-                Boundary::Search(_) => 20,
-                Boundary::Select(_) => 10,
-                Boundary::Custom(_, p) => *p,
-                Boundary::End => 0,
-            }
-        }
-        rank(self).cmp(&rank(other))
-    }
-
-    fn style(&self) -> Option<Style> {
-        match self {
-            Boundary::Cursor(s) => Some(*s),
-            Boundary::Select(s) => Some(*s),
-            #[cfg(feature = "search")]
-            Boundary::Search(s) => Some(*s),
-            Boundary::Custom(s, _) => Some(*s),
-            Boundary::End => None,
-        }
-    }
+struct Layer {
+    start: usize,
+    end: usize,
+    style: Style,
+    rank: u8,
+    opaque: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +87,7 @@ impl DisplayTextBuilder {
 pub struct LineHighlighter<'a> {
     line: &'a str,
     spans: Vec<Span<'a>>,
-    boundaries: Vec<(Boundary, usize)>,
+    layers: Vec<Layer>,
     style_begin: Style,
     cursor_at_end: bool,
     cursor_cell: CursorCellRender,
@@ -128,7 +108,7 @@ impl<'a> LineHighlighter<'a> {
         Self {
             line,
             spans: vec![],
-            boundaries: vec![],
+            layers: vec![],
             style_begin: Style::default(),
             cursor_at_end: false,
             cursor_cell: cursor_cell.into(),
@@ -152,9 +132,13 @@ impl<'a> LineHighlighter<'a> {
     pub fn cursor_line(&mut self, cursor_col: usize, style: Style) {
         if let Some((start, c)) = self.line.char_indices().nth(cursor_col) {
             if let CursorCellRender::Draw(cursor_style) = self.cursor_cell {
-                self.boundaries
-                    .push((Boundary::Cursor(cursor_style), start));
-                self.boundaries.push((Boundary::End, start + c.len_utf8()));
+                self.layers.push(Layer {
+                    start,
+                    end: start + c.len_utf8(),
+                    style: cursor_style,
+                    rank: RANK_CURSOR,
+                    opaque: true,
+                });
             }
         } else {
             self.cursor_at_end = true;
@@ -169,10 +153,19 @@ impl<'a> LineHighlighter<'a> {
     #[cfg(feature = "search")]
     pub fn search(&mut self, matches: impl Iterator<Item = (usize, usize)>, style: Style) {
         for (start, end) in matches {
-            if start != end {
-                self.boundaries.push((Boundary::Search(style), start));
-                self.boundaries.push((Boundary::End, end));
-            }
+            self.push_layer(start, end, style, RANK_SEARCH);
+        }
+    }
+
+    fn push_layer(&mut self, start: usize, end: usize, style: Style, rank: u8) {
+        if start < end {
+            self.layers.push(Layer {
+                start,
+                end,
+                style,
+                rank,
+                opaque: false,
+            });
         }
     }
 
@@ -184,7 +177,8 @@ impl<'a> LineHighlighter<'a> {
         start_off: usize,
         end_row: usize,
         end_off: usize,
-        boundary: Boundary,
+        style: Style,
+        rank: u8,
     ) {
         let (start, end) = if current_row == start_row {
             if start_row == end_row {
@@ -201,10 +195,7 @@ impl<'a> LineHighlighter<'a> {
         } else {
             return;
         };
-        if start != end {
-            self.boundaries.push((boundary, start));
-            self.boundaries.push((Boundary::End, end));
-        }
+        self.push_layer(start, end, style, rank);
     }
 
     pub fn selection(
@@ -221,16 +212,13 @@ impl<'a> LineHighlighter<'a> {
             start_off,
             end_row,
             end_off,
-            Boundary::Select(self.select_style),
+            self.select_style,
+            RANK_SELECT,
         );
     }
 
     pub fn selection_segment(&mut self, start_off: usize, end_off: usize, select_at_end: bool) {
-        if start_off < end_off {
-            self.boundaries
-                .push((Boundary::Select(self.select_style), start_off));
-            self.boundaries.push((Boundary::End, end_off));
-        }
+        self.push_layer(start_off, end_off, self.select_style, RANK_SELECT);
         if select_at_end {
             self.select_at_end = true;
         }
@@ -250,7 +238,8 @@ impl<'a> LineHighlighter<'a> {
             start_off,
             end_row,
             end_off,
-            Boundary::Custom(style, priority),
+            style,
+            priority,
         );
     }
 
@@ -258,7 +247,7 @@ impl<'a> LineHighlighter<'a> {
         let Self {
             line,
             mut spans,
-            mut boundaries,
+            mut layers,
             tab_len,
             style_begin,
             cursor_cell,
@@ -269,7 +258,7 @@ impl<'a> LineHighlighter<'a> {
         } = self;
         let mut builder = DisplayTextBuilder::new(tab_len, mask);
 
-        if boundaries.is_empty() {
+        if layers.is_empty() {
             let built = builder.build(line);
             if !built.is_empty() {
                 spans.push(Span::styled(built, style_begin));
@@ -287,31 +276,29 @@ impl<'a> LineHighlighter<'a> {
             return Line::from(spans);
         }
 
-        boundaries.sort_unstable_by(|(l, i), (r, j)| match i.cmp(j) {
-            Ordering::Equal => l.cmp(r),
-            o => o,
-        });
-
-        let mut style = style_begin;
-        let mut start = 0;
-        let mut stack = vec![];
-
-        for (next_boundary, end) in boundaries {
-            if start < end {
-                spans.push(Span::styled(builder.build(&line[start..end]), style));
-            }
-
-            style = if let Some(s) = next_boundary.style() {
-                stack.push(style);
-                s
-            } else {
-                stack.pop().unwrap_or(style_begin)
-            };
-            start = end;
-        }
-
-        if start != line.len() {
-            spans.push(Span::styled(builder.build(&line[start..]), style));
+        // Cut the line at every layer edge: each segment is then inside or outside of
+        // every layer as a whole. Stable sort: equal ranks stack in insertion order.
+        layers.sort_by_key(|l| l.rank);
+        let mut cuts: Vec<usize> = layers
+            .iter()
+            .flat_map(|l| [l.start, l.end])
+            .chain([0, line.len()])
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        for seg in cuts.windows(2) {
+            let (start, end) = (seg[0], seg[1]);
+            let style = layers
+                .iter()
+                .filter(|l| l.start <= start && end <= l.end)
+                .fold(style_begin, |below, l| {
+                    if l.opaque {
+                        l.style
+                    } else {
+                        below.patch(l.style)
+                    }
+                });
+            spans.push(Span::styled(builder.build(&line[start..end]), style));
         }
 
         if cursor_at_end {
@@ -332,7 +319,7 @@ impl<'a> LineHighlighter<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ratatui::style::Color;
+    use crate::ratatui::style::{Color, Modifier};
     use std::fmt::Debug;
     use unicode_width::UnicodeWidthStr as _;
 
@@ -671,6 +658,149 @@ mod tests {
                     lh
                 },
                 &[("a", LINE), ("b", CUR), ("c", LINE)][..],
+            ),
+        ];
+
+        for (what, lh, want) in tests {
+            assert_spans(lh, want, what);
+        }
+    }
+
+    // TCT patch: overlapping layers.
+    const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
+    const GREEN: Style = Style::new().fg(Color::Green);
+
+    #[test]
+    fn into_spans_partially_overlapping_layers() {
+        let tests = [
+            (
+                "selection crosses the end of a custom highlight",
+                {
+                    let mut lh = LineHighlighter::new("0123456789abcdef", CUR, 4, None, SEL);
+                    lh.custom(0, ((0, 0), (0, 10)), BOLD, 5);
+                    lh.selection(0, 0, 5, 0, 15);
+                    lh
+                },
+                &[
+                    ("01234", BOLD),
+                    ("56789", BOLD.patch(SEL)),
+                    ("abcde", SEL),
+                    ("f", DEFAULT),
+                ][..],
+            ),
+            (
+                "selection crosses the start of a custom highlight",
+                {
+                    let mut lh = LineHighlighter::new("abcdef", CUR, 4, None, SEL);
+                    lh.selection(0, 0, 0, 0, 3);
+                    lh.custom(0, ((0, 2), (0, 5)), GREEN, 5);
+                    lh
+                },
+                &[
+                    ("ab", SEL),
+                    ("c", GREEN.patch(SEL)),
+                    ("de", GREEN),
+                    ("f", DEFAULT),
+                ][..],
+            ),
+            (
+                "custom highlights overlap; the higher priority is on top",
+                {
+                    let mut lh = LineHighlighter::new("abcdef", CUR, 4, None, SEL);
+                    lh.custom(0, ((0, 2), (0, 6)), Style::new().fg(Color::Red), 7);
+                    lh.custom(0, ((0, 0), (0, 4)), GREEN.patch(BOLD), 6);
+                    lh
+                },
+                &[
+                    ("ab", GREEN.patch(BOLD)),
+                    (
+                        "cd",
+                        Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+                    ),
+                    ("ef", Style::new().fg(Color::Red)),
+                ][..],
+            ),
+            (
+                "equal priorities stack in insertion order",
+                {
+                    let mut lh = LineHighlighter::new("abc", CUR, 4, None, SEL);
+                    lh.custom(0, ((0, 0), (0, 2)), GREEN, 5);
+                    lh.custom(0, ((0, 1), (0, 3)), Style::new().fg(Color::Red), 5);
+                    lh
+                },
+                &[
+                    ("a", GREEN),
+                    ("b", Style::new().fg(Color::Red)),
+                    ("c", Style::new().fg(Color::Red)),
+                ][..],
+            ),
+            (
+                "the cursor is opaque over custom highlight and selection",
+                {
+                    let mut lh = LineHighlighter::new("abc", CUR, 4, None, SEL);
+                    lh.cursor_line(1, LINE);
+                    lh.custom(0, ((0, 0), (0, 3)), BOLD, 5);
+                    lh.selection(0, 0, 1, 0, 3);
+                    lh
+                },
+                &[
+                    ("a", LINE.patch(BOLD)),
+                    ("b", CUR),
+                    ("c", LINE.patch(BOLD).patch(SEL)),
+                ][..],
+            ),
+            (
+                "a custom highlight above the cursor patches it",
+                {
+                    let mut lh = LineHighlighter::new("ab", CUR, 4, None, SEL);
+                    lh.cursor_line(0, LINE);
+                    lh.custom(0, ((0, 0), (0, 2)), BOLD, 40);
+                    lh
+                },
+                &[("a", CUR.patch(BOLD)), ("b", LINE.patch(BOLD))][..],
+            ),
+            #[cfg(feature = "search")]
+            (
+                "search match crosses selection and custom highlight",
+                {
+                    let mut lh = LineHighlighter::new("abcdef", CUR, 4, None, SEL);
+                    lh.custom(0, ((0, 0), (0, 3)), BOLD, 5);
+                    lh.selection(0, 0, 4, 0, 6);
+                    lh.search([(2, 5)].into_iter(), SEARCH);
+                    lh
+                },
+                &[
+                    ("ab", BOLD),
+                    ("c", BOLD.patch(SEARCH)),
+                    ("d", SEARCH),
+                    ("e", SEL.patch(SEARCH)),
+                    ("f", SEL),
+                ][..],
+            ),
+            (
+                "tabs keep their width across layer edges",
+                {
+                    let mut lh = LineHighlighter::new("a\tb\tc", CUR, 4, None, SEL);
+                    lh.custom(0, ((0, 0), (0, 2)), BOLD, 5);
+                    lh.selection(0, 0, 1, 0, 4);
+                    lh
+                },
+                &[
+                    ("a", BOLD),
+                    ("   ", BOLD.patch(SEL)),
+                    ("b   ", SEL),
+                    ("c", DEFAULT),
+                ][..],
+            ),
+            (
+                "multi-row selection over a custom highlight keeps the end-of-line cell",
+                {
+                    let mut lh = LineHighlighter::new("abc", CUR, 4, None, SEL);
+                    lh.custom(1, ((1, 0), (1, 2)), GREEN, 5);
+                    lh.selection(1, 0, 0, 2, 0);
+                    lh
+                },
+                &[("ab", GREEN.patch(SEL)), ("c", SEL), (" ", SEL)][..],
             ),
         ];
 
