@@ -117,11 +117,12 @@ src/
     search_bar.rs    # Search input bar
     status_bar.rs    # Mode + hints + status messages
     markdown/        # Markdown read view; never moves characters (ADR-0015)
-      mod.rs         # MarkdownRenderer
+      mod.rs         # MarkdownRenderer: layout of classified lines (wrap, glyph substitution)
+      classify.rs    # Source line -> styled byte ranges (`Run`, `Glyph`, `Layout`), block state
       table.rs       # Pipe tables, matrix tables
       quote.rs       # Citations, `>>>` quotes, alerts, list indent
       wrap.rs        # Span wrapping with hanging indent
-      inline.rs      # Inline styling (bold, code, footnotes)
+      inline.rs      # Line/inline runs (headings, lists, bold, code, footnotes)
     theme.rs         # Color theme
     snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/
     widgets/

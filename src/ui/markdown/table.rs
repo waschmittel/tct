@@ -1,5 +1,5 @@
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use unicode_width::UnicodeWidthStr;
 
 use super::*;
@@ -22,25 +22,42 @@ pub fn widest_table_line<'a>(lines: impl IntoIterator<Item = &'a str>) -> usize 
         .unwrap_or(0)
 }
 
-/// A pipe table drawn with box-drawing pipes: re-aligned to its cells, never
-/// wrapped, and no extra rows — the delimiter row becomes the rule under the header.
+/// A pipe table re-aligned to its cells (box pipes are glyph substitutions),
+/// never wrapped, and no extra rows — the delimiter row becomes the rule
+/// under the header.
 pub(super) fn render_table(block: &[&str], accent: Color) -> Vec<Line<'static>> {
     let owned: Vec<String> = block.iter().map(|l| l.to_string()).collect();
     let Some(table) = Table::parse(&owned) else {
-        return block
-            .iter()
-            .map(|l| Line::from(highlight_line(l, accent)))
-            .collect();
+        return layout_all(block, &classify_table(block, accent));
     };
-    let matrix = table.is_matrix();
-    table
-        .render()
-        .lines
+    let rendered = table.render().lines;
+    let rendered: Vec<&str> = rendered.iter().map(String::as_str).collect();
+    layout_all(&rendered, &table_rows(&rendered, table.is_matrix(), accent))
+}
+
+fn layout_all(lines: &[&str], styled: &[StyledLine]) -> Vec<Line<'static>> {
+    lines
+        .iter()
+        .zip(styled)
+        .flat_map(|(line, styled)| layout(line, styled, 0))
+        .collect()
+}
+
+/// Runs of a table's lines: line 1 is the rule under the header.
+pub(super) fn table_rows(lines: &[&str], matrix: bool, accent: Color) -> Vec<StyledLine> {
+    lines
         .iter()
         .enumerate()
-        .map(|(i, line)| match i {
-            1 => rule_line(line, matrix),
-            _ => row_line(line, i == 0, matrix, accent),
+        .map(|(i, line)| StyledLine {
+            runs: match i {
+                1 => vec![Run::glyph(
+                    0..line.len(),
+                    border_style(),
+                    Glyph::Rule { matrix },
+                )],
+                _ => row_runs(line, i == 0, matrix, accent),
+            },
+            layout: Layout::Verbatim,
         })
         .collect()
 }
@@ -51,42 +68,41 @@ pub(super) fn border_style() -> Style {
 
 /// One table row. In a matrix (empty top-left cell) the first column is bold
 /// like the header, and the outer borders are blank (spaces).
-pub(super) fn row_line(line: &str, header: bool, matrix: bool, accent: Color) -> Line<'static> {
-    let mut spans = Vec::new();
+fn row_runs(line: &str, header: bool, matrix: bool, accent: Color) -> Vec<Run> {
+    let mut runs = Vec::new();
     let mut pipes = 0; // unescaped pipes seen so far; the first cell sits after pipe 1
     let total = unescaped_pipes(line);
-    for span in highlight_line(line, accent) {
-        let mut text = String::new();
-        let mut escaped = false;
-        let bold = |pipes: usize| header || (matrix && pipes == 1);
-        let styled = |pipes: usize| {
-            if bold(pipes) {
-                span.style.add_modifier(Modifier::BOLD)
+    for run in line_runs(line, accent) {
+        let style = |pipes: usize| {
+            if header || (matrix && pipes == 1) {
+                run.style.add_modifier(Modifier::BOLD)
             } else {
-                span.style
+                run.style
             }
         };
-        for c in span.content.chars() {
+        let mut text = run.range.start;
+        let mut escaped = false;
+        for (i, c) in line[run.range.clone()].char_indices() {
+            let i = run.range.start + i;
             if c == '|' && !escaped {
-                if !text.is_empty() {
-                    spans.push(Span::styled(std::mem::take(&mut text), styled(pipes)));
+                if text < i {
+                    runs.push(Run::glyph(text..i, style(pipes), run.glyph));
                 }
                 pipes += 1;
-                if matrix && (pipes == 1 || pipes == total) {
-                    spans.push(Span::raw(" "));
+                runs.push(if matrix && (pipes == 1 || pipes == total) {
+                    Run::glyph(i..i + 1, Style::default(), Glyph::Blank)
                 } else {
-                    spans.push(Span::styled("│", border_style()));
-                }
-            } else {
-                text.push(c);
+                    Run::glyph(i..i + 1, border_style(), Glyph::Pipe)
+                });
+                text = i + 1;
             }
             escaped = c == '\\' && !escaped;
         }
-        if !text.is_empty() {
-            spans.push(Span::styled(text, styled(pipes)));
+        if text < run.range.end {
+            runs.push(Run::glyph(text..run.range.end, style(pipes), run.glyph));
         }
     }
-    Line::from(spans)
+    runs
 }
 
 fn unescaped_pipes(line: &str) -> usize {
@@ -101,11 +117,10 @@ fn unescaped_pipes(line: &str) -> usize {
 
 /// The rule under the header. A matrix has no outer borders, so its rule has
 /// no corners either.
-pub(super) fn rule_line(line: &str, matrix: bool) -> Line<'static> {
+pub(super) fn rule_text(line: &str, matrix: bool) -> String {
     let first = line.find('|');
     let last = line.rfind('|');
-    let text: String = line
-        .char_indices()
+    line.char_indices()
         .map(|(i, c)| match c {
             '|' if matrix && (Some(i) == first || Some(i) == last) => '─',
             '|' if Some(i) == first => '├',
@@ -114,6 +129,5 @@ pub(super) fn rule_line(line: &str, matrix: bool) -> Line<'static> {
             ' ' if first.is_none_or(|f| i < f) => ' ',
             _ => '─',
         })
-        .collect();
-    Line::from(Span::styled(text, border_style()))
+        .collect()
 }

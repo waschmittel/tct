@@ -1,8 +1,15 @@
 use super::*;
-use unicode_width::UnicodeWidthStr;
+use ratatui::style::{Modifier, Style};
+
+use crate::alert::Alert;
 
 fn render(text: &str, accent: Color, width: usize) -> Rendered {
     MarkdownRenderer::new(text, width, accent).render()
+}
+
+/// The read view's spans for a single plain line.
+fn highlight_line(line: &str, accent: Color) -> Vec<Span<'static>> {
+    spans(line, &line_runs(line, accent))
 }
 
 fn text(line: &Line) -> String {
@@ -436,4 +443,219 @@ fn indent_wider_than_width_still_shows_the_last_words() {
     let lines = render_texts("          - one two three four five six", 12);
     assert_fits(&lines, 12);
     assert!(lines.last().unwrap().contains("six"));
+}
+
+// --- Classification (shared by the read view and the editor) ---
+
+/// Documents that exercise every block kind, plus pseudo-random markup soup.
+fn classify_corpus() -> Vec<String> {
+    const PIECES: &[&str] = &[
+        "# ",
+        "## ",
+        "- ",
+        "* ",
+        "1. ",
+        "  ",
+        "\t",
+        "> ",
+        ">> ",
+        ">>>",
+        ">>> [!note]",
+        "> [!warning]",
+        "```",
+        "|",
+        "| a |",
+        "|:-|-:|",
+        "|  | x |",
+        "\\|",
+        "**",
+        "*",
+        "***",
+        "~~",
+        "`",
+        "[^1]",
+        "[^1]: ",
+        "word",
+        "日本語",
+        "ä",
+        "😀",
+        "e\u{301}",
+        "\u{3000}",
+        ". ",
+    ];
+    let mut docs = vec![
+        include_str!("../../../docs/user-guide.md").to_string(),
+        include_str!("../../../README.md").to_string(),
+    ];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as usize
+    };
+    for _ in 0..2000 {
+        let doc = (0..1 + next() % 8)
+            .map(|_| {
+                (0..next() % 9)
+                    .map(|_| PIECES[next() % PIECES.len()])
+                    .collect::<Vec<_>>()
+                    .join(if next() % 3 == 0 { " " } else { "" })
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        docs.push(doc);
+    }
+    docs
+}
+
+#[test]
+fn classify_covers_every_line_gaplessly_on_char_boundaries() {
+    for doc in classify_corpus() {
+        let lines: Vec<&str> = doc.lines().collect();
+        let styled = classify(&lines, Color::Cyan);
+        assert_eq!(styled.len(), lines.len(), "one entry per line: {doc:?}");
+        for (line, styled) in lines.iter().zip(&styled) {
+            let mut at = 0;
+            for run in &styled.runs {
+                assert_eq!(
+                    run.range.start, at,
+                    "gap or overlap in {line:?}: {styled:?}"
+                );
+                assert!(run.range.start <= run.range.end, "{line:?}: {styled:?}");
+                assert!(line.is_char_boundary(run.range.end), "{line:?}: {styled:?}");
+                at = run.range.end;
+            }
+            assert_eq!(
+                at,
+                line.len(),
+                "runs end before the line: {line:?}: {styled:?}"
+            );
+        }
+    }
+}
+
+/// The style of every char of a classified source line.
+fn source_styles(line: &str, styled: &StyledLine) -> Vec<Style> {
+    styled
+        .runs
+        .iter()
+        .flat_map(|r| std::iter::repeat_n(r.style, line[r.range.clone()].chars().count()))
+        .collect()
+}
+
+fn visual_styles(line: &Line) -> Vec<Style> {
+    line.spans
+        .iter()
+        .flat_map(|s| std::iter::repeat_n(s.style, s.content.chars().count()))
+        .collect()
+}
+
+#[test]
+fn classify_styles_match_the_read_view_char_for_char() {
+    // A table in its canonical (already aligned) form renders unchanged.
+    let table: Vec<String> = ["| a | **bb** |", "|:-|-:|", "| `ccc` | d[^1] |"]
+        .map(String::from)
+        .to_vec();
+    let table = crate::insert::table::Table::parse(&table)
+        .unwrap()
+        .render()
+        .lines;
+    let matrix: Vec<String> = ["|  | x |", "|---|---|", "| row | 1 |"]
+        .map(String::from)
+        .to_vec();
+    let matrix = crate::insert::table::Table::parse(&matrix)
+        .unwrap()
+        .render()
+        .lines;
+    let doc = [
+        "# Title",
+        "Some **bold**, *italic*, ***both***, ~~gone~~, `code` and a ref[^1].",
+        "  - nested *item*",
+        "12. numbered",
+        "> quoted *text*",
+        "> [!warning]",
+        "> careful",
+        "",
+        ">>> [!tip]",
+        "inside the alert",
+        ">>>",
+        ">>>",
+        "plain quote",
+        ">>>",
+        "```rust",
+        "let x = **not bold**;",
+        "",
+        "```",
+        &table.join("\n"),
+        "",
+        &matrix.join("\n"),
+        "[^1]: The *note*.",
+    ]
+    .join("\n");
+    let lines: Vec<&str> = doc.lines().collect();
+    let styled = classify(&lines, Color::Cyan);
+    let rendered = render(&doc, Color::Cyan, 200);
+    assert_eq!(
+        rendered.lines().len(),
+        lines.len(),
+        "nothing wraps at width 200"
+    );
+    let mut in_code = false;
+    for ((line, styled), visual) in lines.iter().zip(&styled).zip(rendered.lines()) {
+        let mut want = source_styles(line, styled);
+        if in_code && !line.starts_with("```") {
+            // The read view indents code-block lines by two.
+            want.splice(0..0, [styled.runs[0].style; 2]);
+        }
+        in_code ^= line.starts_with("```");
+        assert_eq!(visual_styles(visual), want, "styles differ on {line:?}");
+    }
+}
+
+#[test]
+fn classify_styles_table_source_lines_in_place() {
+    let lines = ["| a | b |", "|---|---|", "| c | d |"];
+    let styled = classify(&lines, Color::Cyan);
+    let pipes = |i: usize| -> Vec<usize> {
+        styled[i]
+            .runs
+            .iter()
+            .filter(|r| r.glyph == Glyph::Pipe)
+            .map(|r| r.range.start)
+            .collect()
+    };
+    assert_eq!(pipes(0), [0, 4, 8]);
+    assert_eq!(pipes(2), [0, 4, 8]);
+    assert_eq!(styled[1].runs.len(), 1);
+    assert_eq!(styled[1].runs[0].glyph, Glyph::Rule { matrix: false });
+    let header_bold = styled[0]
+        .runs
+        .iter()
+        .filter(|r| r.glyph == Glyph::Text && !lines[0][r.range.clone()].trim().is_empty())
+        .all(|r| r.style.add_modifier.contains(Modifier::BOLD));
+    assert!(header_bold, "{:?}", styled[0]);
+    assert!(styled.iter().all(|s| s.layout == Layout::Verbatim));
+
+    // A matrix's outer pipes are blanked; an unparsable block stays plain text.
+    let styled = classify(&["|  | x |", "|---|---|", "| r | 1 |"], Color::Cyan);
+    let glyphs: Vec<Glyph> = styled[2].runs.iter().map(|r| r.glyph).collect();
+    assert_eq!(glyphs.first(), Some(&Glyph::Blank));
+    assert_eq!(glyphs.last(), Some(&Glyph::Blank));
+}
+
+#[test]
+fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
+    let lines = ["> [!note] ", "\t- item", ">>> [!caution]", "x", ">>>"];
+    let styled = classify(&lines, Color::Cyan);
+    let tag = &styled[0].runs.last().unwrap();
+    assert_eq!(tag.glyph, Glyph::AlertTag(Alert::Note));
+    assert_eq!(&lines[0][tag.range.clone()], "[!note] ");
+    assert_eq!(styled[1].runs[0].glyph, Glyph::Blank);
+    assert_eq!(&lines[1][styled[1].runs[0].range.clone()], "\t");
+    assert_eq!(styled[1].layout, Layout::Wrap { indent: 3 });
+    let fence = &styled[2].runs[1];
+    assert_eq!(fence.glyph, Glyph::AlertTag(Alert::Caution));
+    assert_eq!(&lines[2][fence.range.clone()], "[!caution]");
+    assert_eq!(styled[3].runs[0].style.fg, Some(Alert::Caution.tui_color()));
 }

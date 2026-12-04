@@ -1,7 +1,3 @@
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
-
 use crate::alert::Alert;
 
 /// Detect leading list-marker (bullet or numbered) or citation indent so wrapped
@@ -49,14 +45,6 @@ pub(crate) fn quote_alert(line: &str) -> Option<Alert> {
         return None;
     }
     Alert::parse(&trimmed[marker..])
-}
-
-/// The tag line of an alert, shown as the kind in capitals, in the width of the tag.
-pub(super) fn alert_header(alert: Alert, tag: &str, color: Color) -> Span<'static> {
-    Span::styled(
-        alert.header(tag.trim_end().width()),
-        Style::default().fg(color).add_modifier(Modifier::BOLD),
-    )
 }
 
 /// Parse citation/blockquote marker length in `trimmed` (e.g. `> `, `>> `, `> > `).

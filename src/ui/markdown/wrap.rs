@@ -1,5 +1,6 @@
 use ratatui::text::{Line, Span};
 
+#[cfg(test)]
 pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Line<'static>> {
     wrap_spans_with_indent(spans, max_width, 0)
 }

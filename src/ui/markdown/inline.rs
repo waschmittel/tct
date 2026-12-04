@@ -1,96 +1,65 @@
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Span;
 
 use super::*;
 
-pub(super) fn highlight_line(line: &str, accent: Color) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    let owned = line.to_string();
+const MARKER: Style = Style::new().fg(Color::DarkGray);
 
-    if owned.starts_with("```") {
-        spans.push(Span::styled(owned, Style::default().fg(Color::DarkGray)));
-        return spans;
+/// The runs of a line outside code blocks, quotes and tables: headings,
+/// footnote definitions, citations, list markers, then inline markup.
+pub(super) fn line_runs(line: &str, accent: Color) -> Vec<Run> {
+    let len = line.len();
+    if line.starts_with("```") {
+        return vec![Run::text(0..len, MARKER)];
     }
 
-    if let Some((_, marker, _)) = crate::footnote::def_start(&owned) {
-        let head: String = owned.chars().take(marker).collect();
-        let rest: String = owned.chars().skip(marker).collect();
-        spans.push(Span::styled(head, footnote_style()));
-        highlight_inline(&rest, &mut spans);
-        return spans;
+    let mut runs = Vec::new();
+    if let Some((_, marker, _)) = crate::footnote::def_start(line) {
+        let head = line.char_indices().nth(marker).map_or(len, |(i, _)| i);
+        runs.push(Run::text(0..head, footnote_style()));
+        inline_runs(line, head, &mut runs);
+        return runs;
     }
 
-    if let Some(stripped) = owned.strip_prefix("# ") {
-        spans.push(Span::styled(
-            "# ".to_string(),
-            Style::default().fg(Color::DarkGray),
-        ));
-        spans.push(Span::styled(
-            stripped.to_string(),
-            Style::default().fg(accent).add_modifier(Modifier::BOLD),
-        ));
-        return spans;
-    }
-    for prefix in &["## ", "### ", "#### ", "##### ", "###### "] {
-        if let Some(stripped) = owned.strip_prefix(prefix) {
-            spans.push(Span::styled(
-                prefix.to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            spans.push(Span::styled(
-                stripped.to_string(),
-                Style::default().fg(accent).add_modifier(Modifier::BOLD),
-            ));
-            return spans;
+    for prefix in ["# ", "## ", "### ", "#### ", "##### ", "###### "] {
+        if line.starts_with(prefix) {
+            let p = prefix.len();
+            let title = Style::default().fg(accent).add_modifier(Modifier::BOLD);
+            return vec![Run::text(0..p, MARKER), Run::text(p..len, title)];
         }
     }
 
-    let trimmed = owned.trim_start();
-    let indent = owned.len() - trimmed.len();
-    let indent_str = " ".repeat(indent);
+    let trimmed = line.trim_start();
+    let indent = len - trimmed.len();
+    let blank = Run::glyph(0..indent, Style::default(), Glyph::Blank);
 
     if let Some(marker_len) = citation_marker_len(trimmed) {
         if indent > 0 {
-            spans.push(Span::raw(indent_str));
+            runs.push(blank);
         }
-        spans.push(Span::styled(
-            trimmed[..marker_len].to_string(),
-            Style::default().fg(Color::Yellow),
-        ));
-        spans.push(Span::styled(
-            trimmed[marker_len..].to_string(),
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::ITALIC),
-        ));
-        return spans;
+        let quote = Style::default().fg(Color::Yellow);
+        let text = indent + marker_len;
+        runs.push(Run::text(indent..text, quote));
+        runs.push(Run::text(text..len, quote.add_modifier(Modifier::ITALIC)));
+        return runs;
     }
 
-    if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-        spans.push(Span::raw(indent_str));
-        spans.push(Span::styled(
-            trimmed[..2].to_string(),
-            Style::default().fg(accent),
-        ));
-        highlight_inline(&trimmed[2..], &mut spans);
-        return spans;
+    let marker_end = if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+        Some(indent + 2)
+    } else {
+        trimmed
+            .find(". ")
+            .filter(|&dot| trimmed[..dot].parse::<u64>().is_ok())
+            .map(|dot| indent + dot + 2)
+    };
+    if let Some(end) = marker_end {
+        runs.push(blank);
+        runs.push(Run::text(indent..end, Style::default().fg(accent)));
+        inline_runs(line, end, &mut runs);
+        return runs;
     }
 
-    if let Some(dot_pos) = trimmed.find(". ") {
-        let num_part = &trimmed[..dot_pos];
-        if num_part.parse::<u64>().is_ok() {
-            spans.push(Span::raw(indent_str));
-            spans.push(Span::styled(
-                trimmed[..dot_pos + 2].to_string(),
-                Style::default().fg(accent),
-            ));
-            highlight_inline(&trimmed[dot_pos + 2..], &mut spans);
-            return spans;
-        }
-    }
-
-    highlight_inline(&owned, &mut spans);
-    spans
+    inline_runs(line, 0, &mut runs);
+    runs
 }
 
 /// Footnote references and definition labels; the text itself stays as typed.
@@ -98,154 +67,87 @@ pub(super) fn footnote_style() -> Style {
     Style::default().fg(Color::Magenta)
 }
 
-pub(super) fn highlight_inline(text: &str, spans: &mut Vec<Span<'static>>) {
+/// Inline markup in `line[start..]`: footnote references, `***`, `**`, `~~`,
+/// `*`, and code spans; unmarked text becomes unstyled runs.
+pub(super) fn inline_runs(line: &str, start: usize, runs: &mut Vec<Run>) {
+    let text = &line[start..];
     let chars: Vec<char> = text.chars().collect();
+    // Byte offset in `line` of every char, plus the end.
+    let at: Vec<usize> = text
+        .char_indices()
+        .map(|(i, _)| start + i)
+        .chain([line.len()])
+        .collect();
+    let mut plain = 0; // first char of the pending unmarked text
     let mut i = 0;
-    let mut buf = String::new();
+
+    let flush = |runs: &mut Vec<Run>, from: usize, to: usize| {
+        if from < to {
+            runs.push(Run::text(at[from]..at[to], Style::default()));
+        }
+    };
 
     while i < chars.len() {
         if chars[i] == '['
             && let Some((len, _)) = crate::footnote::ref_at(&chars[i..])
         {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                chars[i..i + len].iter().collect::<String>(),
-                footnote_style(),
-            ));
+            flush(runs, plain, i);
+            runs.push(Run::text(at[i]..at[i + len], footnote_style()));
             i += len;
+            plain = i;
             continue;
         }
 
-        if i + 2 < chars.len()
-            && chars[i..i + 3] == ['*', '*', '*']
-            && let Some(end) = find_closing_triple(&chars, i + 3)
-        {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                "***".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            let content: String = chars[i + 3..end].iter().collect();
-            spans.push(Span::styled(
-                content,
-                Style::default().add_modifier(Modifier::BOLD | Modifier::ITALIC),
-            ));
-            spans.push(Span::styled(
-                "***".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            i = end + 3;
+        let Some((delim, end, style)) = delimited(&chars, i) else {
+            i += 1;
             continue;
-        }
-
-        if i + 1 < chars.len()
-            && chars[i] == '*'
-            && chars[i + 1] == '*'
-            && let Some(end) = find_closing(&chars, i + 2, &['*', '*'])
-        {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                "**".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            let content: String = chars[i + 2..end].iter().collect();
-            spans.push(Span::styled(
-                content,
-                Style::default().add_modifier(Modifier::BOLD),
-            ));
-            spans.push(Span::styled(
-                "**".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            i = end + 2;
-            continue;
-        }
-
-        if i + 1 < chars.len()
-            && chars[i] == '~'
-            && chars[i + 1] == '~'
-            && let Some(end) = find_closing(&chars, i + 2, &['~', '~'])
-        {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                "~~".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            let content: String = chars[i + 2..end].iter().collect();
-            spans.push(Span::styled(
-                content,
-                Style::default().add_modifier(Modifier::CROSSED_OUT),
-            ));
-            spans.push(Span::styled(
-                "~~".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            i = end + 2;
-            continue;
-        }
-
-        if chars[i] == '*'
-            && (i + 1 >= chars.len() || chars[i + 1] != '*')
-            && let Some(end) = find_closing_single(&chars, i + 1, '*')
-        {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                "*".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            let content: String = chars[i + 1..end].iter().collect();
-            spans.push(Span::styled(
-                content,
-                Style::default().add_modifier(Modifier::ITALIC),
-            ));
-            spans.push(Span::styled(
-                "*".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            i = end + 1;
-            continue;
-        }
-
-        if chars[i] == '`'
-            && let Some(end) = find_closing_single(&chars, i + 1, '`')
-        {
-            if !buf.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut buf)));
-            }
-            spans.push(Span::styled(
-                "`".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            let content: String = chars[i + 1..end].iter().collect();
-            spans.push(Span::styled(
-                content,
-                Style::default().fg(Color::Green).bg(Color::Rgb(40, 40, 40)),
-            ));
-            spans.push(Span::styled(
-                "`".to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
-            i = end + 1;
-            continue;
-        }
-
-        buf.push(chars[i]);
-        i += 1;
+        };
+        flush(runs, plain, i);
+        runs.push(Run::text(at[i]..at[i + delim], MARKER));
+        runs.push(Run::text(at[i + delim]..at[end], style));
+        runs.push(Run::text(at[end]..at[end + delim], MARKER));
+        i = end + delim;
+        plain = i;
     }
+    flush(runs, plain, chars.len());
+}
 
-    if !buf.is_empty() {
-        spans.push(Span::raw(buf));
+/// A delimited span opening at `chars[i]`: delimiter length, index of the
+/// closing delimiter, and the content style.
+fn delimited(chars: &[char], i: usize) -> Option<(usize, usize, Style)> {
+    let at = |j: usize| chars.get(i + j).copied();
+    let plain = Style::default();
+    if (at(0), at(1), at(2)) == (Some('*'), Some('*'), Some('*'))
+        && let Some(end) = find_closing_triple(chars, i + 3)
+    {
+        return Some((
+            3,
+            end,
+            plain.add_modifier(Modifier::BOLD | Modifier::ITALIC),
+        ));
     }
+    if (at(0), at(1)) == (Some('*'), Some('*'))
+        && let Some(end) = find_closing(chars, i + 2, &['*', '*'])
+    {
+        return Some((2, end, plain.add_modifier(Modifier::BOLD)));
+    }
+    if (at(0), at(1)) == (Some('~'), Some('~'))
+        && let Some(end) = find_closing(chars, i + 2, &['~', '~'])
+    {
+        return Some((2, end, plain.add_modifier(Modifier::CROSSED_OUT)));
+    }
+    if at(0) == Some('*')
+        && at(1) != Some('*')
+        && let Some(end) = find_closing_single(chars, i + 1, '*')
+    {
+        return Some((1, end, plain.add_modifier(Modifier::ITALIC)));
+    }
+    if at(0) == Some('`')
+        && let Some(end) = find_closing_single(chars, i + 1, '`')
+    {
+        return Some((1, end, plain.fg(Color::Green).bg(Color::Rgb(40, 40, 40))));
+    }
+    None
 }
 
 pub(super) fn find_closing(chars: &[char], start: usize, pattern: &[char]) -> Option<usize> {
