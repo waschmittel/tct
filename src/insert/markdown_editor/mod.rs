@@ -1,9 +1,10 @@
 //! Description editor — multi-line markdown editing with list
 //! auto-continuation, renumbering, and markdown formatting shortcuts.
 //! The textarea widget renders itself (soft wrap, scroll, selection);
-//! the styled markdown preview appears in the card detail view.
+//! the text is highlighted like the markdown preview (`highlight.rs`).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::style::Color;
 use tui_textarea::CursorMove;
 
 use super::alert_edit;
@@ -25,6 +26,7 @@ pub(crate) use normalize::*;
 
 pub mod find;
 mod footnotes;
+mod highlight;
 mod lists;
 mod normalize;
 #[cfg(test)]
@@ -46,14 +48,18 @@ pub struct MarkdownEditor {
     find: Option<FindState>,
     /// Last search query/replacement/options for `F3` and reopening `Ctrl+F`.
     find_history: FindHistory,
+    /// Board accent: headings and list markers, as in the read view.
+    accent: Color,
+    /// Hash of the text the syntax highlights were built for.
+    highlighted: Option<u64>,
 }
 
 impl MarkdownEditor {
-    pub fn new(card_id: CardId, initial: &str) -> Self {
+    pub fn new(card_id: CardId, initial: &str, accent: Color) -> Self {
         let mut input = TextAreaInput::from_initial(initial);
         input.textarea.move_cursor(CursorMove::Bottom);
         input.textarea.move_cursor(CursorMove::End);
-        Self {
+        let mut editor = Self {
             input,
             card_id,
             table_chord: false,
@@ -61,7 +67,11 @@ impl MarkdownEditor {
             paste_mode: false,
             find: None,
             find_history: FindHistory::default(),
-        }
+            accent,
+            highlighted: None,
+        };
+        editor.refresh_highlights();
+        editor
     }
 
     pub fn find_state(&self) -> Option<&FindState> {
@@ -105,7 +115,9 @@ impl MarkdownEditor {
 
 impl InsertHandler for MarkdownEditor {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        self.dispatch_key(key)
+        let outcome = self.dispatch_key(key);
+        self.refresh_highlights();
+        outcome
     }
 
     fn handle_paste(&mut self, text: &str) -> InsertOutcome {
@@ -114,6 +126,7 @@ impl InsertHandler for MarkdownEditor {
         } else {
             self.paste_text(text);
         }
+        self.refresh_highlights();
         InsertOutcome::Stay
     }
 

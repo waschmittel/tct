@@ -94,7 +94,8 @@ src/
       lists.rs         # Autocontinue, nest/unnest, renumber
       footnotes.rs     # Footnote insert/jump/renumber (ADR-0017)
       normalize.rs     # Normalization (every save, paste-mode exit)
-      tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes
+      highlight.rs     # Syntax highlighting: read-view classifier -> textarea highlights (ADR-0028)
+      tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes, highlight
     date_picker.rs   # Due-date picker
     line_input.rs    # Shared single-line buffer/cursor base
     text_area_input.rs # Shared multi-line buffer base
@@ -118,7 +119,7 @@ src/
     status_bar.rs    # Mode + hints + status messages
     markdown/        # Markdown read view; never moves characters (ADR-0015)
       mod.rs         # MarkdownRenderer: layout of classified lines (wrap, glyph substitution)
-      classify.rs    # Source line -> styled byte ranges (`Run`, `Glyph`, `Layout`), block state
+      classify.rs    # Source line -> styled byte ranges (`Run`, `Glyph`, `Layout`), block state; also drives editor highlighting
       table.rs       # Pipe tables, matrix tables
       quote.rs       # Citations, `>>>` quotes, alerts, list indent
       wrap.rs        # Span wrapping with hanging indent

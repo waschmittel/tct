@@ -75,10 +75,6 @@ pub(super) enum Block<'a> {
 }
 
 /// Classify every source line (split with `str::lines()`); one entry per line.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "editor highlighting will consume it")
-)]
 pub(crate) fn classify(lines: &[&str], accent: Color) -> Vec<StyledLine> {
     let mut out = Vec::with_capacity(lines.len());
     for block in blocks(lines, accent) {

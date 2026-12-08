@@ -48,3 +48,80 @@ pub fn put_cards(board_id: &BoardId, list_id: &ListId, cards: &mut [Card]) {
         card_store::save_card(board_id, card).unwrap();
     }
 }
+
+/// Every markdown kind the classifier styles (`ui::markdown::classify`), for
+/// the highlighting tests and goldens of both the editor and the read view.
+/// Lines stay under the wrap width; wrapping has its own fixture.
+///
+/// The text is in the form the editor saves (tables aligned, lists indented
+/// and numbered — `variants_fixture_is_what_the_editor_saves` pins it), since
+/// that is what users see: the editor shows the stored source, while the read
+/// view re-aligns tables on its own. Unaligned tables only arrive from outside
+/// the editor (CLI, hand-edited files); `an_unaligned_table_opens_unchanged_and_aligns_on_the_first_edit`
+/// covers them.
+pub const MARKDOWN_VARIANTS: &str = "\
+# Heading 1
+## Heading 2
+### Heading 3
+#### Heading 4
+##### Heading 5
+###### Heading 6
+#not a heading
+
+Inline **bold**, *italic*, ***both***, ~~struck~~ and `code`.
+Unclosed **bold stays plain.
+So does an unclosed *italic.
+Markers in `code **stay**` are code.
+A footnote[^1], a named one[^note] and a [^bad ref].
+
+- bullet with **bold**
+* star bullet
+   - nested `code`
+1. first
+   12. nested number
+
+> quote with *italic*
+>> nested quote
+> > spaced nested
+
+> [!note]
+> note body
+
+> [!important]
+> important body
+
+> [!caution]
+> caution body
+
+> [!unknown]
+> unknown tag stays a quote
+
+>>> [!tip]
+tip body
+>>>
+
+>>> [!warning]
+warning body
+>>>
+
+>>>
+multiline quote
+>>>
+
+```rust
+let s = \"**not bold**\"; // [^1] neither
+```
+
+| Left  | Center | Right  |
+| :---- | :----: | -----: |
+| **b** |  `c`   | a \\| b |
+
+|     |  x  |  y  |
+| --- | --- | --- |
+| row | 1   | 2   |
+
+| no | delimiter |
+| so | plain |
+
+[^1]: Numbered *note*.
+[^note]: Named note.";

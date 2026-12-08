@@ -5,6 +5,7 @@ mod basics;
 mod enter;
 mod find;
 mod footnotes;
+mod highlight;
 mod nesting;
 mod numbered;
 mod quotes;
@@ -12,7 +13,7 @@ mod renumber;
 mod session;
 
 fn make_editor(initial: &str) -> MarkdownEditor {
-    MarkdownEditor::new("card1".into(), initial)
+    MarkdownEditor::new("card1".into(), initial, ratatui::style::Color::Cyan)
 }
 
 fn editor_lines(e: &MarkdownEditor) -> Vec<String> {

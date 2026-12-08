@@ -645,6 +645,27 @@ fn classify_styles_table_source_lines_in_place() {
 }
 
 #[test]
+fn every_table_pipe_is_gray_in_the_source() {
+    // The editor shows the source, so a pipe the read view blanks (a matrix's
+    // outer borders) still needs the border color there.
+    for table in [
+        ["| a | b |", "|---|---|", "| c | d |"],
+        ["|  | x |", "|---|---|", "| row | 1 |"],
+        ["|  | x | y |", "|:-|:-:|-:|", "| r | a \\| b | 1 |"],
+    ] {
+        for (line, styled) in table.iter().zip(classify(&table, Color::Cyan)) {
+            for (i, c) in line.char_indices() {
+                if c != '|' || line[..i].ends_with('\\') {
+                    continue;
+                }
+                let run = styled.runs.iter().find(|r| r.range.contains(&i)).unwrap();
+                assert_eq!(run.style.fg, Some(Color::DarkGray), "{line:?} col {i}");
+            }
+        }
+    }
+}
+
+#[test]
 fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
     let lines = ["> [!note] ", "\t- item", ">>> [!caution]", "x", ">>>"];
     let styled = classify(&lines, Color::Cyan);

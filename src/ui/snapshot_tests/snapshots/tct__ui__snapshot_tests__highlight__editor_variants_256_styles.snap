@@ -1,0 +1,196 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: "styled_region(buffer, popup_area(buffer))"
+---
+┌ Fix login flow (editing description) ────────────────────────────────────────┐
+    └ 0..80 fg:Indexed(159)
+│ # Heading 1                                                                  │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:DarkGray | 4..13 fg:Indexed(159) BOLD | 13..77 fg:White | 79..80 fg:Indexed(159)
+│ ## Heading 2                                                                 │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:DarkGray | 5..14 fg:Indexed(159) BOLD | 14..77 fg:White | 79..80 fg:Indexed(159)
+│ ### Heading 3                                                                │
+    └ 0..1 fg:Indexed(159) | 2..6 fg:DarkGray | 6..15 fg:Indexed(159) BOLD | 15..77 fg:White | 79..80 fg:Indexed(159)
+│ #### Heading 4                                                               │
+    └ 0..1 fg:Indexed(159) | 2..7 fg:DarkGray | 7..16 fg:Indexed(159) BOLD | 16..77 fg:White | 79..80 fg:Indexed(159)
+│ ##### Heading 5                                                              │
+    └ 0..1 fg:Indexed(159) | 2..8 fg:DarkGray | 8..17 fg:Indexed(159) BOLD | 17..77 fg:White | 79..80 fg:Indexed(159)
+│ ###### Heading 6                                                             │
+    └ 0..1 fg:Indexed(159) | 2..9 fg:DarkGray | 9..18 fg:Indexed(159) BOLD | 18..77 fg:White | 79..80 fg:Indexed(159)
+│ #not a heading                                                               │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ Inline **bold**, *italic*, ***both***, ~~struck~~ and `code`.                │
+    └ 0..1 fg:Indexed(159) | 2..9 fg:White | 9..11 fg:DarkGray | 11..15 fg:White BOLD | 15..17 fg:DarkGray | 17..19 fg:White | 19..20 fg:DarkGray | 20..26 fg:White ITALIC | 26..27 fg:DarkGray | 27..29 fg:White | 29..32 fg:DarkGray | 32..36 fg:White BOLD | ITALIC | 36..39 fg:DarkGray | 39..41 fg:White | 41..43 fg:DarkGray | 43..49 fg:White CROSSED_OUT | 49..51 fg:DarkGray | 51..56 fg:White | 56..57 fg:DarkGray | 57..61 fg:Green bg:Indexed(235) | 61..62 fg:DarkGray | 62..77 fg:White | 79..80 fg:Indexed(159)
+│ Unclosed **bold stays plain.                                                 │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ So does an unclosed *italic.                                                 │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ Markers in `code **stay**` are code.                                         │
+    └ 0..1 fg:Indexed(159) | 2..13 fg:White | 13..14 fg:DarkGray | 14..27 fg:Green bg:Indexed(235) | 27..28 fg:DarkGray | 28..77 fg:White | 79..80 fg:Indexed(159)
+│ A footnote[^1], a named one[^note] and a [^bad ref].                         │
+    └ 0..1 fg:Indexed(159) | 2..12 fg:White | 12..16 fg:Magenta | 16..29 fg:White | 29..36 fg:Magenta | 36..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ - bullet with **bold**                                                       │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(159) | 4..16 fg:White | 16..18 fg:DarkGray | 18..22 fg:White BOLD | 22..24 fg:DarkGray | 24..77 fg:White | 79..80 fg:Indexed(159)
+│ * star bullet                                                                │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(159) | 4..77 fg:White | 79..80 fg:Indexed(159)
+│    - nested `code`                                                           │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:White | 5..7 fg:Indexed(159) | 7..14 fg:White | 14..15 fg:DarkGray | 15..19 fg:Green bg:Indexed(235) | 19..20 fg:DarkGray | 20..77 fg:White | 79..80 fg:Indexed(159)
+│ 1. first                                                                     │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Indexed(159) | 5..77 fg:White | 79..80 fg:Indexed(159)
+│    12. nested number                                                         │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:White | 5..9 fg:Indexed(159) | 9..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ > quote with *italic*                                                        │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Yellow | 4..23 fg:Yellow ITALIC | 23..77 fg:White | 79..80 fg:Indexed(159)
+│ >> nested quote                                                              │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Yellow | 5..17 fg:Yellow ITALIC | 17..77 fg:White | 79..80 fg:Indexed(159)
+│ > > spaced nested                                                            │
+    └ 0..1 fg:Indexed(159) | 2..6 fg:Yellow | 6..19 fg:Yellow ITALIC | 19..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ > [!note]                                                                    │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(75) | 4..11 fg:Indexed(75) BOLD | 11..77 fg:White | 79..80 fg:Indexed(159)
+│ > note body                                                                  │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(75) | 4..13 fg:Indexed(75) ITALIC | 13..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ > [!important]                                                               │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(135) | 4..16 fg:Indexed(135) BOLD | 16..77 fg:White | 79..80 fg:Indexed(159)
+│ > important body                                                             │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(135) | 4..18 fg:Indexed(135) ITALIC | 18..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ > [!caution]                                                                 │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(203) | 4..14 fg:Indexed(203) BOLD | 14..77 fg:White | 79..80 fg:Indexed(159)
+│ > caution body                                                               │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Indexed(203) | 4..16 fg:Indexed(203) ITALIC | 16..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ > [!unknown]                                                                 │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Yellow | 4..14 fg:Yellow ITALIC | 14..77 fg:White | 79..80 fg:Indexed(159)
+│ > unknown tag stays a quote                                                  │
+    └ 0..1 fg:Indexed(159) | 2..4 fg:Yellow | 4..29 fg:Yellow ITALIC | 29..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ >>> [!tip]                                                                   │
+    └ 0..1 fg:Indexed(159) | 2..6 fg:Indexed(71) | 6..12 fg:Indexed(71) BOLD | 12..77 fg:White | 79..80 fg:Indexed(159)
+│ tip body                                                                     │
+    └ 0..1 fg:Indexed(159) | 2..10 fg:Indexed(71) ITALIC | 10..77 fg:White | 79..80 fg:Indexed(159)
+│ >>>                                                                          │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Indexed(71) | 5..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ >>> [!warning]                                                               │
+    └ 0..1 fg:Indexed(159) | 2..6 fg:Indexed(172) | 6..16 fg:Indexed(172) BOLD | 16..77 fg:White | 79..80 fg:Indexed(159)
+│ warning body                                                                 │
+    └ 0..1 fg:Indexed(159) | 2..14 fg:Indexed(172) ITALIC | 14..77 fg:White | 79..80 fg:Indexed(159)
+│ >>>                                                                          │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Indexed(172) | 5..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ >>>                                                                          │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Yellow | 5..77 fg:White | 79..80 fg:Indexed(159)
+│ multiline quote                                                              │
+    └ 0..1 fg:Indexed(159) | 2..17 fg:Yellow ITALIC | 17..77 fg:White | 79..80 fg:Indexed(159)
+│ >>>                                                                          │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:Yellow | 5..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ ```rust                                                                      │
+    └ 0..1 fg:Indexed(159) | 2..9 fg:DarkGray | 9..77 fg:White | 79..80 fg:Indexed(159)
+│ let s = "**not bold**"; // [^1] neither                                      │
+    └ 0..1 fg:Indexed(159) | 2..41 fg:Green | 41..77 fg:White | 79..80 fg:Indexed(159)
+│ ```                                                                          │
+    └ 0..1 fg:Indexed(159) | 2..5 fg:DarkGray | 5..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ | Left  | Center | Right  |                                                  │
+    └ 0..1 fg:Indexed(159) | 2..3 fg:DarkGray | 3..10 fg:White BOLD | 10..11 fg:DarkGray | 11..19 fg:White BOLD | 19..20 fg:DarkGray | 20..28 fg:White BOLD | 28..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:Indexed(159)
+│ | :---- | :----: | -----: |                                                  │
+    └ 0..1 fg:Indexed(159) | 2..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:Indexed(159)
+│ | **b** |  `c`   | a \| b |                                                  │
+    └ 0..1 fg:Indexed(159) | 2..3 fg:DarkGray | 3..4 fg:White | 4..6 fg:DarkGray | 6..7 fg:White BOLD | 7..9 fg:DarkGray | 9..10 fg:White | 10..11 fg:DarkGray | 11..13 fg:White | 13..14 fg:DarkGray | 14..15 fg:Green bg:Indexed(235) | 15..16 fg:DarkGray | 16..19 fg:White | 19..20 fg:DarkGray | 20..28 fg:White | 28..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ |     |  x  |  y  |                                                          │
+    └ 0..1 fg:Indexed(159) | 2..3 fg:DarkGray | 3..8 fg:White BOLD | 8..9 fg:DarkGray | 9..14 fg:White BOLD | 14..15 fg:DarkGray | 15..20 fg:White BOLD | 20..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:Indexed(159)
+│ | --- | --- | --- |                                                          │
+    └ 0..1 fg:Indexed(159) | 2..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:Indexed(159)
+│ | row | 1   | 2   |                                                          │
+    └ 0..1 fg:Indexed(159) | 2..3 fg:DarkGray | 3..8 fg:White BOLD | 8..9 fg:DarkGray | 9..14 fg:White | 14..15 fg:DarkGray | 15..20 fg:White | 20..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ | no | delimiter |                                                           │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ | so | plain |                                                               │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│ [^1]: Numbered *note*.                                                       │
+    └ 0..1 fg:Indexed(159) | 2..7 fg:Magenta | 7..17 fg:White | 17..18 fg:DarkGray | 18..22 fg:White ITALIC | 22..23 fg:DarkGray | 23..77 fg:White | 79..80 fg:Indexed(159)
+│ [^note]: Named note.                                                         │
+    └ 0..1 fg:Indexed(159) | 2..10 fg:Magenta | 10..22 fg:White | 22..23 fg:White REVERSED | 23..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+│                                                                              │
+    └ 0..1 fg:Indexed(159) | 2..77 fg:White | 79..80 fg:Indexed(159)
+└ F1 / Ctrl+H:help ────────────────────────────────────────────────────────────┘
+    └ 0..1 fg:Indexed(159) | 1..19 fg:DarkGray | 19..80 fg:Indexed(159)

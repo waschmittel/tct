@@ -579,7 +579,8 @@ impl App {
     /// current mode for cancel-return.
     /// Open the description editor on `card`, where its last save left the cursor.
     pub fn edit_description(&mut self, card: &Card) {
-        let mut editor = MarkdownEditor::new(card.id.clone(), &card.description);
+        let mut editor =
+            MarkdownEditor::new(card.id.clone(), &card.description, self.accent_color());
         if let Some(cursor) = card.description_cursor {
             editor.restore(cursor);
         }

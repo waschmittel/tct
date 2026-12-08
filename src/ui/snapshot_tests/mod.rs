@@ -23,6 +23,7 @@ mod detail;
 mod dialogs;
 mod editor;
 mod help;
+mod highlight;
 mod markdown;
 mod scrolling;
 
@@ -33,14 +34,128 @@ const HEIGHT: u16 = 30;
 fn buffer_to_string(buffer: &ratatui::buffer::Buffer) -> String {
     let mut out = String::new();
     for y in 0..buffer.area.height {
-        let mut line = String::new();
-        for x in 0..buffer.area.width {
-            line.push_str(buffer.cell((x, y)).map(|c| c.symbol()).unwrap_or(" "));
-        }
-        out.push_str(line.trim_end());
+        out.push_str(row_text(buffer, y, 0..buffer.area.width).trim_end());
         out.push('\n');
     }
     out
+}
+
+/// The cells `xs` of row `y` as a terminal shows them: a wide char covers
+/// the cell after it (ratatui resets that cell to a space).
+fn row_text(buffer: &ratatui::buffer::Buffer, y: u16, xs: std::ops::Range<u16>) -> String {
+    use unicode_width::UnicodeWidthStr;
+    let mut line = String::new();
+    let mut hidden = 0;
+    for x in xs {
+        if hidden > 0 {
+            hidden -= 1;
+            continue;
+        }
+        let symbol = buffer.cell((x, y)).map(|c| c.symbol()).unwrap_or(" ");
+        hidden = symbol.width().saturating_sub(1);
+        line.push_str(symbol);
+    }
+    line
+}
+
+/// The text of `area`, each row followed by its style runs (`col..col
+/// fg/bg/modifiers`, columns relative to `area`), so colors show in a golden.
+fn styled_region(buffer: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> String {
+    use ratatui::style::{Color, Modifier};
+    use std::fmt::Write;
+    let plain = (Color::Reset, Color::Reset, Modifier::empty());
+    let mut out = String::new();
+    for y in area.top()..area.bottom() {
+        // A cell covered by the wide char before it takes that char's style.
+        let mut styles = Vec::new();
+        let mut hidden = 0;
+        for x in area.left()..area.right() {
+            let c = &buffer[(x, y)];
+            if hidden > 0 {
+                hidden -= 1;
+                styles.push(*styles.last().unwrap());
+                continue;
+            }
+            hidden = unicode_width::UnicodeWidthStr::width(c.symbol()).saturating_sub(1);
+            styles.push((c.fg, c.bg, c.modifier));
+        }
+        let style = |x: u16| styles[(x - area.left()) as usize];
+        let text = row_text(buffer, y, area.left()..area.right());
+        let _ = writeln!(out, "{}", text.trim_end());
+        let mut runs = Vec::new();
+        let mut x = area.left();
+        while x < area.right() {
+            let s = style(x);
+            let start = x;
+            while x < area.right() && style(x) == s {
+                x += 1;
+            }
+            if s == plain {
+                continue;
+            }
+            let (fg, bg, m) = s;
+            let mut run = format!("{}..{}", start - area.left(), x - area.left());
+            if fg != plain.0 {
+                let _ = write!(run, " fg:{fg:?}");
+            }
+            if bg != plain.1 {
+                let _ = write!(run, " bg:{bg:?}");
+            }
+            if !m.is_empty() {
+                let _ = write!(run, " {m:?}");
+            }
+            runs.push(run);
+        }
+        if !runs.is_empty() {
+            let _ = writeln!(out, "    └ {}", runs.join(" | "));
+        }
+    }
+    out
+}
+
+/// The card detail popup (read view or editor) of the demo card "Fix login
+/// flow": from the `┌` of its title row to the `┘` below.
+fn popup_area(buffer: &ratatui::buffer::Buffer) -> ratatui::layout::Rect {
+    let rows: Vec<Vec<&str>> = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect();
+    const TITLE: [&str; 3] = ["┌", " ", "F"]; // "┌ Fix login flow"
+    let (top, left) = (0..rows.len())
+        .find_map(|y| {
+            let x = rows[y].windows(3).position(|w| w == TITLE)?;
+            rows[y]
+                .concat()
+                .contains("┌ Fix login flow")
+                .then_some((y, x))
+        })
+        .expect("card detail popup title");
+    let right = (left..rows[top].len())
+        .find(|&x| rows[top][x] == "┐")
+        .unwrap();
+    let bottom = (top..rows.len()).find(|&y| rows[y][right] == "┘").unwrap();
+    ratatui::layout::Rect::new(
+        left as u16,
+        top as u16,
+        (right - left + 1) as u16,
+        (bottom - top + 1) as u16,
+    )
+}
+
+fn render_to_buffer(app: &App) -> ratatui::buffer::Buffer {
+    render_to_buffer_sized(app, WIDTH, HEIGHT)
+}
+
+fn render_to_buffer_sized(app: &App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|frame| crate::ui::render(frame, app))
+        .unwrap();
+    terminal.backend().buffer().clone()
 }
 
 fn render_to_string(app: &App) -> String {

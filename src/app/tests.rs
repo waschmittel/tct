@@ -310,7 +310,11 @@ fn reload_skipped_when_description_editor_active() {
         // Simulate active description edit
         let card_id = app.board().unwrap().current_card_id().cloned().unwrap();
         app.start_insert(Box::new(
-            crate::insert::markdown_editor::MarkdownEditor::new(card_id, "initial"),
+            crate::insert::markdown_editor::MarkdownEditor::new(
+                card_id,
+                "initial",
+                ratatui::style::Color::Cyan,
+            ),
         ));
 
         let mut new_card = Card::new("Disk".into());

@@ -3,7 +3,7 @@ use crate::insert::InsertHandler;
 use crate::insert::markdown_editor::MarkdownEditor;
 
 fn editor(text: &str, row: usize, col: usize) -> MarkdownEditor {
-    let mut e = MarkdownEditor::new("card1".into(), text);
+    let mut e = MarkdownEditor::new("card1".into(), text, ratatui::style::Color::Cyan);
     e.input
         .textarea
         .move_cursor(CursorMove::Jump(row as u16, col as u16));
@@ -38,6 +38,23 @@ fn chord(e: &mut MarkdownEditor, code: KeyCode) {
 }
 
 const T: &str = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+
+/// Text from outside the editor (CLI, hand-edited files) may hold an unaligned
+/// table: the editor shows it as stored — opening must not rewrite the card —
+/// and aligns it with the first edit inside it.
+#[test]
+fn an_unaligned_table_opens_unchanged_and_aligns_on_the_first_edit() {
+    let src = "| a | bb |\n|:-|-:|\n| ccc | d |";
+    let mut e = editor(src, 0, 2);
+    assert_eq!(lines(&e).join("\n"), src);
+    assert!(!e.input.is_modified());
+    type_str(&mut e, "x");
+    assert_eq!(
+        lines(&e),
+        ["| xa  | bb  |", "| :-- | --: |", "| ccc |   d |"]
+    );
+    assert!(e.highlights_are_current());
+}
 
 #[test]
 fn typing_in_a_cell_reflows_the_table_and_keeps_the_cursor() {

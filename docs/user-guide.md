@@ -235,7 +235,7 @@ A full overlay showing all card properties: title, description, checklist, label
 
 ### Description Editor
 
-A Markdown editor with syntax highlighting: headings, bold, italic, inline code, code blocks, lists, blockquotes (`> text` per line, or between two `>>>` lines), alerts, footnotes, tables and strikethrough.
+A Markdown editor with syntax highlighting: headings, bold, italic, inline code, code blocks, lists, blockquotes (`> text` per line, or between two `>>>` lines), alerts, footnotes, tables and strikethrough. It uses the same colors as the card's read view while showing the text exactly as typed; selections and search matches show on top of them.
 
 **Alerts** are quotes whose first line is a tag: `> [!note]` plus `> ` lines, or `>>> [!note]` … `>>>`. Kinds: `note` (blue), `tip` (green), `important` (purple), `warning` (gold), `caution` (red); unknown tags stay ordinary quotes. The read view shows the kind in bold capitals in the alert's color; the PDF adds a colored bar and GitHub's icon (black in the monochrome theme). In a quote, `ctrl+g` then `n` `t` `i` `c` `w` makes it an alert or changes its kind; `x` makes it a plain quote again.
 

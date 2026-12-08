@@ -518,6 +518,11 @@ fn render_description_editor(
     accent: Color,
     thumb_symbol: &str,
 ) {
+    // Highlights are rebuilt after every key/paste; a missed path shows stale colors.
+    debug_assert!(
+        handler.highlights_are_current(),
+        "syntax highlights are stale"
+    );
     let textarea = &handler.input.textarea;
     let find = handler.find_state();
     let bar_h: u16 = match find {

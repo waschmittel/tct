@@ -89,11 +89,11 @@ fn row_runs(line: &str, header: bool, matrix: bool, accent: Color) -> Vec<Run> {
                     runs.push(Run::glyph(text..i, style(pipes), run.glyph));
                 }
                 pipes += 1;
-                runs.push(if matrix && (pipes == 1 || pipes == total) {
-                    Run::glyph(i..i + 1, Style::default(), Glyph::Blank)
-                } else {
-                    Run::glyph(i..i + 1, border_style(), Glyph::Pipe)
-                });
+                // A matrix's outer pipes are blank in the read view; the editor
+                // still shows them, so they keep the border color.
+                let outer = matrix && (pipes == 1 || pipes == total);
+                let glyph = if outer { Glyph::Blank } else { Glyph::Pipe };
+                runs.push(Run::glyph(i..i + 1, border_style(), glyph));
                 text = i + 1;
             }
             escaped = c == '\\' && !escaped;

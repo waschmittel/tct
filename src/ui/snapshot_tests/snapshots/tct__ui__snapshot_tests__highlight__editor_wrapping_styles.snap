@@ -1,0 +1,100 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: "styled_region(buffer, popup_area(buffer))"
+---
+┌ Fix login flow (editing description) ──────────────────┐
+    └ 0..58 fg:Rgb(170, 240, 240)
+│ - a list item with **bold text that runs across the    │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:Rgb(170, 240, 240) | 4..21 fg:White | 21..23 fg:DarkGray | 23..54 fg:White BOLD | 54..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│   wrap** and more words                                │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:White | 4..8 fg:White BOLD | 8..10 fg:DarkGray | 10..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ > a citation long enough to wrap with *italic words    │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:Yellow | 4..54 fg:Yellow ITALIC | 54..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│   across* the boundary                                 │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:White | 4..24 fg:Yellow ITALIC | 24..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ > continued                                            │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:Yellow | 4..13 fg:Yellow ITALIC | 13..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ > [!warning]                                           │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:Rgb(210, 153, 34) | 4..14 fg:Rgb(210, 153, 34) BOLD | 14..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ > an alert body that is long enough to wrap onto a     │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:Rgb(210, 153, 34) | 4..53 fg:Rgb(210, 153, 34) ITALIC | 53..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│   second row here                                      │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..4 fg:White | 4..19 fg:Rgb(210, 153, 34) ITALIC | 19..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ Wide: 日本語のテキスト **太字のテキストが折り返す**    │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..25 fg:White | 25..27 fg:DarkGray | 27..51 fg:White BOLD | 51..53 fg:DarkGray | 53..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ and `code with  tab` end.                              │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..6 fg:White | 6..7 fg:DarkGray | 7..21 fg:Green bg:Rgb(40, 40, 40) | 21..22 fg:DarkGray | 22..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ ```                                                    │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..5 fg:DarkGray | 5..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ a long code line that soft-wraps in the editor but     │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..53 fg:Green | 53..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ never in the read view                                 │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..24 fg:Green | 24..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ ```                                                    │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..5 fg:DarkGray | 5..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ | a long header | that is wider than the popup |       │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..3 fg:DarkGray | 3..18 fg:White BOLD | 18..19 fg:DarkGray | 19..49 fg:White BOLD | 49..50 fg:DarkGray | 50..51 fg:White BOLD | 51..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ really wide |                                          │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..14 fg:White BOLD | 14..15 fg:DarkGray | 15..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ |---|---|---|                                          │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..15 fg:DarkGray | 15..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│ | x | y | z |                                          │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..3 fg:DarkGray | 3..6 fg:White | 6..7 fg:DarkGray | 7..10 fg:White | 10..11 fg:DarkGray | 11..14 fg:White | 14..15 fg:DarkGray | 15..16 fg:White REVERSED | 16..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+│                                                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..55 fg:White | 57..58 fg:Rgb(170, 240, 240)
+└ F1 / Ctrl+H:help ──────────────────────────────────────┘
+    └ 0..1 fg:Rgb(170, 240, 240) | 1..19 fg:DarkGray | 19..58 fg:Rgb(170, 240, 240)

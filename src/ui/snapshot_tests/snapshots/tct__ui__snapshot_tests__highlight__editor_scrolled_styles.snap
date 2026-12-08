@@ -1,0 +1,52 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: "styled_region(buffer, popup_area(buffer))"
+---
+┌ Fix login flow (editing description) ────────────────────────────────────────┐
+    └ 0..80 fg:Rgb(170, 240, 240)
+│ line 23 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 24 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 25 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 26 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 27 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 28 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 29 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 30 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 31 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 32 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 33 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 34 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 35 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 36 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 37 **not bold**                                                         │
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 38 **not bold**                                                         ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 39 **not bold**                                                         ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ line 40 **not bold**                                                         ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..22 fg:Green | 22..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ ```                                                                          ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..5 fg:DarkGray | 5..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ After `code`[^1].                                                            ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..8 fg:White | 8..9 fg:DarkGray | 9..13 fg:Green bg:Rgb(40, 40, 40) | 13..14 fg:DarkGray | 14..18 fg:Magenta | 18..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│                                                                              ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+│ [^1]: Note.                                                                  ▌
+    └ 0..1 fg:Rgb(170, 240, 240) | 2..7 fg:Magenta | 7..13 fg:White | 13..14 fg:White REVERSED | 14..77 fg:White | 79..80 fg:Rgb(170, 240, 240)
+└ F1 / Ctrl+H:help ────────────────────────────────────────────────────────────┘
+    └ 0..1 fg:Rgb(170, 240, 240) | 1..19 fg:DarkGray | 19..80 fg:Rgb(170, 240, 240)

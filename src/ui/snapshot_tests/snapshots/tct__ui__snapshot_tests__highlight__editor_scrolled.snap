@@ -1,0 +1,34 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: buffer_to_string(buffer)
+---
+ Demo (2 lists)
+┌ To Do (2) ─────────────────────────────────────┐┌ Done (1) ──────────────────────────────────────┐
+│┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓││┌──────────────────────────────────────────────┐│
+│┃Fix logi┌ Fix login flow (editing description) ────────────────────────────────────────┐        ││
+│┃[bug]   │ line 23 **not bold**                                                         │────────┘│
+│┃[1/3] ≡ │ line 24 **not bold**                                                         │         │
+│┗━━━━━━━━│ line 25 **not bold**                                                         │         │
+│┌────────│ line 26 **not bold**                                                         │         │
+││Redesign│ line 27 **not bold**                                                         │         │
+│└────────│ line 28 **not bold**                                                         │         │
+│         │ line 29 **not bold**                                                         │         │
+│         │ line 30 **not bold**                                                         │         │
+│         │ line 31 **not bold**                                                         │         │
+│         │ line 32 **not bold**                                                         │         │
+│         │ line 33 **not bold**                                                         │         │
+│         │ line 34 **not bold**                                                         │         │
+│         │ line 35 **not bold**                                                         │         │
+│         │ line 36 **not bold**                                                         │         │
+│         │ line 37 **not bold**                                                         │         │
+│         │ line 38 **not bold**                                                         ▌         │
+│         │ line 39 **not bold**                                                         ▌         │
+│         │ line 40 **not bold**                                                         ▌         │
+│         │ ```                                                                          ▌         │
+│         │ After `code`[^1].                                                            ▌         │
+│         │                                                                              ▌         │
+│         │ [^1]: Note.                                                                  ▌         │
+│         └ F1 / Ctrl+H:help ────────────────────────────────────────────────────────────┘         │
+│                                                ││                                                │
+└────────────────────────────────────────────────┘└────────────────────────────────────────────────┘
+ INSERT  Edit Description  F1 / Ctrl+H:help                                                  ~/.tct

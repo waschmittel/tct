@@ -1,0 +1,64 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: buffer_to_string(buffer)
+---
+ Demo (2 lists)
+┌ To Do (2) ─────────────────┐┌ Done (1) ──────────────────┐
+│┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓││┌──────────────────────────┐│
+│┃Fix login flow            ┃│││Ship release notes        ││
+│┃[bug]                     ┃││└──────────────────────────┘│
+│┃[1/3] ≡                   ┃││                            │
+│┌ Fix login flow ────────────────────────────────────────┐│
+││                                                        ││
+││  - a list item with **bold text that runs across the   ││
+││    wrap** and more words                               ││
+││  > a citation long enough to wrap with *italic words   ││
+││    across* the boundary                                ││
+││  > continued                                           ││
+││                                                        ││
+││  > WARNING                                             ││
+││  > an alert body that is long enough to wrap onto a    ││
+││    second row here                                     ││
+││                                                        ││
+││  Wide: 日本語のテキスト **太字のテキストが折り返す**   ││
+││  end.                                                  ││
+││                                                        ││
+││  ```                                                   ││
+││    a long code line that soft-wraps in the editor but  ││
+││  ```                                                   ││
+││                                                        ││
+││  │ a long header │ that is wider than the popup │ rea  ││
+││  ├───────────────┼──────────────────────────────┼────  ││
+││  │ x             │ y                            │ z    ││
+││                                                        ││
+││════════════════════════════════════════════════════════││
+││                                                        ││
+││ Checklist [1/3]                                        ││
+││ » [✓] Reproduce                                        ││
+││   [ ] Write failing test                               ││
+││   [ ] Fix                                              ││
+││                                                        ││
+││────────────────────────────────────────────────────────││
+││                                                        ││
+││ Labels                                                 ││
+││ [bug]                                                  ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+││                                                        ││
+│└────────────────────────────────────────────────────────┘│
+│                            ││                            │
+│                            ││                            │
+│                            ││                            │
+│                            ││                            │
+└────────────────────────────┘└────────────────────────────┘
+ DETAIL  ?:help                                      ~/.tct

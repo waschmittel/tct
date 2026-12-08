@@ -1,0 +1,196 @@
+---
+source: src/ui/snapshot_tests/highlight.rs
+expression: "styled_region(buffer, popup_area(buffer))"
+---
+┌ Fix login flow (editing description) ────────────────────────────────────────┐
+    └ 0..80 fg:LightCyan
+│ # Heading 1                                                                  │
+    └ 0..1 fg:LightCyan | 2..4 fg:DarkGray | 4..13 fg:LightCyan BOLD | 13..77 fg:White | 79..80 fg:LightCyan
+│ ## Heading 2                                                                 │
+    └ 0..1 fg:LightCyan | 2..5 fg:DarkGray | 5..14 fg:LightCyan BOLD | 14..77 fg:White | 79..80 fg:LightCyan
+│ ### Heading 3                                                                │
+    └ 0..1 fg:LightCyan | 2..6 fg:DarkGray | 6..15 fg:LightCyan BOLD | 15..77 fg:White | 79..80 fg:LightCyan
+│ #### Heading 4                                                               │
+    └ 0..1 fg:LightCyan | 2..7 fg:DarkGray | 7..16 fg:LightCyan BOLD | 16..77 fg:White | 79..80 fg:LightCyan
+│ ##### Heading 5                                                              │
+    └ 0..1 fg:LightCyan | 2..8 fg:DarkGray | 8..17 fg:LightCyan BOLD | 17..77 fg:White | 79..80 fg:LightCyan
+│ ###### Heading 6                                                             │
+    └ 0..1 fg:LightCyan | 2..9 fg:DarkGray | 9..18 fg:LightCyan BOLD | 18..77 fg:White | 79..80 fg:LightCyan
+│ #not a heading                                                               │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ Inline **bold**, *italic*, ***both***, ~~struck~~ and `code`.                │
+    └ 0..1 fg:LightCyan | 2..9 fg:White | 9..11 fg:DarkGray | 11..15 fg:White BOLD | 15..17 fg:DarkGray | 17..19 fg:White | 19..20 fg:DarkGray | 20..26 fg:White ITALIC | 26..27 fg:DarkGray | 27..29 fg:White | 29..32 fg:DarkGray | 32..36 fg:White BOLD | ITALIC | 36..39 fg:DarkGray | 39..41 fg:White | 41..43 fg:DarkGray | 43..49 fg:White CROSSED_OUT | 49..51 fg:DarkGray | 51..56 fg:White | 56..57 fg:DarkGray | 57..61 fg:Green bg:Black | 61..62 fg:DarkGray | 62..77 fg:White | 79..80 fg:LightCyan
+│ Unclosed **bold stays plain.                                                 │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ So does an unclosed *italic.                                                 │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ Markers in `code **stay**` are code.                                         │
+    └ 0..1 fg:LightCyan | 2..13 fg:White | 13..14 fg:DarkGray | 14..27 fg:Green bg:Black | 27..28 fg:DarkGray | 28..77 fg:White | 79..80 fg:LightCyan
+│ A footnote[^1], a named one[^note] and a [^bad ref].                         │
+    └ 0..1 fg:LightCyan | 2..12 fg:White | 12..16 fg:Magenta | 16..29 fg:White | 29..36 fg:Magenta | 36..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ - bullet with **bold**                                                       │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightCyan | 4..16 fg:White | 16..18 fg:DarkGray | 18..22 fg:White BOLD | 22..24 fg:DarkGray | 24..77 fg:White | 79..80 fg:LightCyan
+│ * star bullet                                                                │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightCyan | 4..77 fg:White | 79..80 fg:LightCyan
+│    - nested `code`                                                           │
+    └ 0..1 fg:LightCyan | 2..5 fg:White | 5..7 fg:LightCyan | 7..14 fg:White | 14..15 fg:DarkGray | 15..19 fg:Green bg:Black | 19..20 fg:DarkGray | 20..77 fg:White | 79..80 fg:LightCyan
+│ 1. first                                                                     │
+    └ 0..1 fg:LightCyan | 2..5 fg:LightCyan | 5..77 fg:White | 79..80 fg:LightCyan
+│    12. nested number                                                         │
+    └ 0..1 fg:LightCyan | 2..5 fg:White | 5..9 fg:LightCyan | 9..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ > quote with *italic*                                                        │
+    └ 0..1 fg:LightCyan | 2..4 fg:Yellow | 4..23 fg:Yellow ITALIC | 23..77 fg:White | 79..80 fg:LightCyan
+│ >> nested quote                                                              │
+    └ 0..1 fg:LightCyan | 2..5 fg:Yellow | 5..17 fg:Yellow ITALIC | 17..77 fg:White | 79..80 fg:LightCyan
+│ > > spaced nested                                                            │
+    └ 0..1 fg:LightCyan | 2..6 fg:Yellow | 6..19 fg:Yellow ITALIC | 19..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ > [!note]                                                                    │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..11 fg:LightBlue BOLD | 11..77 fg:White | 79..80 fg:LightCyan
+│ > note body                                                                  │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..13 fg:LightBlue ITALIC | 13..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ > [!important]                                                               │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..16 fg:LightBlue BOLD | 16..77 fg:White | 79..80 fg:LightCyan
+│ > important body                                                             │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..18 fg:LightBlue ITALIC | 18..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ > [!caution]                                                                 │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightRed | 4..14 fg:LightRed BOLD | 14..77 fg:White | 79..80 fg:LightCyan
+│ > caution body                                                               │
+    └ 0..1 fg:LightCyan | 2..4 fg:LightRed | 4..16 fg:LightRed ITALIC | 16..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ > [!unknown]                                                                 │
+    └ 0..1 fg:LightCyan | 2..4 fg:Yellow | 4..14 fg:Yellow ITALIC | 14..77 fg:White | 79..80 fg:LightCyan
+│ > unknown tag stays a quote                                                  │
+    └ 0..1 fg:LightCyan | 2..4 fg:Yellow | 4..29 fg:Yellow ITALIC | 29..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ >>> [!tip]                                                                   │
+    └ 0..1 fg:LightCyan | 2..6 fg:LightGreen | 6..12 fg:LightGreen BOLD | 12..77 fg:White | 79..80 fg:LightCyan
+│ tip body                                                                     │
+    └ 0..1 fg:LightCyan | 2..10 fg:LightGreen ITALIC | 10..77 fg:White | 79..80 fg:LightCyan
+│ >>>                                                                          │
+    └ 0..1 fg:LightCyan | 2..5 fg:LightGreen | 5..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ >>> [!warning]                                                               │
+    └ 0..1 fg:LightCyan | 2..6 fg:Yellow | 6..16 fg:Yellow BOLD | 16..77 fg:White | 79..80 fg:LightCyan
+│ warning body                                                                 │
+    └ 0..1 fg:LightCyan | 2..14 fg:Yellow ITALIC | 14..77 fg:White | 79..80 fg:LightCyan
+│ >>>                                                                          │
+    └ 0..1 fg:LightCyan | 2..5 fg:Yellow | 5..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ >>>                                                                          │
+    └ 0..1 fg:LightCyan | 2..5 fg:Yellow | 5..77 fg:White | 79..80 fg:LightCyan
+│ multiline quote                                                              │
+    └ 0..1 fg:LightCyan | 2..17 fg:Yellow ITALIC | 17..77 fg:White | 79..80 fg:LightCyan
+│ >>>                                                                          │
+    └ 0..1 fg:LightCyan | 2..5 fg:Yellow | 5..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ ```rust                                                                      │
+    └ 0..1 fg:LightCyan | 2..9 fg:DarkGray | 9..77 fg:White | 79..80 fg:LightCyan
+│ let s = "**not bold**"; // [^1] neither                                      │
+    └ 0..1 fg:LightCyan | 2..41 fg:Green | 41..77 fg:White | 79..80 fg:LightCyan
+│ ```                                                                          │
+    └ 0..1 fg:LightCyan | 2..5 fg:DarkGray | 5..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ | Left  | Center | Right  |                                                  │
+    └ 0..1 fg:LightCyan | 2..3 fg:DarkGray | 3..10 fg:White BOLD | 10..11 fg:DarkGray | 11..19 fg:White BOLD | 19..20 fg:DarkGray | 20..28 fg:White BOLD | 28..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:LightCyan
+│ | :---- | :----: | -----: |                                                  │
+    └ 0..1 fg:LightCyan | 2..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:LightCyan
+│ | **b** |  `c`   | a \| b |                                                  │
+    └ 0..1 fg:LightCyan | 2..3 fg:DarkGray | 3..4 fg:White | 4..6 fg:DarkGray | 6..7 fg:White BOLD | 7..9 fg:DarkGray | 9..10 fg:White | 10..11 fg:DarkGray | 11..13 fg:White | 13..14 fg:DarkGray | 14..15 fg:Green bg:Black | 15..16 fg:DarkGray | 16..19 fg:White | 19..20 fg:DarkGray | 20..28 fg:White | 28..29 fg:DarkGray | 29..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ |     |  x  |  y  |                                                          │
+    └ 0..1 fg:LightCyan | 2..3 fg:DarkGray | 3..8 fg:White BOLD | 8..9 fg:DarkGray | 9..14 fg:White BOLD | 14..15 fg:DarkGray | 15..20 fg:White BOLD | 20..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:LightCyan
+│ | --- | --- | --- |                                                          │
+    └ 0..1 fg:LightCyan | 2..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:LightCyan
+│ | row | 1   | 2   |                                                          │
+    └ 0..1 fg:LightCyan | 2..3 fg:DarkGray | 3..8 fg:White BOLD | 8..9 fg:DarkGray | 9..14 fg:White | 14..15 fg:DarkGray | 15..20 fg:White | 20..21 fg:DarkGray | 21..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ | no | delimiter |                                                           │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ | so | plain |                                                               │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│ [^1]: Numbered *note*.                                                       │
+    └ 0..1 fg:LightCyan | 2..7 fg:Magenta | 7..17 fg:White | 17..18 fg:DarkGray | 18..22 fg:White ITALIC | 22..23 fg:DarkGray | 23..77 fg:White | 79..80 fg:LightCyan
+│ [^note]: Named note.                                                         │
+    └ 0..1 fg:LightCyan | 2..10 fg:Magenta | 10..22 fg:White | 22..23 fg:White REVERSED | 23..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+│                                                                              │
+    └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
+└ F1 / Ctrl+H:help ────────────────────────────────────────────────────────────┘
+    └ 0..1 fg:LightCyan | 1..19 fg:DarkGray | 19..80 fg:LightCyan

@@ -12,7 +12,7 @@ expression: "snapshot_detail_of(\"| Kind | Example |\\n|---|---|\\n| **bold** | 
 │┌────────│  ├─────────────┼────────────┤                                                │         │
 ││Redesign│  │ **bold**    │ *italic*   │                                                │         │
 │└────────│  │ `code`      │ a \| b     │                                                │         │
-│         │  │ 日 本 語       │ ✓ ok       │                                                │         │
+│         │  │ 日本語      │ ✓ ok       │                                                │         │
 │         │  │             │ empty left │                                                │         │
 │         │  │ empty right │            │                                                │         │
 │         │                                                                              │         │

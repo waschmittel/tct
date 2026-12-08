@@ -10,6 +10,7 @@ mod table;
 mod tests;
 mod wrap;
 
+pub(crate) use classify::classify;
 use classify::*;
 use inline::*;
 pub(crate) use quote::*;
