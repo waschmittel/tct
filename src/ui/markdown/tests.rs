@@ -426,8 +426,30 @@ fn render_texts(text: &str, width: usize) -> Vec<String> {
 /// No rendered line may be wider than the wrap width, or the view clips it.
 fn assert_fits(lines: &[String], width: usize) {
     for l in lines {
-        assert!(l.chars().count() <= width, "line wider than {width}: {l:?}");
+        assert!(l.width() <= width, "line wider than {width}: {l:?}");
     }
+}
+
+#[test]
+fn wide_chars_wrap_by_display_width_and_keep_all_text() {
+    // CJK takes two columns: counting chars overflowed the view and the row's
+    // end was cut off at the popup border.
+    let src = "Wide: 日本語のテキスト **太字のテキストが折り返す** and `code` end.";
+    let squeeze = |s: &str| s.split_whitespace().collect::<String>();
+    for width in 4..=60 {
+        let lines = render_texts(src, width);
+        assert_fits(&lines, width);
+        assert_eq!(squeeze(&lines.join(" ")), squeeze(src), "width {width}");
+    }
+    let lines = render_texts("- 日本語のテキストが折り返す", 10);
+    assert_fits(&lines, 10);
+    assert!(lines[1..].iter().all(|l| l.starts_with("  ")), "{lines:?}");
+}
+
+#[test]
+fn a_char_wider_than_the_row_still_ends_wrapping() {
+    let lines = render_texts("日本 語", 1);
+    assert_eq!(lines.concat().replace(' ', ""), "日本語");
 }
 
 #[test]

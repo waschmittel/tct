@@ -1,4 +1,5 @@
 use ratatui::text::{Line, Span};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[cfg(test)]
 pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Line<'static>> {
@@ -33,7 +34,7 @@ pub(in crate::ui) fn wrap_spans_with_indent(
     for span in spans {
         let style = span.style;
         let text = span.content.to_string();
-        let span_width = text.chars().count();
+        let span_width = text.width();
 
         if current_width + span_width <= width_for(is_first_line) {
             current_width += span_width;
@@ -53,20 +54,34 @@ pub(in crate::ui) fn wrap_spans_with_indent(
                 continue;
             }
 
-            let rem_width = remaining.chars().count();
+            let rem_width = remaining.width();
             if rem_width <= budget {
                 current_width += rem_width;
                 current_spans.push(Span::styled(remaining.to_string(), style));
                 break;
             }
 
-            // Find the character boundary for the budget
+            // The longest prefix that fits the budget, in display columns
+            // (wide chars take two, like in the editor).
             let mut split_idx = 0;
-            for (count, (idx, c)) in remaining.char_indices().enumerate() {
-                if count >= budget {
+            let mut used = 0;
+            for (idx, c) in remaining.char_indices() {
+                used += c.width().unwrap_or(0);
+                if used > budget {
                     break;
                 }
                 split_idx = idx + c.len_utf8();
+            }
+            if split_idx == 0 {
+                // Not even the first char fits: start a new line, or, on an
+                // empty one, take it anyway (wider than the row) so wrapping ends.
+                if current_width > 0 {
+                    result.push(Line::from(std::mem::take(&mut current_spans)));
+                    is_first_line = false;
+                    current_width = 0;
+                    continue;
+                }
+                split_idx = remaining.chars().next().map_or(0, char::len_utf8);
             }
 
             let slice = &remaining[..split_idx];
@@ -79,7 +94,7 @@ pub(in crate::ui) fn wrap_spans_with_indent(
                     let next_word = remaining.split(' ').next().unwrap_or("");
                     if current_width > 0
                         && !remaining.starts_with(' ')
-                        && next_word.chars().count() <= width_for(false)
+                        && next_word.width() <= width_for(false)
                     {
                         result.push(Line::from(std::mem::take(&mut current_spans)));
                         is_first_line = false;

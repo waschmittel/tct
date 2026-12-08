@@ -21,7 +21,7 @@ expression: buffer_to_string(buffer)
 ││    second row here                                     ││
 ││                                                        ││
 ││  Wide: 日本語のテキスト **太字のテキストが折り返す**   ││
-││  end.                                                  ││
+││  and `code withtab` end.                               ││
 ││                                                        ││
 ││  ```                                                   ││
 ││    a long code line that soft-wraps in the editor but  ││
