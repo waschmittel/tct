@@ -3,6 +3,7 @@
 use anyhow::{Context, bail};
 use regex::Regex;
 
+use super::lookup::name_query;
 use super::util::{flag_value, flag_values_all, has_flag, lists_and_cards, print_card_line};
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
@@ -22,8 +23,11 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
 
     let use_regex = has_flag(args, "--regex");
     let include_archived = has_flag(args, "--archived");
-    let board_filters: Vec<&str> = flag_values_all(args, "--board");
-    let list_filter = flag_value(args, "--list");
+    let board_filters: Vec<String> = flag_values_all(args, "--board")
+        .into_iter()
+        .map(name_query)
+        .collect();
+    let list_filter = flag_value(args, "--list").map(name_query);
 
     let compiled_regex = if use_regex {
         Some(Regex::new(query).context("Invalid regular expression")?)
@@ -38,10 +42,8 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
         all_boards
             .into_iter()
             .filter(|b| {
-                let name_lower = b.name.to_lowercase();
-                board_filters
-                    .iter()
-                    .any(|f| name_lower.contains(&crate::tabs::expand(f).to_lowercase()))
+                let name = b.name.to_lowercase();
+                board_filters.iter().any(|f| name.contains(f.as_str()))
             })
             .collect()
     };
@@ -60,11 +62,8 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
         let (lists, all_cards) = lists_and_cards(board);
 
         for list in &lists {
-            if let Some(lf) = list_filter
-                && !list
-                    .name
-                    .to_lowercase()
-                    .contains(&crate::tabs::expand(lf).to_lowercase())
+            if let Some(lf) = &list_filter
+                && !list.name.to_lowercase().contains(lf.as_str())
             {
                 continue;
             }
@@ -109,7 +108,7 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Over the text as shown: the description with its tabs expanded (`crate::tabs`).
+/// Matches the description as shown, with its tabs expanded.
 pub(crate) fn card_matches_regex(card: &Card, re: &Regex, board_labels: &[Label]) -> bool {
     re.is_match(&card.title)
         || re.is_match(&crate::tabs::expand(&card.description))

@@ -18,6 +18,7 @@ use crate::command::Command;
 use crate::dialog::confirm_cancel_edit::ConfirmCancelEdit;
 use crate::footnote;
 use crate::model::id::CardId;
+use crate::tabs;
 pub use find::{FindFocus, FindState};
 use find::{FindHistory, repeat_search, selected_single_line};
 use footnotes::*;
@@ -170,13 +171,9 @@ impl MarkdownEditor {
         let raw = self.paste_mode;
         grouped(&mut self.input.textarea, None, |ta| {
             // Tabs become spaces from the column the paste lands at.
-            let ((row, col), _) = ta.selection_range().unwrap_or((ta.cursor(), ta.cursor()));
-            let line = &ta.lines()[row];
-            let prefix: String = line.chars().take(col).collect();
-            ta.set_yank_text(crate::tabs::expand_from(
-                &normalized,
-                crate::tabs::columns(&prefix),
-            ));
+            let (row, col) = ta.selection_range().map_or(ta.cursor(), |(start, _)| start);
+            let before: String = ta.lines()[row].chars().take(col).collect();
+            ta.set_yank_text(tabs::expand_from(&normalized, tabs::columns(&before)));
             ta.paste();
             if !raw {
                 renumber_all(ta);

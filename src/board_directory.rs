@@ -47,10 +47,11 @@ pub fn restore(board_id: &BoardId) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn rename(board_id: &BoardId, name: String) -> anyhow::Result<()> {
+/// Rename the Board and persist; returns the name as stored (tabs expanded).
+pub fn rename(board_id: &BoardId, name: String) -> anyhow::Result<String> {
     let mut editor = BoardEditor::load(board_id)?;
     editor.apply(Command::RenameBoard { name })?;
-    Ok(())
+    Ok(editor.board().meta.name.clone())
 }
 
 /// Cycle the Board's Accent Color to the next named variant and persist.
@@ -143,6 +144,17 @@ mod tests {
             let a = create("A".into()).unwrap();
             let b = create("B".into()).unwrap();
             assert_ne!(a.accent_color, b.accent_color);
+        });
+    }
+
+    /// Callers cache the returned name, so it must be the stored one (ADR-0030).
+    #[test]
+    fn rename_returns_the_name_as_stored() {
+        with_temp_dir(|| {
+            let meta = create("Board".into()).unwrap();
+            let stored = rename(&meta.id, "My\tBoard".into()).unwrap();
+            assert_eq!(stored, "My  Board");
+            assert_eq!(board_store::load_board(&meta.id).unwrap().name, stored);
         });
     }
 

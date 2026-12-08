@@ -1,5 +1,7 @@
 use ratatui::style::{Color, Modifier, Style};
 
+use crate::inline_markup::{Mark, span_at};
+
 use super::*;
 
 const MARKER: Style = Style::new().fg(Color::DarkGray);
@@ -98,32 +100,32 @@ pub(super) fn inline_runs(line: &str, start: usize, runs: &mut Vec<Run>) {
             continue;
         }
 
-        let Some((delim, end, style)) = delimited(&chars, i) else {
+        let Some(span) = span_at(&chars, i) else {
             i += 1;
             continue;
         };
+        let content = span.content();
         flush(runs, plain, i);
-        runs.push(Run::text(at[i]..at[i + delim], MARKER));
-        runs.push(Run::text(at[i + delim]..at[end], style));
-        runs.push(Run::text(at[end]..at[end + delim], MARKER));
-        i = end + delim;
+        runs.push(Run::text(at[i]..at[content.start], MARKER));
+        runs.push(Run::text(
+            at[content.start]..at[content.end],
+            mark_style(span.mark),
+        ));
+        runs.push(Run::text(at[content.end]..at[span.end()], MARKER));
+        i = span.end();
         plain = i;
     }
     flush(runs, plain, chars.len());
 }
 
-/// A delimited span opening at `chars[i]` (rules: `crate::inline_markup`):
-/// delimiter length, index of the closing delimiter, and the content style.
-fn delimited(chars: &[char], i: usize) -> Option<(usize, usize, Style)> {
-    use crate::inline_markup::{Mark, span_at};
-    let span = span_at(chars, i)?;
+/// The content style of a span (rules: `crate::inline_markup`).
+fn mark_style(mark: Mark) -> Style {
     let plain = Style::default();
-    let style = match span.mark {
+    match mark {
         Mark::BoldItalic => plain.add_modifier(Modifier::BOLD | Modifier::ITALIC),
         Mark::Bold => plain.add_modifier(Modifier::BOLD),
         Mark::Strike => plain.add_modifier(Modifier::CROSSED_OUT),
         Mark::Italic => plain.add_modifier(Modifier::ITALIC),
         Mark::Code => plain.fg(Color::Green).bg(Color::Rgb(40, 40, 40)),
-    };
-    Some((span.len, span.close, style))
+    }
 }

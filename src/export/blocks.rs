@@ -8,7 +8,7 @@
 use super::lang::Lang;
 use crate::alert::Alert;
 use crate::footnote;
-use crate::inline_markup::Mark;
+use crate::inline_markup::{Mark, span_at};
 use crate::insert::table::{Table, is_table_line};
 use crate::ui::markdown::{
     citation_marker_len, closes_quote, fence_alert, is_quote_fence, quote_alert, table_block_len,
@@ -71,7 +71,7 @@ pub struct Doc {
 }
 
 pub fn parse_doc(markdown: &str, lang: Lang) -> Doc {
-    // Tabs as the editor and the read view show them (`crate::tabs`).
+    // Tabs as the editor and the read view show them.
     let markdown = crate::tabs::expand(markdown);
     let extracted = footnote::extract(&markdown);
     let lines: Vec<&str> = extracted.body.iter().map(String::as_str).collect();
@@ -349,29 +349,19 @@ pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
             continue;
         }
         // Same spans as the terminal read view (`crate::inline_markup`, ADR-0029).
-        if let Some(span) = crate::inline_markup::span_at(&chars, i) {
-            let (len, end) = (span.len, span.close);
+        if let Some(span) = span_at(&chars, i) {
             flush(start, i, &mut runs);
-            let mut style = base;
-            match span.mark {
-                Mark::BoldItalic => {
-                    style.bold = true;
-                    style.italic = true;
-                }
-                Mark::Bold => style.bold = true,
-                Mark::Strike => style.strike = true,
-                Mark::Italic => style.italic = true,
-                Mark::Code => style.code = true,
-            }
+            let content = span.content();
+            let style = mark_style(span.mark, base);
             runs.push(Run {
                 text: if style.code {
-                    chars[i + len..end].iter().collect()
+                    chars[content].iter().collect()
                 } else {
-                    typeset(&chars, i + len, end, lang)
+                    typeset(&chars, content.start, content.end, lang)
                 },
                 style,
             });
-            i = end + len;
+            i = span.end();
             start = i;
             continue;
         }
@@ -379,6 +369,27 @@ pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
     }
     flush(start, chars.len(), &mut runs);
     runs
+}
+
+/// `base` with the emphasis of `mark` added.
+fn mark_style(mark: Mark, base: Style) -> Style {
+    match mark {
+        Mark::BoldItalic => Style {
+            bold: true,
+            italic: true,
+            ..base
+        },
+        Mark::Bold => Style { bold: true, ..base },
+        Mark::Strike => Style {
+            strike: true,
+            ..base
+        },
+        Mark::Italic => Style {
+            italic: true,
+            ..base
+        },
+        Mark::Code => Style { code: true, ..base },
+    }
 }
 
 /// `chars[from..to]` with `...` as an ellipsis, straight quotes as the

@@ -1,3 +1,4 @@
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -6,6 +7,8 @@ pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Lin
     wrap_spans_with_indent(spans, max_width, 0)
 }
 
+/// Word-wraps `spans` at `max_width` display columns (wide chars take two,
+/// like in the editor); continuation lines get a hanging `indent`.
 pub(in crate::ui) fn wrap_spans_with_indent(
     spans: Vec<Span<'static>>,
     max_width: usize,
@@ -26,113 +29,118 @@ pub(in crate::ui) fn wrap_spans_with_indent(
         }
     };
 
-    let mut result: Vec<Line<'static>> = Vec::new();
-    let mut current_spans: Vec<Span<'static>> = Vec::new();
-    let mut current_width: usize = 0;
-    let mut is_first_line = true;
-
+    let mut out = Wrapped::default();
     for span in spans {
         let style = span.style;
-        let text = span.content.to_string();
-        let span_width = text.width();
-
-        if current_width + span_width <= width_for(is_first_line) {
-            current_width += span_width;
-            current_spans.push(Span::styled(text, style));
+        let mut remaining: &str = &span.content;
+        if out.width + remaining.width() <= width_for(out.on_first_line()) {
+            out.push(remaining, style);
             continue;
         }
 
-        let mut remaining = text.as_str();
         while !remaining.is_empty() {
             // Recomputed every iteration: the first break inside a span moves
             // us onto an indented continuation line with a narrower budget.
-            let budget = width_for(is_first_line).saturating_sub(current_width);
+            let budget = width_for(out.on_first_line()).saturating_sub(out.width);
             if budget == 0 {
-                result.push(Line::from(std::mem::take(&mut current_spans)));
-                is_first_line = false;
-                current_width = 0;
+                out.break_line();
                 continue;
             }
-
-            let rem_width = remaining.width();
-            if rem_width <= budget {
-                current_width += rem_width;
-                current_spans.push(Span::styled(remaining.to_string(), style));
+            if remaining.width() <= budget {
+                out.push(remaining, style);
                 break;
             }
 
-            // The longest prefix that fits the budget, in display columns
-            // (wide chars take two, like in the editor).
-            let mut split_idx = 0;
-            let mut used = 0;
-            for (idx, c) in remaining.char_indices() {
-                used += c.width().unwrap_or(0);
-                if used > budget {
-                    break;
-                }
-                split_idx = idx + c.len_utf8();
-            }
-            if split_idx == 0 {
-                // Not even the first char fits: start a new line, or, on an
-                // empty one, take it anyway (wider than the row) so wrapping ends.
-                if current_width > 0 {
-                    result.push(Line::from(std::mem::take(&mut current_spans)));
-                    is_first_line = false;
-                    current_width = 0;
+            let fits = match fitting_prefix(remaining, budget) {
+                0 if out.width > 0 => {
+                    out.break_line();
                     continue;
                 }
-                split_idx = remaining.chars().next().map_or(0, char::len_utf8);
-            }
-
-            let slice = &remaining[..split_idx];
-            let break_at = match slice.rfind(' ') {
+                // Not even the first char fits an empty line: take it anyway
+                // (wider than the row) so wrapping ends.
+                0 => remaining.chars().next().map_or(0, char::len_utf8),
+                n => n,
+            };
+            let break_at = match remaining[..fits].rfind(' ') {
                 Some(pos) if pos > 0 => pos,
                 _ => {
                     // No space to break at. If the line already has text and the
                     // next word fits on a fresh line, move it there whole instead
                     // of splitting it mid-word.
                     let next_word = remaining.split(' ').next().unwrap_or("");
-                    if current_width > 0
+                    if out.width > 0
                         && !remaining.starts_with(' ')
                         && next_word.width() <= width_for(false)
                     {
-                        result.push(Line::from(std::mem::take(&mut current_spans)));
-                        is_first_line = false;
-                        current_width = 0;
+                        out.break_line();
                         continue;
                     }
-                    split_idx
+                    fits
                 }
             };
 
             let (chunk, rest) = remaining.split_at(break_at);
-            let rest = rest.strip_prefix(' ').unwrap_or(rest);
-
             if !chunk.is_empty() {
-                current_spans.push(Span::styled(chunk.to_string(), style));
+                out.push(chunk, style);
             }
-            result.push(Line::from(std::mem::take(&mut current_spans)));
-            is_first_line = false;
-            current_width = 0;
-            remaining = rest;
+            out.break_line();
+            remaining = rest.strip_prefix(' ').unwrap_or(rest);
         }
     }
 
-    if !current_spans.is_empty() {
-        result.push(Line::from(current_spans));
-    }
-
-    if result.is_empty() {
-        result.push(Line::from(Vec::<Span<'static>>::new()));
-    }
-
-    // Apply indentation to all lines except the first one
-    if indent > 0 && result.len() > 1 {
-        let indent_str = " ".repeat(indent);
-        for line in result.iter_mut().skip(1) {
-            line.spans.insert(0, Span::raw(indent_str.clone()));
+    let mut lines = out.finish();
+    if indent > 0 {
+        let indent = " ".repeat(indent);
+        for line in lines.iter_mut().skip(1) {
+            line.spans.insert(0, Span::raw(indent.clone()));
         }
     }
+    lines
+}
 
-    result
+/// Byte length of the longest prefix of `text` at most `budget` columns wide.
+fn fitting_prefix(text: &str, budget: usize) -> usize {
+    let mut used = 0;
+    text.char_indices()
+        .take_while(|&(_, c)| {
+            used += c.width().unwrap_or(0);
+            used <= budget
+        })
+        .last()
+        .map_or(0, |(i, c)| i + c.len_utf8())
+}
+
+/// The finished lines and the one being filled.
+#[derive(Default)]
+struct Wrapped {
+    lines: Vec<Line<'static>>,
+    current: Vec<Span<'static>>,
+    /// Display width of `current`.
+    width: usize,
+}
+
+impl Wrapped {
+    /// The first line has the full width; the others lose the indent.
+    fn on_first_line(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    fn push(&mut self, text: &str, style: Style) {
+        self.width += text.width();
+        self.current.push(Span::styled(text.to_string(), style));
+    }
+
+    fn break_line(&mut self) {
+        self.lines
+            .push(Line::from(std::mem::take(&mut self.current)));
+        self.width = 0;
+    }
+
+    /// All lines; at least one, even for no text.
+    fn finish(mut self) -> Vec<Line<'static>> {
+        if !self.current.is_empty() || self.lines.is_empty() {
+            self.break_line();
+        }
+        self.lines
+    }
 }

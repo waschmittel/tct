@@ -11,7 +11,7 @@ pub struct Label {
 }
 
 impl Label {
-    /// Tabs in `name` become spaces (`crate::tabs`, ADR-0030).
+    /// Tabs in `name` become spaces (ADR-0030).
     pub fn new(name: String, color: LabelColor) -> Self {
         let name = crate::tabs::expand(&name);
         Self {

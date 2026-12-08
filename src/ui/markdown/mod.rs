@@ -51,7 +51,7 @@ impl<'a> MarkdownRenderer<'a> {
     }
 
     pub fn render(&self) -> Rendered {
-        // Tabs as the editor shows them (`crate::tabs`); ratatui would drop them.
+        // Tabs as the editor shows them; ratatui would drop them.
         let text = crate::tabs::expand(self.text);
         let refs: Vec<&str> = text.lines().collect();
         render_source_lines(&refs, self.width, self.accent)

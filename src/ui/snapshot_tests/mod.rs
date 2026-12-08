@@ -40,77 +40,91 @@ fn buffer_to_string(buffer: &ratatui::buffer::Buffer) -> String {
     out
 }
 
-/// The cells `xs` of row `y` as a terminal shows them: a wide char covers
-/// the cell after it (ratatui resets that cell to a space).
-fn row_text(buffer: &ratatui::buffer::Buffer, y: u16, xs: std::ops::Range<u16>) -> String {
+/// The cells `xs` of row `y` as a terminal shows them: `None` where the wide
+/// char before covers the cell (ratatui resets that cell to a space).
+fn shown_cells(
+    buffer: &ratatui::buffer::Buffer,
+    y: u16,
+    xs: std::ops::Range<u16>,
+) -> Vec<Option<&ratatui::buffer::Cell>> {
     use unicode_width::UnicodeWidthStr;
-    let mut line = String::new();
-    let mut hidden = 0;
-    for x in xs {
-        if hidden > 0 {
-            hidden -= 1;
-            continue;
+    let mut covered = 0;
+    xs.map(|x| {
+        if covered > 0 {
+            covered -= 1;
+            return None;
         }
-        let symbol = buffer.cell((x, y)).map(|c| c.symbol()).unwrap_or(" ");
-        hidden = symbol.width().saturating_sub(1);
-        line.push_str(symbol);
-    }
-    line
+        let cell = &buffer[(x, y)];
+        covered = cell.symbol().width().saturating_sub(1);
+        Some(cell)
+    })
+    .collect()
+}
+
+fn row_text(buffer: &ratatui::buffer::Buffer, y: u16, xs: std::ops::Range<u16>) -> String {
+    shown_cells(buffer, y, xs)
+        .into_iter()
+        .flatten()
+        .map(|c| c.symbol())
+        .collect()
 }
 
 /// The text of `area`, each row followed by its style runs (`col..col
 /// fg/bg/modifiers`, columns relative to `area`), so colors show in a golden.
 fn styled_region(buffer: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> String {
-    use ratatui::style::{Color, Modifier};
     use std::fmt::Write;
-    let plain = (Color::Reset, Color::Reset, Modifier::empty());
     let mut out = String::new();
     for y in area.top()..area.bottom() {
-        // A cell covered by the wide char before it takes that char's style.
-        let mut styles = Vec::new();
-        let mut hidden = 0;
-        for x in area.left()..area.right() {
-            let c = &buffer[(x, y)];
-            if hidden > 0 {
-                hidden -= 1;
-                styles.push(*styles.last().unwrap());
-                continue;
-            }
-            hidden = unicode_width::UnicodeWidthStr::width(c.symbol()).saturating_sub(1);
-            styles.push((c.fg, c.bg, c.modifier));
-        }
-        let style = |x: u16| styles[(x - area.left()) as usize];
         let text = row_text(buffer, y, area.left()..area.right());
         let _ = writeln!(out, "{}", text.trim_end());
-        let mut runs = Vec::new();
-        let mut x = area.left();
-        while x < area.right() {
-            let s = style(x);
-            let start = x;
-            while x < area.right() && style(x) == s {
-                x += 1;
-            }
-            if s == plain {
-                continue;
-            }
-            let (fg, bg, m) = s;
-            let mut run = format!("{}..{}", start - area.left(), x - area.left());
-            if fg != plain.0 {
-                let _ = write!(run, " fg:{fg:?}");
-            }
-            if bg != plain.1 {
-                let _ = write!(run, " bg:{bg:?}");
-            }
-            if !m.is_empty() {
-                let _ = write!(run, " {m:?}");
-            }
-            runs.push(run);
+        // A cell covered by the wide char before it takes that char's style.
+        let mut styles: Vec<CellStyle> = Vec::new();
+        for cell in shown_cells(buffer, y, area.left()..area.right()) {
+            let style = match cell {
+                Some(c) => (c.fg, c.bg, c.modifier),
+                None => *styles.last().expect("a covered cell follows a wide char"),
+            };
+            styles.push(style);
         }
+        let runs = style_runs(&styles);
         if !runs.is_empty() {
             let _ = writeln!(out, "    └ {}", runs.join(" | "));
         }
     }
     out
+}
+
+type CellStyle = (
+    ratatui::style::Color,
+    ratatui::style::Color,
+    ratatui::style::Modifier,
+);
+
+/// `start..end fg:… bg:… MODIFIERS` for every run of equal, non-plain styles.
+fn style_runs(styles: &[CellStyle]) -> Vec<String> {
+    use ratatui::style::{Color, Modifier};
+    use std::fmt::Write;
+    let plain: CellStyle = (Color::Reset, Color::Reset, Modifier::empty());
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for run in styles.chunk_by(|a, b| a == b) {
+        let (end, (fg, bg, m)) = (start + run.len(), run[0]);
+        if run[0] != plain {
+            let mut text = format!("{start}..{end}");
+            if fg != plain.0 {
+                let _ = write!(text, " fg:{fg:?}");
+            }
+            if bg != plain.1 {
+                let _ = write!(text, " bg:{bg:?}");
+            }
+            if !m.is_empty() {
+                let _ = write!(text, " {m:?}");
+            }
+            runs.push(text);
+        }
+        start = end;
+    }
+    runs
 }
 
 /// The card detail popup (read view or editor) of the demo card "Fix login

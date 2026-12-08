@@ -18,9 +18,9 @@ pub struct TextAreaInput {
 }
 
 impl TextAreaInput {
-    /// Tabs in `initial` become spaces (`crate::tabs`), so the buffer never
-    /// holds one; `original` is that expanded text, so opening alone leaves
-    /// the text unmodified and nothing is saved.
+    /// Tabs in `initial` become spaces, so the buffer never holds one;
+    /// `original` is that expanded text, so opening alone leaves the text
+    /// unmodified and nothing is saved.
     pub fn from_initial(initial: &str) -> Self {
         let initial = crate::tabs::expand(initial);
         let lines: Vec<String> = initial.split('\n').map(|s| s.to_string()).collect();

@@ -13,6 +13,8 @@
 //!   has single-backtick code spans only);
 //! - a single `*` does not close inside a longer `*` run (`*a**` stays text).
 
+use std::ops::Range;
+
 /// The kind of an inline span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -23,14 +25,26 @@ pub enum Mark {
     Code,
 }
 
-/// A span opening at the position asked about.
+/// A delimited span, as char indices: `open` and `close` are where its
+/// opening and closing delimiters (`len` chars each) start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
     pub mark: Mark,
-    /// Length of the opening and of the closing delimiter, in chars.
+    pub open: usize,
     pub len: usize,
-    /// Index of the closing delimiter.
     pub close: usize,
+}
+
+impl Span {
+    /// The text between the delimiters.
+    pub fn content(&self) -> Range<usize> {
+        self.open + self.len..self.close
+    }
+
+    /// Just past the closing delimiter.
+    pub fn end(&self) -> usize {
+        self.close + self.len
+    }
 }
 
 /// Longest first: `***` is tried before `**` before `*`.
@@ -42,41 +56,53 @@ const MARKS: [(&[char], Mark); 5] = [
     (&['`'], Mark::Code),
 ];
 
-/// The span opening at `chars[i]`, if any. `i` must not be inside a code span
-/// (callers scan left to right and skip the spans they found).
-pub fn span_at(chars: &[char], i: usize) -> Option<Span> {
-    MARKS.iter().find_map(|&(pat, mark)| {
-        if !chars[i..].starts_with(pat) {
+/// The span opening at `chars[open]`, if any. `open` must not be inside a code
+/// span (callers scan left to right and skip the spans they found).
+pub fn span_at(chars: &[char], open: usize) -> Option<Span> {
+    MARKS.iter().find_map(|&(delim, mark)| {
+        if !chars[open..].starts_with(delim) {
             return None;
         }
-        let len = pat.len();
         let close = match mark {
-            Mark::Code => {
-                if !lone_tick(chars, i) {
-                    return None;
-                }
-                next_lone_tick(chars, i + 1).filter(|&c| c > i + 1)?
-            }
-            _ => {
-                let single = mark == Mark::Italic;
-                if single && chars.get(i + 1) == Some(&'*') {
-                    return None;
-                }
-                // The char after the whole run of this delimiter char.
-                let after = (i..chars.len()).find(|&j| chars[j] != pat[0])?;
-                if chars[after].is_whitespace() {
-                    return None;
-                }
-                let code = code_spans(chars, i + len);
-                (i + len + 1..chars.len()).find(|&j| {
-                    chars[j..].starts_with(pat)
-                        && !chars[j - 1].is_whitespace()
-                        && !code.iter().any(|&(s, e)| s <= j && j <= e)
-                        && !(single && (chars[j - 1] == '*' || chars.get(j + 1) == Some(&'*')))
-                })?
-            }
+            Mark::Code => code_close(chars, open)?,
+            _ => emphasis_close(chars, open, delim)?,
         };
-        Some(Span { mark, len, close })
+        Some(Span {
+            mark,
+            open,
+            len: delim.len(),
+            close,
+        })
+    })
+}
+
+/// The closing backtick of a code span opening at `chars[open]`.
+fn code_close(chars: &[char], open: usize) -> Option<usize> {
+    if !lone_tick(chars, open) {
+        return None;
+    }
+    next_lone_tick(chars, open + 1).filter(|&close| close > open + 1)
+}
+
+/// The closing `delim` of an emphasis opening at `chars[open]`.
+fn emphasis_close(chars: &[char], open: usize, delim: &[char]) -> Option<usize> {
+    let italic = delim == ['*'];
+    if italic && chars.get(open + 1) == Some(&'*') {
+        return None;
+    }
+    let after_run = (open..chars.len()).find(|&j| chars[j] != delim[0])?;
+    if chars[after_run].is_whitespace() {
+        return None;
+    }
+    let content = open + delim.len();
+    let code = code_spans(chars, content);
+    let in_code = |j: usize| code.iter().any(|&(s, e)| s <= j && j <= e);
+    let in_star_run = |j: usize| chars[j - 1] == '*' || chars.get(j + 1) == Some(&'*');
+    (content + 1..chars.len()).find(|&j| {
+        chars[j..].starts_with(delim)
+            && !chars[j - 1].is_whitespace()
+            && !in_code(j)
+            && !(italic && in_star_run(j))
     })
 }
 
@@ -117,8 +143,8 @@ mod tests {
         while i < chars.len() {
             match span_at(&chars, i) {
                 Some(s) => {
-                    out.push((s.mark, chars[i + s.len..s.close].iter().collect()));
-                    i = s.close + s.len;
+                    out.push((s.mark, chars[s.content()].iter().collect()));
+                    i = s.end();
                 }
                 None => i += 1,
             }
