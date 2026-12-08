@@ -71,7 +71,9 @@ pub struct Doc {
 }
 
 pub fn parse_doc(markdown: &str, lang: Lang) -> Doc {
-    let extracted = footnote::extract(markdown);
+    // Tabs as the editor and the read view show them (`crate::tabs`).
+    let markdown = crate::tabs::expand(markdown);
+    let extracted = footnote::extract(&markdown);
     let lines: Vec<&str> = extracted.body.iter().map(String::as_str).collect();
     let mut blocks = parse_lines(&lines, lang);
     if extracted.removed {
@@ -135,7 +137,7 @@ fn parse_lines(lines: &[&str], lang: Lang) -> Vec<Block> {
             let body: Vec<String> = lines[idx + 1..]
                 .iter()
                 .take_while(|l| !l.starts_with("```"))
-                .map(|l| l.replace('\t', "    "))
+                .map(|l| l.to_string())
                 .collect();
             idx += body.len() + 2;
             blocks.push(Block::Code(body));
@@ -257,9 +259,7 @@ fn parse_line(line: &str, lang: Lang) -> Block {
     }
 
     let trimmed = line.trim_start();
-    let indent = line[..line.len() - trimmed.len()]
-        .replace('\t', "    ")
-        .len();
+    let indent = line.len() - trimmed.len();
 
     if let Some(marker_len) = citation_marker_len(trimmed) {
         let quote_depth = trimmed[..marker_len].matches('>').count();
@@ -522,6 +522,50 @@ mod tests {
         assert!(runs.iter().any(|r| r.text == "c" && r.style.italic));
         assert!(runs.iter().any(|r| r.text == "d" && r.style.strike));
         assert!(runs.iter().any(|r| r.text == "e" && r.style.code));
+    }
+
+    /// One tab rule (`crate::tabs`) for the editor, the read view and the PDF.
+    #[test]
+    fn tabs_take_the_same_spaces_in_editor_read_view_and_pdf() {
+        let src = "a\tb\n日\tc\n```\nx\ty\n\tz\n```";
+        let want = crate::tabs::expand(src);
+        let want: Vec<&str> = want.lines().collect();
+
+        let editor = crate::insert::markdown_editor::MarkdownEditor::new(
+            "card1".into(),
+            src,
+            ratatui::style::Color::Cyan,
+        );
+        assert_eq!(editor.input.textarea.lines(), want);
+
+        let read: Vec<String> =
+            crate::ui::markdown::MarkdownRenderer::new(src, 80, ratatui::style::Color::Cyan)
+                .render()
+                .lines()
+                .iter()
+                .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+                .collect();
+        // Rows 3 and 4 are inside the code block, which the read view indents by two.
+        let read: Vec<&str> = read
+            .iter()
+            .enumerate()
+            .map(|(i, r)| match i {
+                3 | 4 => r.strip_prefix("  ").unwrap(),
+                _ => r.as_str(),
+            })
+            .collect();
+        assert_eq!(read, want);
+
+        let pdf = parse(src);
+        let text: Vec<String> = pdf
+            .iter()
+            .filter_map(|b| match b {
+                Block::Text { runs, .. } => Some(plain(runs)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, [want[0], want[1]]);
+        assert!(pdf.contains(&Block::Code(vec![want[3].into(), want[4].into()])));
     }
 
     #[test]

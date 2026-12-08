@@ -403,11 +403,12 @@ fn tab_with_selection_indents_plain_lines_and_skips_blank_ones() {
 }
 
 #[test]
-fn shift_tab_with_selection_removes_up_to_three_spaces_or_a_tab() {
+fn shift_tab_with_selection_removes_up_to_three_spaces() {
+    // A tab is four spaces once opened (`crate::tabs`), so it shifts like them.
     let mut e = make_editor("      six\n  two\none\n\ttab\n    four");
     select(&mut e, (0, 0), (4, 8));
     press(&mut e, KeyCode::BackTab);
-    assert_eq!(lines_of(&e), ["   six", "two", "one", "tab", " four"]);
+    assert_eq!(lines_of(&e), ["   six", "two", "one", " tab", " four"]);
 }
 
 #[test]

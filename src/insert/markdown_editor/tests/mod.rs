@@ -11,6 +11,7 @@ mod numbered;
 mod quotes;
 mod renumber;
 mod session;
+mod tabs;
 
 fn make_editor(initial: &str) -> MarkdownEditor {
     MarkdownEditor::new("card1".into(), initial, ratatui::style::Color::Cyan)

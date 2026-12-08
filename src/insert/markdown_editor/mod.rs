@@ -169,7 +169,14 @@ impl MarkdownEditor {
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         let raw = self.paste_mode;
         grouped(&mut self.input.textarea, None, |ta| {
-            ta.set_yank_text(normalized);
+            // Tabs become spaces from the column the paste lands at.
+            let ((row, col), _) = ta.selection_range().unwrap_or((ta.cursor(), ta.cursor()));
+            let line = &ta.lines()[row];
+            let prefix: String = line.chars().take(col).collect();
+            ta.set_yank_text(crate::tabs::expand_from(
+                &normalized,
+                crate::tabs::columns(&prefix),
+            ));
             ta.paste();
             if !raw {
                 renumber_all(ta);

@@ -7,6 +7,7 @@ see the [arc42 document](arc42.md); for design decisions see [docs/adr/](adr/).
 src/
   footnote.rs        # Footnotes `[^x]` / `[^x]: …`: parsing, numbering, extraction (ADR-0017)
   alert.rs           # Alert kinds (`[!note]` …): parsing, colors, icons (ADR-0016)
+  tabs.rs            # Tabs -> spaces to the next stop, one rule for editor, read view, PDF (ADR-0030)
   inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
   app.rs             # App state, AppMode, LoadedBoard, internal clipboard buffer, on_tick reload

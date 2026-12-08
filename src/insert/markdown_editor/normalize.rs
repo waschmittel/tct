@@ -46,7 +46,8 @@ pub(super) fn fix_list_indent(ta: &mut tui_textarea::TextArea<'static>, fenced: 
         }
         let trimmed = line.trim_start();
         let ws = &line[..line.len() - trimmed.len()];
-        let width: usize = ws.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum();
+        // No tabs: the buffer expands them on the way in (`crate::tabs`).
+        let width = ws.chars().count();
         match parse_marker(trimmed) {
             Some((Marker::Bullet(_) | Marker::Numbered, _)) => {
                 while stack.last().is_some_and(|&t| t > width) {
@@ -56,7 +57,7 @@ pub(super) fn fix_list_indent(ta: &mut tui_textarea::TextArea<'static>, fenced: 
                     stack.push(width);
                 }
                 let new = (stack.len() - 1) * NEST_INDENT;
-                if new != ws.chars().count() || ws.contains('\t') {
+                if new != width {
                     edits.push((r, ws.chars().count(), new));
                 }
             }

@@ -429,14 +429,11 @@ pub(super) fn shift_selection(textarea: &mut tui_textarea::TextArea<'static>, ne
         } else if nest {
             textarea.insert_str(" ".repeat(NEST_INDENT));
         } else {
-            let n = if line.starts_with('\t') {
-                1
-            } else {
-                line.chars()
-                    .take(NEST_INDENT)
-                    .take_while(|c| *c == ' ')
-                    .count()
-            };
+            let n = line
+                .chars()
+                .take(NEST_INDENT)
+                .take_while(|c| *c == ' ')
+                .count();
             textarea.delete_str(n);
         }
         // Follow the edit: columns behind the changed prefix move with the text.

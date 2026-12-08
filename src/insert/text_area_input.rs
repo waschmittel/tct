@@ -18,9 +18,15 @@ pub struct TextAreaInput {
 }
 
 impl TextAreaInput {
+    /// Tabs in `initial` become spaces (`crate::tabs`), so the buffer never
+    /// holds one; `original` is that expanded text, so opening alone leaves
+    /// the text unmodified and nothing is saved.
     pub fn from_initial(initial: &str) -> Self {
+        let initial = crate::tabs::expand(initial);
         let lines: Vec<String> = initial.split('\n').map(|s| s.to_string()).collect();
         let mut textarea = TextArea::new(lines);
+        // A typed Tab inserts spaces up to the same stops (`hard_tab_indent` off).
+        textarea.set_tab_length(crate::tabs::TAB_WIDTH as u8);
         textarea.set_wrap_mode(WrapMode::WordOrGlyph);
         // A typing burst is one undo step; structural edits group themselves.
         textarea.set_undo_coalescing(true);
@@ -32,7 +38,7 @@ impl TextAreaInput {
         textarea.set_search_style(Style::default().bg(Color::Blue).fg(Color::White));
         Self {
             textarea,
-            original: initial.to_string(),
+            original: initial,
         }
     }
 

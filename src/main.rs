@@ -14,6 +14,7 @@ mod input;
 mod insert;
 mod model;
 mod storage;
+mod tabs;
 mod term_caps;
 mod term_out;
 mod text_diff;

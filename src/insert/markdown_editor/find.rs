@@ -223,6 +223,8 @@ impl FindState {
             return false;
         };
         let replacement = expand_replacement(&re, line, span, &self.replace.buffer, self.use_regex);
+        let replacement =
+            crate::tabs::expand_from(&replacement, crate::tabs::columns(&line[..span.start_byte]));
         let start_char = line[..span.start_byte].chars().count();
         let del_chars = line[span.start_byte..span.end_byte].chars().count();
 
@@ -281,6 +283,24 @@ impl FindState {
         if count == 0 {
             return 0;
         }
+        // Tabs in a replacement expand at the column it ends up at: after the
+        // replacements left of it on the row (matches are in document order).
+        let mut row = usize::MAX;
+        let mut shift: isize = 0;
+        let edits: Vec<(MatchSpan, String)> = edits
+            .into_iter()
+            .map(|(span, rep)| {
+                if span.row != row {
+                    (row, shift) = (span.row, 0);
+                }
+                let line = &lines[span.row];
+                let old = crate::tabs::columns(&line[span.start_byte..span.end_byte]);
+                let col = crate::tabs::columns(&line[..span.start_byte]) as isize + shift;
+                let rep = crate::tabs::expand_from(&rep, col.max(0) as usize);
+                shift += crate::tabs::columns(&rep) as isize - old as isize;
+                (span, rep)
+            })
+            .collect();
 
         grouped(ta, None, |ta| {
             ta.cancel_selection();

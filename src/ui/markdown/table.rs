@@ -17,7 +17,7 @@ pub fn widest_table_line<'a>(lines: impl IntoIterator<Item = &'a str>) -> usize 
     lines
         .into_iter()
         .filter(|l| is_table_line(l))
-        .map(UnicodeWidthStr::width)
+        .map(|l| crate::tabs::expand(l).width())
         .max()
         .unwrap_or(0)
 }

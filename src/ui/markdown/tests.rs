@@ -107,6 +107,8 @@ fn pipes_in_code_blocks_are_left_alone() {
 fn widest_table_line_measures_display_width() {
     assert_eq!(widest_table_line(["text", "| 日本 | b |", "| a |"]), 12);
     assert_eq!(widest_table_line(["no table"]), 0);
+    // Measured as drawn: tabs expanded (`crate::tabs`).
+    assert_eq!(widest_table_line(["| a\t| b |"]), 9); // not 8: the tab takes a column
 }
 
 #[test]

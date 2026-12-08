@@ -22,6 +22,11 @@ impl MarkdownEditor {
             return;
         }
         let ta = &mut self.input.textarea;
+        // Every way text enters the buffer expands tabs (`crate::tabs`).
+        debug_assert!(
+            ta.lines().iter().all(|l| !l.contains('\t')),
+            "tab in the editor buffer"
+        );
         ta.clear_custom_highlight();
         let lines: Vec<&str> = ta.lines().iter().map(String::as_str).collect();
         let styled = classify(&lines, self.accent);
