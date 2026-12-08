@@ -51,6 +51,7 @@ impl BoardEditor {
                 }
             }
             Command::EditCardTitle { card_id, title } => {
+                let title = crate::tabs::expand(&title);
                 let card = self.card_mut(&card_id)?;
                 let changed = card.title != title;
                 let old = std::mem::replace(&mut card.title, title);
@@ -118,6 +119,7 @@ impl BoardEditor {
                 pending.push(PendingWrite::Card(Box::new(card.clone())));
             }
             Command::AddChecklistItem { card_id, text } => {
+                let text = crate::tabs::expand(&text);
                 let card = self.card_mut(&card_id)?;
                 let action = format!("Added checklist item '{text}'");
                 let old = card.checklist_as_markdown();
@@ -136,6 +138,7 @@ impl BoardEditor {
                 item_idx,
                 text,
             } => {
+                let text = crate::tabs::expand(&text);
                 let card = self.card_mut(&card_id)?;
                 let old_checklist = card.checklist_as_markdown();
                 let item = card
@@ -294,6 +297,7 @@ impl BoardEditor {
                 self.move_card(&card_id, direction, &mut pending)?;
             }
             Command::AddList { name } => {
+                let name = crate::tabs::expand(&name);
                 let meta = ListMeta {
                     id: ListId::generate(),
                     name,
@@ -361,6 +365,7 @@ impl BoardEditor {
                 pending.push(PendingWrite::Board);
             }
             Command::RenameList { list_id, name } => {
+                let name = crate::tabs::expand(&name);
                 let lm = self
                     .board
                     .meta
@@ -401,7 +406,7 @@ impl BoardEditor {
                 pending.push(PendingWrite::Board);
             }
             Command::RenameBoard { name } => {
-                self.board.meta.name = name;
+                self.board.meta.name = crate::tabs::expand(&name);
                 pending.push(PendingWrite::Board);
             }
             Command::SetAccentColor { color } => {
@@ -426,6 +431,8 @@ impl BoardEditor {
                 pending.push(PendingWrite::Board);
             }
             Command::RenameLabel { label_id, name } => {
+                // Expanded first, so `a\tb` merges onto an existing `a   b`.
+                let name = crate::tabs::expand(&name);
                 // Renaming onto another label's name merges: the renamed label
                 // is removed and its cards carry the existing one instead.
                 let target = self

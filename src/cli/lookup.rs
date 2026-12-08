@@ -31,7 +31,7 @@ pub(super) fn resolve_one_ref<'a, T>(
             .find(|x| id_of(x) == partial)
             .ok_or_else(|| anyhow::anyhow!("No {entity} with ID '{partial}'."));
     }
-    let q = partial.to_lowercase();
+    let q = query(partial);
     let matches: Vec<&T> = items
         .iter()
         .filter(|x| name_of(x).to_lowercase().contains(&q))
@@ -68,7 +68,7 @@ pub(super) fn resolve_one_owned<T>(
             .find(|x| id_of(x) == partial)
             .ok_or_else(|| anyhow::anyhow!("No {entity} with ID '{partial}'."));
     }
-    let q = partial.to_lowercase();
+    let q = query(partial);
     let matches: Vec<T> = items
         .into_iter()
         .filter(|x| name_of(x).to_lowercase().contains(&q))
@@ -144,7 +144,7 @@ pub(super) fn find_card_in_lists(
             _ => Ok(matches.into_iter().next().unwrap()),
         }
     } else {
-        let q = partial.to_lowercase();
+        let q = query(partial);
         for list in lists {
             for card_id in &list.card_ids {
                 if let Some(card) = all_cards.get(card_id)
@@ -190,4 +190,9 @@ pub(super) fn find_label<'a>(
     by_id: bool,
 ) -> anyhow::Result<&'a Label> {
     resolve_one_ref(labels, partial, by_id, |l| &l.id, |l| &l.name, "label")
+}
+
+/// A name query as names are stored: tabs expanded (`crate::tabs`), lowercase.
+fn query(partial: &str) -> String {
+    crate::tabs::expand(partial).to_lowercase()
 }

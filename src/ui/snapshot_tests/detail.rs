@@ -11,6 +11,53 @@ fn snapshot_card_detail() {
     });
 }
 
+/// Board and card files edited outside tct, with tabs in the board, list and
+/// label names, the card title and a checklist item: the board selector,
+/// board and detail show them as spaces up to the next tab stop, like the
+/// editor (`crate::tabs`, ADR-0030) — ratatui would drop the tab.
+#[test]
+fn snapshot_tabs_in_names_titles_and_checklist() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut meta = crate::storage::board_store::load_board(&id).unwrap();
+        meta.name = "De\tmo".into(); // 2 spaces
+        meta.lists[0].name = "To\tDo".into(); // 2 spaces
+        meta.labels[0].name = "b\tug".into(); // 3 spaces
+        board_store::save_board(&meta).unwrap();
+        let cards = crate::storage::card_store::load_all_cards(&id).unwrap();
+        let mut card = cards
+            .into_values()
+            .find(|c| c.title == "Fix login flow")
+            .unwrap();
+        card.title = "Fix\t\tlogin".into(); // 1 + 4 spaces
+        card.checklist[1].text = "Write\tfailing test".into(); // 3 spaces
+        crate::storage::card_store::save_card(&id, &card).unwrap();
+
+        let selector = render_to_string(&App::new(None).unwrap());
+        assert!(selector.contains("De  mo"), "{selector}");
+        insta::assert_snapshot!("tabs_selector", selector);
+
+        let mut app = App::new(Some(id)).unwrap();
+        let board = render_to_string(&app);
+        for shown in [
+            "De  mo (2 lists)",
+            "To  Do (2)",
+            "Fix     login",
+            "[b   ug]",
+        ] {
+            assert!(board.contains(shown), "{shown:?} missing:\n{board}");
+        }
+        insta::assert_snapshot!("tabs_board", board);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.mode, AppMode::CardDetail);
+        let detail = render_to_string(&app);
+        assert!(detail.contains("┌ Fix     login ─"), "{detail}");
+        assert!(detail.contains("[ ] Write   failing test"), "{detail}");
+        assert!(detail.contains("[b   ug]"), "{detail}");
+        insta::assert_snapshot!("tabs_detail", detail);
+    });
+}
+
 /// Empty sections are hidden — except when every section is empty, all
 /// four show with their placeholders (discoverability).
 #[test]

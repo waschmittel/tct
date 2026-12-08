@@ -30,6 +30,8 @@ fn missing_in(faces: &[&fonts::Face], text: &str) -> BTreeSet<char> {
 /// Text may be set in any proportional style, so those four faces must all
 /// cover it; the mono face only has to cover code (it has less, e.g. no emoji).
 fn missing(fonts: &Fonts, text: &str) -> BTreeSet<char> {
+    // What reaches the fonts: tabs are expanded before (`crate::tabs`).
+    let text = &crate::tabs::expand(text);
     let mut gone = missing_in(&faces(fonts), text);
     gone.extend(missing_in(&[&fonts.mono], &code_of(text)));
     gone

@@ -145,6 +145,8 @@ fn apply_side_effect(app: &mut App, eff: InsertSideEffect) -> anyhow::Result<()>
             app.set_status(format!("Created board '{}'", meta.name));
         }
         InsertSideEffect::RenameSelectedBoard { new_name } => {
+            // As `RenameBoard` stores it, for the cached copy below.
+            let new_name = crate::tabs::expand(&new_name);
             if let Some(board) = app.boards.get(app.selected_board_idx) {
                 let id = board.id.clone();
                 crate::board_directory::rename(&id, new_name.clone())?;

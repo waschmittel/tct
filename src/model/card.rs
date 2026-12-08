@@ -92,13 +92,25 @@ impl HistoryField {
 pub const HISTORY_LIMIT: usize = 50;
 
 impl Card {
+    /// Tabs in the title and checklist items become spaces (`crate::tabs`,
+    /// ADR-0030): a Card never holds one there, so no view needs its own tab
+    /// rule. Runs where these texts enter: `card_store::parse_card` and the
+    /// commands that set them. (The description keeps its tabs; its views
+    /// expand them.)
+    pub(crate) fn expand_tabs(&mut self) {
+        self.title = crate::tabs::expand(&self.title);
+        for item in &mut self.checklist {
+            item.text = crate::tabs::expand(&item.text);
+        }
+    }
+
     pub fn new(title: String) -> Self {
         let now = Utc::now();
         Self {
             id: CardId::generate(),
             list_id: ListId::default(),
             position: 0.0,
-            title,
+            title: crate::tabs::expand(&title),
             description: String::new(),
             description_cursor: None,
             label_ids: Vec::new(),
@@ -120,10 +132,15 @@ impl Card {
         Some((done, total))
     }
 
+    /// Case-insensitive substring search over the text as shown: tabs in the
+    /// query and the description are expanded (`crate::tabs`; titles, items and
+    /// label names hold none).
     pub fn matches_search(&self, query: &str, board_labels: &[Label]) -> bool {
-        let q = query.to_lowercase();
+        let q = crate::tabs::expand(query).to_lowercase();
         self.title.to_lowercase().contains(&q)
-            || self.description.to_lowercase().contains(&q)
+            || crate::tabs::expand(&self.description)
+                .to_lowercase()
+                .contains(&q)
             || self
                 .checklist
                 .iter()

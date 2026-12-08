@@ -508,3 +508,122 @@ fn reload_drops_a_filter_whose_label_vanished() {
         assert!(ed.board().label_filter.is_none());
     });
 }
+
+/// Titles and checklist items never hold a tab (`crate::tabs`, ADR-0030):
+/// every command that sets them expands it, and so does loading.
+#[test]
+fn commands_store_titles_and_checklist_items_with_tabs_expanded() {
+    with_temp_dir(|| {
+        let (mut ed, lid, ids) = editor_with_cards(&["t"]);
+        let id = ids[0].clone();
+        ed.apply(Command::AddCard {
+            list_id: lid,
+            title: "new\tcard".into(),
+        })
+        .unwrap();
+        let added = ed.last_added_card_id().cloned().unwrap();
+        ed.apply(Command::EditCardTitle {
+            card_id: id.clone(),
+            title: "ab\tc".into(),
+        })
+        .unwrap();
+        ed.apply(Command::AddChecklistItem {
+            card_id: id.clone(),
+            text: "x\ty".into(),
+        })
+        .unwrap();
+        ed.apply(Command::AddChecklistItem {
+            card_id: id.clone(),
+            text: "z".into(),
+        })
+        .unwrap();
+        ed.apply(Command::EditChecklistItem {
+            card_id: id.clone(),
+            item_idx: 1,
+            text: "日\tz".into(),
+        })
+        .unwrap();
+        for _ in 0..2 {
+            let card = &ed.board().cards[&id];
+            assert_eq!(ed.board().cards[&added].title, "new card");
+            assert_eq!(card.title, "ab  c");
+            assert_eq!(card.checklist[0].text, "x   y");
+            assert_eq!(card.checklist[1].text, "日  z");
+            let history = format!("{:?}", card.history);
+            assert!(!history.contains('\t'), "{history}");
+            ed.reload().unwrap();
+        }
+
+        // Renaming to the same text with a tab is no change: no history entry.
+        let before = ed.board().cards[&id].history.len();
+        ed.apply(Command::EditCardTitle {
+            card_id: id.clone(),
+            title: "ab\tc".into(),
+        })
+        .unwrap();
+        assert_eq!(ed.board().cards[&id].history.len(), before);
+    });
+}
+
+/// Board, list and label names never hold a tab either: every command that
+/// sets one expands it (`crate::tabs`).
+#[test]
+fn commands_store_board_list_and_label_names_with_tabs_expanded() {
+    with_temp_dir(|| {
+        let (mut ed, lid, _) = editor_with_cards(&["t"]);
+        ed.apply(Command::RenameBoard {
+            name: "Pro\tj".into(),
+        })
+        .unwrap();
+        ed.apply(Command::RenameList {
+            list_id: lid.clone(),
+            name: "To\tDo".into(),
+        })
+        .unwrap();
+        ed.apply(Command::AddList {
+            name: "Do\tne".into(),
+        })
+        .unwrap();
+        ed.apply(Command::DefineLabel {
+            name: "a\tb".into(),
+            color: crate::model::label::LabelColor::Red,
+        })
+        .unwrap();
+        ed.apply(Command::DefineLabel {
+            name: "c".into(),
+            color: crate::model::label::LabelColor::Red,
+        })
+        .unwrap();
+        let c = ed.board().meta.labels[1].id.clone();
+        ed.apply(Command::RenameLabel {
+            label_id: c.clone(),
+            name: "日\tc".into(),
+        })
+        .unwrap();
+        for _ in 0..2 {
+            let b = ed.board();
+            assert_eq!(b.meta.name, "Pro j");
+            assert_eq!(b.meta.lists[0].name, "To  Do");
+            assert_eq!(b.lists[0].name, "To  Do");
+            assert_eq!(b.meta.lists[1].name, "Do  ne");
+            assert_eq!(b.meta.labels[0].name, "a   b");
+            assert_eq!(b.meta.labels[1].name, "日  c");
+            ed.reload().unwrap();
+        }
+
+        // Renaming onto an existing name typed with a tab merges, as with spaces.
+        ed.apply(Command::RenameLabel {
+            label_id: c,
+            name: "a\tb".into(),
+        })
+        .unwrap();
+        let names: Vec<&str> = ed
+            .board()
+            .meta
+            .labels
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect();
+        assert_eq!(names, ["a   b"]);
+    });
+}

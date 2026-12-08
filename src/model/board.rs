@@ -79,11 +79,25 @@ pub struct BoardMeta {
 }
 
 impl BoardMeta {
+    /// Tabs in the board, list and label names become spaces (`crate::tabs`,
+    /// ADR-0030): a `BoardMeta` never holds one there, so no view needs a tab
+    /// rule of its own. Runs in `board_store::parse_board`; constructors and
+    /// the commands that set names expand theirs.
+    pub(crate) fn expand_tabs(&mut self) {
+        self.name = crate::tabs::expand(&self.name);
+        for list in &mut self.lists {
+            list.name = crate::tabs::expand(&list.name);
+        }
+        for label in &mut self.labels {
+            label.name = crate::tabs::expand(&label.name);
+        }
+    }
+
     pub fn new(name: String) -> Self {
         let now = Utc::now();
         Self {
             id: BoardId::generate(),
-            name,
+            name: crate::tabs::expand(&name),
             position: 0.0,
             lists: Vec::new(),
             labels: Vec::new(),

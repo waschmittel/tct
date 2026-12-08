@@ -25,6 +25,9 @@ pub fn load_card(board_id: &BoardId, card_id: &CardId) -> Result<Card> {
 pub(crate) fn parse_card(card_id: &CardId, data: &str) -> serde_json::Result<Card> {
     let mut card: Card = serde_json::from_str(data)?;
     card.id = card_id.clone();
+    // Not a format migration: free text, normalized in memory only (ADR-0030);
+    // the file keeps its tabs until the card is next saved.
+    card.expand_tabs();
     Ok(card)
 }
 
@@ -111,6 +114,32 @@ mod tests {
 
     fn make_board() -> BoardMeta {
         board_store::create_board("Board".into()).unwrap()
+    }
+
+    /// Files from outside tct may hold tabs: the loaded title and checklist
+    /// items have them expanded (`crate::tabs`), the description keeps them
+    /// (its views expand), and loading writes nothing.
+    #[test]
+    fn loading_expands_tabs_in_title_and_checklist_but_not_the_file() {
+        with_temp_dir(|| {
+            let board = make_board();
+            let mut card = Card::new("placeholder".into());
+            card.description = "d\te".into();
+            card.checklist = vec![crate::model::card::ChecklistItem {
+                text: "x\ty".into(),
+                completed: false,
+            }];
+            card.title = "a\tb".into(); // as a hand-edited file would have it
+            save_card(&board.id, &card).unwrap();
+            let path = paths::card_path(&board.id, &card.id);
+            let on_disk = fs::read_to_string(&path).unwrap();
+
+            let loaded = load_card(&board.id, &card.id).unwrap();
+            assert_eq!(loaded.title, "a   b");
+            assert_eq!(loaded.checklist[0].text, "x   y");
+            assert_eq!(loaded.description, "d\te");
+            assert_eq!(fs::read_to_string(&path).unwrap(), on_disk);
+        });
     }
 
     #[test]

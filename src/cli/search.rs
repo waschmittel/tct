@@ -41,7 +41,7 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
                 let name_lower = b.name.to_lowercase();
                 board_filters
                     .iter()
-                    .any(|f| name_lower.contains(&f.to_lowercase()))
+                    .any(|f| name_lower.contains(&crate::tabs::expand(f).to_lowercase()))
             })
             .collect()
     };
@@ -61,7 +61,10 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
 
         for list in &lists {
             if let Some(lf) = list_filter
-                && !list.name.to_lowercase().contains(&lf.to_lowercase())
+                && !list
+                    .name
+                    .to_lowercase()
+                    .contains(&crate::tabs::expand(lf).to_lowercase())
             {
                 continue;
             }
@@ -106,9 +109,10 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Over the text as shown: the description with its tabs expanded (`crate::tabs`).
 pub(crate) fn card_matches_regex(card: &Card, re: &Regex, board_labels: &[Label]) -> bool {
     re.is_match(&card.title)
-        || re.is_match(&card.description)
+        || re.is_match(&crate::tabs::expand(&card.description))
         || card.checklist.iter().any(|item| re.is_match(&item.text))
         || card.label_ids.iter().any(|lid| {
             board_labels

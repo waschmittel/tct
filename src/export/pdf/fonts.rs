@@ -48,9 +48,11 @@ impl Face {
     }
 
     pub(super) fn clean(&self, text: &str) -> String {
+        // Tabs are expanded before text gets here (`crate::tabs`, ADR-0030):
+        // a column-less rule here would disagree with the other views.
+        debug_assert!(!text.contains('\t'), "unexpanded tab in PDF text: {text:?}");
         text.chars()
             .flat_map(|c| match c {
-                '\t' => "    ".chars().collect::<Vec<_>>(),
                 '\u{200B}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}' => Vec::new(),
                 c if c.is_control() => Vec::new(),
                 c if self.charmap.map(c).is_some() => vec![c],

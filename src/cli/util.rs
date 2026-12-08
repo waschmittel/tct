@@ -147,7 +147,8 @@ pub(super) fn print_card_detail(card: &Card, board: &BoardMeta, list: &CardList)
 
     if !card.description.is_empty() {
         outln!("Description:");
-        for line in card.description.lines() {
+        // Tabs as the editor, read view and PDF show them (`crate::tabs`).
+        for line in crate::tabs::expand(&card.description).lines() {
             outln!("  {line}");
         }
     }

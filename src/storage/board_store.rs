@@ -122,6 +122,9 @@ pub(super) fn read_board_at(board_id: &BoardId) -> Result<BoardMeta> {
 pub(crate) fn parse_board(board_id: &BoardId, data: &str) -> serde_json::Result<BoardMeta> {
     let mut meta: BoardMeta = serde_json::from_str(data)?;
     meta.id = board_id.clone();
+    // Not a format migration: free text, normalized in memory only (ADR-0030);
+    // the file keeps its tabs until the board is next saved.
+    meta.expand_tabs();
     Ok(meta)
 }
 
@@ -195,6 +198,35 @@ pub fn delete_board(board_id: &BoardId) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `board.json` edited outside tct may hold tabs: board, list and label
+    /// names are loaded with them expanded (`crate::tabs`), and loading writes
+    /// nothing.
+    #[test]
+    fn loading_expands_tabs_in_board_list_and_label_names_but_not_the_file() {
+        crate::test_support::with_temp_dir(|| {
+            let mut meta = BoardMeta::new("placeholder".into());
+            meta.name = "Pro\tj".into(); // as a hand-edited file would have it
+            meta.lists.push(crate::model::board::ListMeta {
+                id: crate::model::id::ListId::generate(),
+                name: "To\tDo".into(),
+                archived: false,
+            });
+            let mut label =
+                crate::model::label::Label::new("x".into(), crate::model::label::LabelColor::Red);
+            label.name = "日\tbug".into();
+            meta.labels.push(label);
+            save_board(&meta).unwrap();
+            let path = paths::board_meta_path(&meta.id);
+            let on_disk = std::fs::read_to_string(&path).unwrap();
+
+            let loaded = read_board_at(&meta.id).unwrap();
+            assert_eq!(loaded.name, "Pro j");
+            assert_eq!(loaded.lists[0].name, "To  Do");
+            assert_eq!(loaded.labels[0].name, "日  bug");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), on_disk);
+        });
+    }
 
     #[test]
     fn a_missing_data_dir_needs_init_and_is_not_created() {

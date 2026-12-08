@@ -94,3 +94,58 @@ fn fixed_texts_follow_the_detected_language() {
     let all: Vec<_> = laid_out(&en).into_iter().flatten().collect();
     assert!(texts(&all).join("|").contains("DESCRIPTION"));
 }
+
+/// A card file with tabs in its title and checklist (edited outside tct):
+/// loading expands them (`crate::tabs`), so the PDF shows the spaces the
+/// editor and terminal views show — not its old fixed four.
+#[test]
+fn tabs_in_title_and_checklist_take_the_editors_spaces() {
+    let mut card = Card::new("x".into());
+    card.title = "Fix\t\tlogin".into();
+    card.checklist = vec![ChecklistItem {
+        text: "Write\tfailing test".into(),
+        completed: false,
+    }];
+    let json = serde_json::to_string(&card).unwrap();
+    let card = crate::storage::card_store::parse_card(&card.id, &json).unwrap();
+    let page = &laid_out(&card)[0];
+    let drawn = texts(page).join("|");
+    assert!(drawn.contains("Fix     login"), "{drawn}");
+    assert!(drawn.contains("Write   failing test"), "{drawn}");
+    assert!(!drawn.contains("Fix         login"), "{drawn}");
+}
+
+/// Board, list and label names from a `board.json` edited outside tct: the
+/// footer (board › list) and the label chips show the expanded names.
+#[test]
+fn tabs_in_board_list_and_label_names_take_the_editors_spaces() {
+    let mut meta = BoardMeta::new("x".into());
+    meta.name = "De\tmo".into();
+    meta.lists.push(crate::model::board::ListMeta {
+        id: crate::model::id::ListId::generate(),
+        name: "To\tDo".into(),
+        archived: false,
+    });
+    let mut label =
+        crate::model::label::Label::new("x".into(), crate::model::label::LabelColor::Red);
+    label.name = "b\tug".into();
+    meta.labels.push(label);
+    let json = serde_json::to_string(&meta).unwrap();
+    let meta = crate::storage::board_store::parse_board(&meta.id, &json).unwrap();
+
+    let mut card = Card::new("T".into());
+    card.label_ids.push(meta.labels[0].id.clone());
+    let fonts = Fonts::load().unwrap();
+    let pages = layout(
+        &fonts,
+        &meta,
+        &meta.lists[0].name,
+        &card,
+        chrono::Utc::now(),
+    )
+    .0;
+    let drawn = texts(&pages[0]).join("|");
+    for shown in ["De  mo", "To  Do", "b   ug"] {
+        assert!(drawn.contains(shown), "{shown:?} missing: {drawn}");
+    }
+}
