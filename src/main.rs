@@ -3,6 +3,7 @@ mod app;
 mod board_directory;
 mod board_editor;
 mod cli;
+mod code_fence;
 mod command;
 mod dialog;
 mod event;
@@ -33,60 +34,66 @@ use event::{AppEvent, EventHandler};
 /// `snap-<date>` for untagged builds.
 pub const VERSION: &str = env!("TCT_VERSION");
 
+/// How long the TUI waits for input before it ticks (toast expiry, reloads).
+const TICK_RATE: Duration = Duration::from_millis(250);
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let first = args.first().map(String::as_str);
 
-    // Version flag (check before anything else so it always works)
+    // `--version` and `--help` are honored anywhere on the line and before
+    // anything that could fail, so they always work.
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("tct {VERSION}");
         return Ok(());
     }
-
-    // Help flag (check before anything else so it always works)
-    if args.iter().any(|a| a == "--help" || a == "-h")
-        || args.first().map(|a| a.as_str()) == Some("help")
-    {
-        if let Err(e) = cli::help::run(&args) {
-            errln!("Error: {e}");
-            std::process::exit(1);
-        }
+    if args.iter().any(|a| a == "--help" || a == "-h") || first == Some("help") {
+        exit_on_error(cli::help::run(&args));
         return Ok(());
     }
 
-    // Everything runs from a working directory that must exist — except
-    // `init` when `TCT_DATA_DIR` names the target anyway. Otherwise `init`
-    // targets `./.tct` (never an ancestor's, unlike the lookup).
-    let is_init = args.first().map(String::as_str) == Some("init");
-    let env_dir = std::env::var_os("TCT_DATA_DIR");
-    if !is_init || env_dir.is_none() {
-        let cwd = std::env::current_dir()
-            .map_err(|e| anyhow::anyhow!("current working directory is not accessible: {e}"))?;
-        if is_init {
-            // SAFETY: still single-threaded — no threads have been spawned yet.
-            unsafe { std::env::set_var("TCT_DATA_DIR", cwd.join(".tct")) };
-        }
-    }
+    require_working_dir(first == Some("init"))?;
 
-    // Subcommand mode: first arg is a non-flag word
-    if args.first().map(|a| !a.starts_with('-')).unwrap_or(false) {
-        if let Err(e) = cli::run(&args) {
-            errln!("Error: {e}");
-            std::process::exit(1);
-        }
+    if first.is_some_and(|a| !a.starts_with('-')) {
+        exit_on_error(cli::run(&args));
         return Ok(());
     }
-
-    // `tct --git [enable|disable]`
-    if args.first().map(String::as_str) == Some("--git") {
-        if let Err(e) = cli::git_flag(&args[1..]) {
-            errln!("Error: {e}");
-            std::process::exit(1);
-        }
+    if first == Some("--git") {
+        exit_on_error(cli::git_flag(&args[1..]));
         return Ok(());
     }
+    run_tui(&args)
+}
 
-    // TUI mode — resolve optional --board flag before initialising the terminal
-    let open_board_id = cli::resolve_board_flag(&args)?;
+/// A failed CLI command prints one sanitized `Error:` line and exits 1.
+fn exit_on_error(result: anyhow::Result<()>) {
+    if let Err(e) = result {
+        errln!("Error: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// Everything runs from a working directory that must exist — except `init`
+/// when `TCT_DATA_DIR` names the target anyway. Otherwise `init` targets
+/// `./.tct` (never an ancestor's, unlike the lookup), so it pins
+/// `TCT_DATA_DIR` there.
+fn require_working_dir(is_init: bool) -> anyhow::Result<()> {
+    if is_init && std::env::var_os("TCT_DATA_DIR").is_some() {
+        return Ok(());
+    }
+    let cwd = std::env::current_dir()
+        .map_err(|e| anyhow::anyhow!("current working directory is not accessible: {e}"))?;
+    if is_init {
+        // SAFETY: still single-threaded — no threads have been spawned yet.
+        unsafe { std::env::set_var("TCT_DATA_DIR", cwd.join(".tct")) };
+    }
+    Ok(())
+}
+
+fn run_tui(args: &[String]) -> anyhow::Result<()> {
+    // Before the terminal is taken over, so an unknown board name is a
+    // plain error on the shell.
+    let open_board_id = cli::resolve_board_flag(args)?;
 
     let mut terminal = ratatui::init();
     // The Linux console has no alternate screen buffer, so entering it does
@@ -103,9 +110,9 @@ fn main() -> anyhow::Result<()> {
     if !args.iter().any(|a| a == "--no-watch") {
         app.watcher = watch::Watcher::start(&storage::paths::base_dir());
     }
-    let events = EventHandler::new(Duration::from_millis(250));
+    let events = EventHandler::new(TICK_RATE);
 
-    let result = run_app(&mut terminal, &mut app, &events);
+    let result = event_loop(&mut terminal, &mut app, &events);
 
     ratatui::restore();
     // Commit-on-quit (`tct --git enable`); a failure must not eat the result.
@@ -115,8 +122,8 @@ fn main() -> anyhow::Result<()> {
     result
 }
 
-fn run_app(
-    terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,
     events: &EventHandler,
 ) -> anyhow::Result<()> {

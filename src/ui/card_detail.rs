@@ -2,75 +2,141 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation};
 
-use crate::app::{App, AppMode};
+use crate::app::{App, AppMode, LoadedBoard};
 use crate::insert::InsertSurface;
+use crate::insert::markdown_editor::{FindFocus, FindState, MarkdownEditor};
+use crate::model::card::Card;
 
 use super::markdown;
-use super::widgets::card_widget;
+use super::widgets::{card_widget, labels, text_field};
 
 /// Horizontal padding between the popup border and the description text.
 const PAD: u16 = 2;
 /// One space between the popup border and section headers / bodies.
 const LEFT_PAD: u16 = 1;
+/// A blank row, the divider rule, a blank row.
+const DIVIDER_H: u16 = 3;
+/// Width of `"» [x] "`: wrapped checklist items continue under their text.
+const CHECKLIST_ITEM_INDENT: usize = 6;
+/// Width of a line editor's input popup over the detail.
+const INPUT_POPUP_WIDTH: u16 = 50;
+
+fn placeholder(text: &'static str) -> Vec<Line<'static>> {
+    vec![Line::from(Span::styled(
+        text,
+        Style::default().fg(Color::DarkGray),
+    ))]
+}
+
+fn header_style(accent: Color) -> Style {
+    Style::default().fg(accent).add_modifier(Modifier::BOLD)
+}
+
+/// The description editor, if it is the active insert handler.
+fn markdown_editor(app: &App) -> Option<&MarkdownEditor> {
+    app.insert
+        .as_ref()
+        .and_then(|h| h.as_any().downcast_ref::<MarkdownEditor>())
+}
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
-    let board = match app.board() {
-        Some(b) => b,
-        None => return,
+    let Some(board) = app.board() else {
+        return;
     };
-    let card = match board.current_card() {
-        Some(c) => c,
-        None => return,
+    let Some(card) = board.current_card() else {
+        return;
     };
-
     let accent = app.accent_color();
 
-    // Text wraps at WRAP_WIDTH, so a wider popup is wasted space:
-    // cap at wrap width + horizontal padding + borders.
-    let max_width = markdown::WRAP_WIDTH as u16 + 2 * PAD + 2;
-    let editing_text = app.insert.as_ref().and_then(|h| {
-        h.as_any()
-            .downcast_ref::<crate::insert::markdown_editor::MarkdownEditor>()
-            .map(|e| e.input.textarea.lines().join("\n"))
-    });
-    let description = editing_text.as_deref().unwrap_or(&card.description);
-    // Tables are never wrapped: the popup grows to fit the widest one, up to the terminal.
-    let table_width = markdown::widest_table_line(description.lines()) as u16 + 2 * PAD + 2;
+    // Sized for the text on screen: while editing, the editor's buffer.
+    let editor = markdown_editor(app);
+    let editor_text = editor.map(|e| e.input.textarea.lines().join("\n"));
+    let popup = popup_rect(area, editor_text.as_deref().unwrap_or(&card.description));
+    frame.render_widget(Clear, popup);
+
+    // The editor stays on screen under a dialog (discard prompt) or its help.
+    let editing =
+        editor.filter(|_| matches!(app.mode, AppMode::Insert | AppMode::Dialog | AppMode::Help));
+    let block = popup_block(app, board, card, popup, editing);
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    if inner.height < 3 {
+        return;
+    }
+
+    if let Some(editor) = editing {
+        render_description_editor(
+            frame,
+            popup,
+            inner,
+            editor,
+            matches!(app.mode, AppMode::Insert),
+            accent,
+            app.caps.scrollbar_thumb(),
+        );
+        return;
+    }
+
+    render_sections(frame, popup, inner, app, board, card);
+
+    // The date picker or a line editor (e.g. a checklist item) on top.
+    if matches!(&app.mode, AppMode::Insert)
+        && let Some(handler) = app.insert.as_deref()
+        && handler.surface() == InsertSurface::CardDetail
+    {
+        let input_width = INPUT_POPUP_WIDTH.min(popup.width.saturating_sub(2));
+        super::render_insert_popup(frame, popup, handler, input_width, accent);
+    }
+}
+
+/// The popup, centered: 80% of the screen, but no wider than the wrapped
+/// description needs — unless a table in `description` needs more (tables
+/// never wrap), up to the terminal width.
+fn popup_rect(area: Rect, description: &str) -> Rect {
+    let frame_w = 2 * PAD + 2;
+    let max_width = markdown::WRAP_WIDTH as u16 + frame_w;
+    let table_width = u16::try_from(markdown::widest_table_line(description.lines()))
+        .unwrap_or(u16::MAX)
+        .saturating_add(frame_w);
     let screen_max = area.width.saturating_sub(2);
-    let width = (area.width * 80 / 100)
+    let width = four_fifths(area.width)
         .max(40)
         .min(max_width)
         .max(table_width.min(screen_max))
         .min(screen_max);
-    let height = (area.height * 80 / 100)
+    let height = four_fifths(area.height)
         .max(20)
         .min(area.height.saturating_sub(2));
     let x = (area.width.saturating_sub(width)) / 2;
     let y = (area.height.saturating_sub(height)) / 2;
-    let popup = Rect::new(x, y, width, height);
+    Rect::new(x, y, width, height)
+}
 
-    frame.render_widget(Clear, popup);
+/// 80 % of `n`, computed wide so huge terminals cannot overflow `u16`.
+fn four_fifths(n: u16) -> u16 {
+    (u32::from(n) * 4 / 5) as u16
+}
 
-    // Detect "editing description" via the active insert handler.
-    let editing_desc_handler =
-        if matches!(app.mode, AppMode::Insert | AppMode::Dialog | AppMode::Help) {
-            app.insert.as_ref().and_then(|h| {
-                h.as_any()
-                    .downcast_ref::<crate::insert::markdown_editor::MarkdownEditor>()
-            })
-        } else {
-            None
-        };
-
-    let title_display = if editing_desc_handler.is_some() {
+/// The popup frame: the card title, the date stamps the board shows and,
+/// while editing, the help hint and the paste-mode badge.
+fn popup_block(
+    app: &App,
+    board: &LoadedBoard,
+    card: &Card,
+    popup: Rect,
+    editing: Option<&MarkdownEditor>,
+) -> Block<'static> {
+    let accent = app.accent_color();
+    let title = if editing.is_some() {
         format!(" {} (editing description) ", card.title)
     } else {
         format!(" {} ", card.title)
     };
     let mut block = Block::default()
-        .title(title_display)
+        .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(accent));
     let stamp_style = Style::default().fg(accent);
@@ -80,27 +146,23 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     {
         block = block.title_top(line);
     }
-    if editing_desc_handler.is_some() && matches!(app.mode, AppMode::Insert | AppMode::Help) {
-        let hint_text = if popup.width >= 24 {
-            Some(" F1 / Ctrl+H:help ")
-        } else if popup.width >= 12 {
-            Some(" F1:help ")
-        } else {
-            None
-        };
-        if editing_desc_handler.is_some_and(|h| h.paste_mode()) {
-            block = block.title_bottom(
-                Line::from(Span::styled(
-                    " PASTE MODE ",
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ))
-                .right_aligned(),
-            );
+    if let Some(editor) = editing
+        && matches!(app.mode, AppMode::Insert | AppMode::Help)
+    {
+        if editor.paste_mode() {
+            let badge = Style::default()
+                .fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(Modifier::BOLD);
+            block =
+                block.title_bottom(Line::from(Span::styled(" PASTE MODE ", badge)).right_aligned());
         }
-        if let Some(text) = hint_text {
+        let hint = match popup.width {
+            24.. => Some(" F1 / Ctrl+H:help "),
+            12.. => Some(" F1:help "),
+            _ => None,
+        };
+        if let Some(text) = hint {
             block = block.title_bottom(Line::from(Span::styled(
                 text,
                 Style::default().fg(Color::DarkGray),
@@ -112,38 +174,27 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     {
         block = block.title_bottom(line);
     }
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
+    block
+}
 
-    if inner.height < 3 {
-        return;
-    }
-
-    // If editing description, render the editor instead.
-    if let Some(handler) = editing_desc_handler {
-        render_description_editor(
-            frame,
-            popup,
-            inner,
-            handler,
-            matches!(app.mode, AppMode::Insert),
-            accent,
-            app.caps.scrollbar_thumb(),
-        );
-        return;
-    }
-
+/// The read view: description, checklist, labels and due date, each below
+/// the last, separated by dividers.
+fn render_sections(
+    frame: &mut Frame,
+    popup: Rect,
+    inner: Rect,
+    app: &App,
+    board: &LoadedBoard,
+    card: &Card,
+) {
+    let accent = app.accent_color();
     // The popup is capped at WRAP_WIDTH + padding, so the inner width
     // already bounds the wrap width.
-    let md_inner_width = inner.width.saturating_sub(PAD * 2);
-    let desc_wrap_width = md_inner_width as usize;
-
+    let desc_w = inner.width.saturating_sub(PAD * 2);
     // Sections (headers, checklist, labels, due) sit one space off the
     // left and right borders so text doesn't touch the frame.
-    let left = inner.x + LEFT_PAD;
     let body_w = inner.width.saturating_sub(LEFT_PAD * 2);
 
-    // --- Section visibility ---
     // Empty sections are hidden to avoid wasted space. Exception for
     // discoverability: when every section is empty, all of them show
     // (with their placeholders).
@@ -157,324 +208,275 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     let show_labels = show_all || !resolved.is_empty();
     let show_due = show_all || card.due_date.is_some();
 
-    // --- Build content for each visible section ---
-    let desc_lines: Vec<Line<'static>> = if !show_desc {
-        Vec::new()
-    } else if card.description.is_empty() {
-        vec![Line::from(Span::styled(
-            "(no description)",
-            Style::default().fg(Color::DarkGray),
-        ))]
-    } else if desc_wrap_width == 0 {
-        Vec::new()
+    let desc_lines = if show_desc {
+        description_lines(card, desc_w as usize, accent)
     } else {
-        markdown::MarkdownRenderer::new(&card.description, desc_wrap_width, accent)
-            .render()
-            .lines()
-            .to_vec()
+        Vec::new()
     };
-
-    // Long items wrap; continuation lines align under the item text, so an
-    // item can span several lines. `checklist_item_offsets` maps item index
-    // to (first line, line count) for selection-driven scrolling.
-    let mut checklist_item_offsets: Vec<(usize, usize)> = Vec::new();
-    let checklist_lines: Vec<Line<'static>> = if !show_checklist {
-        Vec::new()
-    } else if card.checklist.is_empty() {
-        vec![Line::from(Span::styled(
-            "  (no items)",
-            Style::default().fg(Color::DarkGray),
-        ))]
+    let (checklist_lines, checklist_items) = if show_checklist {
+        checklist_lines(app, board.detail_item_idx, card, body_w as usize)
     } else {
-        let mut lines = Vec::new();
-        for (ii, item) in card.checklist.iter().enumerate() {
-            let is_active = ii == board.detail_item_idx;
-            let check = if item.completed {
-                app.caps.check_mark()
-            } else {
-                " "
-            };
-            let style = if is_active {
-                Style::default().fg(accent).add_modifier(Modifier::BOLD)
-            } else if item.completed {
-                Style::default().fg(Color::Green)
-            } else {
-                Style::default()
-            };
-            let prefix = if is_active { "» " } else { "  " };
-            let wrapped = markdown::wrap_spans_with_indent(
-                vec![Span::styled(
-                    format!("{prefix}[{check}] {}", item.text),
-                    style,
-                )],
-                body_w as usize,
-                6, // width of "» [x] " — continuation lines align under the text
-            );
-            checklist_item_offsets.push((lines.len(), wrapped.len()));
-            lines.extend(wrapped);
-        }
-        lines
+        (Vec::new(), Vec::new())
     };
-
-    let labels_lines: Vec<Line<'static>> = if !show_labels {
-        Vec::new()
-    } else if resolved.is_empty() {
-        vec![Line::from(Span::styled(
-            "  (no labels)",
-            Style::default().fg(Color::DarkGray),
-        ))]
-    } else {
+    let labels_lines = match (show_labels, resolved.is_empty()) {
+        (false, _) => Vec::new(),
+        (true, true) => placeholder("  (no labels)"),
         // Same look as on the card in the list view: [name] chips on the
         // label's color, side by side, wrapped at chip boundaries.
-        super::widgets::labels::label_lines(&resolved, body_w as usize, false)
+        (true, false) => labels::label_lines(&resolved, body_w as usize, false),
     };
-
-    let due_lines: Vec<Line<'static>> = if !show_due {
-        Vec::new()
-    } else if let Some(due) = card.due_date {
-        let today = chrono::Local::now().date_naive();
-        let days = (due - today).num_days();
-        let (status, color) = if days < 0 {
-            (format!("{} days overdue", -days), Color::Red)
-        } else if days == 0 {
-            ("Due today!".to_string(), Color::Yellow)
-        } else if days <= 3 {
-            (format!("Due in {} days", days), Color::Yellow)
-        } else {
-            (format!("Due in {} days", days), Color::Green)
-        };
-        vec![
-            Line::from(Span::styled(
-                format!("  {}", due.format("%Y-%m-%d")),
-                Style::default().fg(Color::White),
-            )),
-            Line::from(Span::styled(
-                format!("  {status}"),
-                Style::default().fg(color),
-            )),
-        ]
+    let due_lines = if show_due {
+        due_lines(card)
     } else {
-        vec![Line::from(Span::styled(
-            "  (no due date)",
-            Style::default().fg(Color::DarkGray),
-        ))]
+        Vec::new()
     };
 
-    // --- Compute heights with caps for scrollable sections ---
-    // Fixed chrome: 1 (top blank) + 1 header per visible section (except description)
-    // + a 3-line divider between each pair of adjacent visible sections.
-    let top_pad: u16 = 1;
-    let header_h: u16 = 1;
-    let div_h: u16 = 3;
-
+    // Labels and due date are small: they get their full height. The
+    // description and the checklist share the rest and scroll.
     let labels_full = labels_lines.len() as u16;
     let due_full = due_lines.len() as u16;
-
     let visible_sections = [show_desc, show_checklist, show_labels, show_due]
         .iter()
         .filter(|s| **s)
         .count() as u16;
-    let div_total = visible_sections.saturating_sub(1) * div_h;
-
-    // Reserve full space for labels + due; they're small.
-    let bottom_h = (if show_labels {
-        header_h + labels_full
-    } else {
-        0
-    }) + (if show_due { header_h + due_full } else { 0 });
-    let fixed_top = top_pad + (if show_checklist { header_h } else { 0 });
+    let dividers_h = visible_sections.saturating_sub(1) * DIVIDER_H;
+    // One header row per shown section; the description has none.
+    let header_h = |shown: bool| u16::from(shown);
+    let bottom_h = header_h(show_labels) + labels_full + header_h(show_due) + due_full;
+    // The top blank row and the checklist header.
+    let fixed_top = 1 + header_h(show_checklist);
     let available = inner
         .height
-        .saturating_sub(fixed_top + div_total + bottom_h);
+        .saturating_sub(fixed_top + dividers_h + bottom_h);
 
     let desc_full = desc_lines.len() as u16;
     let ck_full = checklist_lines.len() as u16;
     let (desc_h, ck_h) = split_available(desc_full, ck_full, available);
 
-    // Clamp description scroll
     let desc_max_scroll = desc_full.saturating_sub(desc_h);
     let desc_scroll = (board.detail_scroll as u16).min(desc_max_scroll);
     // Report the effective max back to the input layer so scroll keys clamp
     // against what is actually rendered.
     board.detail_max_scroll.set(desc_max_scroll as usize);
 
-    // Auto-scroll checklist to keep the selected item's last line visible
-    let ck_max_scroll = ck_full.saturating_sub(ck_h);
+    // Scroll the checklist so the selected item's last line is visible.
     let ck_scroll = if ck_h == 0 {
         0
     } else {
-        let (start, h) = checklist_item_offsets
+        let (start, h) = checklist_items
             .get(board.detail_item_idx)
             .copied()
             .unwrap_or((0, 1));
-        ((start + h) as u16).saturating_sub(ck_h).min(ck_max_scroll)
+        ((start + h) as u16)
+            .saturating_sub(ck_h)
+            .min(ck_full.saturating_sub(ck_h))
     };
 
-    // --- Render sections sequentially ---
-    let mut y = inner.y;
-
-    // Top blank
-    y += top_pad;
-
-    // Divider drawn before each section after the first; the one following
-    // the description is heavier (═).
-    let mut divider: Option<&str> = None;
+    let mut out = SectionWriter {
+        frame,
+        inner,
+        accent,
+        y: inner.y + 1,
+        divider: None,
+    };
 
     if show_desc {
-        // Description body (scrollbar on the right when it overflows)
-        if desc_h > 0 && y < inner.y + inner.height {
-            let desc_area = Rect::new(inner.x + PAD, y, md_inner_width, desc_h);
-            let desc_paragraph = Paragraph::new(desc_lines.clone()).scroll((desc_scroll, 0));
-            frame.render_widget(desc_paragraph, desc_area);
+        if desc_h > 0 && out.has_room() {
+            let y = out.y;
+            let paragraph = Paragraph::new(desc_lines).scroll((desc_scroll, 0));
+            out.frame
+                .render_widget(paragraph, Rect::new(inner.x + PAD, y, desc_w, desc_h));
             if desc_full > desc_h {
-                let bar_area = Rect::new(popup.x, y, popup.width, desc_h);
                 // positions = max_scroll + 1 so the thumb reaches the track
                 // bottom at max scroll (ratatui puts it there only when
                 // position == content_length - 1).
                 render_scrollbar(
-                    frame,
-                    bar_area,
+                    out.frame,
+                    Rect::new(popup.x, y, popup.width, desc_h),
                     (desc_max_scroll + 1) as usize,
                     desc_scroll as usize,
                     accent,
                     app.caps.scrollbar_thumb(),
                 );
             }
-            y += desc_h;
+            out.y += desc_h;
         }
-
-        divider = Some("═");
+        // The divider below the description is heavier.
+        out.divider = Some("═");
     }
 
     if show_checklist {
-        if let Some(glyph) = divider.take()
-            && y + div_h <= inner.y + inner.height
-        {
-            render_divider(frame, inner, y, glyph);
-            y += div_h;
-        }
-
-        // Checklist header
-        let (done, total) = card.checklist_progress().unwrap_or((0, 0));
-        let ck_header_text = if total > 0 {
-            if ck_full > ck_h {
+        out.pending_divider();
+        let header = match card.checklist_progress() {
+            Some((done, total)) if ck_full > ck_h => {
                 format!("Checklist [{done}/{total}]  ({} hidden)", ck_full - ck_h)
-            } else {
-                format!("Checklist [{done}/{total}]")
             }
-        } else {
-            "Checklist".to_string()
+            Some((done, total)) => format!("Checklist [{done}/{total}]"),
+            None => "Checklist".to_string(),
         };
-        if y < inner.y + inner.height {
-            let header_area = Rect::new(left, y, body_w, header_h);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    ck_header_text,
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
-                ))),
-                header_area,
-            );
-            y += header_h;
-        }
-
-        // Checklist body (sliced)
-        if ck_h > 0 && y < inner.y + inner.height {
+        out.header(header);
+        if ck_h > 0 && out.has_room() {
             let start = ck_scroll as usize;
             let end = (start + ck_h as usize).min(checklist_lines.len());
-            let visible: Vec<Line<'static>> = checklist_lines[start..end].to_vec();
-            let ck_area = Rect::new(left, y, body_w, ck_h);
-            frame.render_widget(Paragraph::new(visible), ck_area);
-            y += ck_h;
+            out.body(checklist_lines[start..end].to_vec(), ck_h);
         }
-
-        divider = Some("─");
+        out.divider = Some("─");
     }
 
     if show_labels {
-        if let Some(glyph) = divider.take()
-            && y + div_h <= inner.y + inner.height
-        {
-            render_divider(frame, inner, y, glyph);
-            y += div_h;
+        out.pending_divider();
+        out.header("Labels".to_string());
+        if labels_full > 0 && out.has_room() {
+            out.body(labels_lines, labels_full.min(out.remaining()));
         }
-
-        // Labels header + body
-        if y < inner.y + inner.height {
-            let header_area = Rect::new(left, y, body_w, header_h);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    "Labels",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
-                ))),
-                header_area,
-            );
-            y += header_h;
-        }
-        if labels_full > 0 && y < inner.y + inner.height {
-            let remaining = (inner.y + inner.height).saturating_sub(y);
-            let h = labels_full.min(remaining);
-            let labels_area = Rect::new(left, y, body_w, h);
-            frame.render_widget(Paragraph::new(labels_lines), labels_area);
-            y += h;
-        }
-
-        divider = Some("─");
+        out.divider = Some("─");
     }
 
     if show_due {
-        if let Some(glyph) = divider.take()
-            && y + div_h <= inner.y + inner.height
-        {
-            render_divider(frame, inner, y, glyph);
-            y += div_h;
-        }
-
-        // Due date header + body
-        if y < inner.y + inner.height {
-            let header_area = Rect::new(left, y, body_w, header_h);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    "Due Date",
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
-                ))),
-                header_area,
-            );
-            y += header_h;
-        }
-        if due_full > 0 && y < inner.y + inner.height {
-            let remaining = (inner.y + inner.height).saturating_sub(y);
-            let h = due_full.min(remaining);
-            let due_area = Rect::new(left, y, body_w, h);
-            frame.render_widget(Paragraph::new(due_lines), due_area);
-        }
-    }
-
-    // Input dialogs rendered on top — driven by the active insert handler
-    // when its surface is `CardDetail`.
-    if matches!(&app.mode, AppMode::Insert)
-        && let Some(handler) = app.insert.as_ref()
-        && handler.surface() == InsertSurface::CardDetail
-    {
-        if let Some(dp) = handler
-            .as_any()
-            .downcast_ref::<crate::insert::date_picker::DatePicker>()
-        {
-            super::widgets::date_picker::render(
-                frame,
-                popup,
-                &dp.buffer,
-                dp.cursor,
-                dp.picker_date,
-                accent,
-            );
-        } else if let (Some(buf), Some(cursor)) = (handler.line_buffer(), handler.line_cursor()) {
-            render_input_dialog(frame, popup, handler.title(), buf, cursor, accent);
+        out.pending_divider();
+        out.header("Due Date".to_string());
+        if due_full > 0 && out.has_room() {
+            out.body(due_lines, due_full.min(out.remaining()));
         }
     }
 }
 
+/// Draws the detail's sections top to bottom from row `y` on.
+struct SectionWriter<'a, 'f> {
+    frame: &'a mut Frame<'f>,
+    inner: Rect,
+    accent: Color,
+    y: u16,
+    /// The divider glyph due before the next section, if one precedes it.
+    divider: Option<&'static str>,
+}
+
+impl SectionWriter<'_, '_> {
+    fn bottom(&self) -> u16 {
+        self.inner.y + self.inner.height
+    }
+
+    fn has_room(&self) -> bool {
+        self.y < self.bottom()
+    }
+
+    fn remaining(&self) -> u16 {
+        self.bottom().saturating_sub(self.y)
+    }
+
+    fn pending_divider(&mut self) {
+        if let Some(glyph) = self.divider.take()
+            && self.y + DIVIDER_H <= self.bottom()
+        {
+            render_divider(self.frame, self.inner, self.y, glyph);
+            self.y += DIVIDER_H;
+        }
+    }
+
+    fn header(&mut self, text: String) {
+        if self.has_room() {
+            let line = Line::from(Span::styled(text, header_style(self.accent)));
+            self.frame
+                .render_widget(Paragraph::new(line), self.body_area(1));
+            self.y += 1;
+        }
+    }
+
+    fn body(&mut self, lines: Vec<Line<'static>>, height: u16) {
+        self.frame
+            .render_widget(Paragraph::new(lines), self.body_area(height));
+        self.y += height;
+    }
+
+    fn body_area(&self, height: u16) -> Rect {
+        let width = self.inner.width.saturating_sub(LEFT_PAD * 2);
+        Rect::new(self.inner.x + LEFT_PAD, self.y, width, height)
+    }
+}
+
+fn description_lines(card: &Card, width: usize, accent: Color) -> Vec<Line<'static>> {
+    if card.description.is_empty() {
+        placeholder("(no description)")
+    } else if width == 0 {
+        Vec::new()
+    } else {
+        markdown::MarkdownRenderer::new(&card.description, width, accent)
+            .render()
+            .lines()
+            .to_vec()
+    }
+}
+
+/// The checklist's lines, plus each item's (first line, line count): long
+/// items wrap, so the selection-driven scroll needs to know where they are.
+fn checklist_lines(
+    app: &App,
+    selected: usize,
+    card: &Card,
+    width: usize,
+) -> (Vec<Line<'static>>, Vec<(usize, usize)>) {
+    if card.checklist.is_empty() {
+        return (placeholder("  (no items)"), Vec::new());
+    }
+    let accent = app.accent_color();
+    let mut lines = Vec::new();
+    let mut items = Vec::new();
+    for (i, item) in card.checklist.iter().enumerate() {
+        let active = i == selected;
+        let check = if item.completed {
+            app.caps.check_mark()
+        } else {
+            " "
+        };
+        let style = if active {
+            header_style(accent)
+        } else if item.completed {
+            Style::default().fg(Color::Green)
+        } else {
+            Style::default()
+        };
+        let prefix = if active { "» " } else { "  " };
+        let wrapped = markdown::wrap_spans_with_indent(
+            vec![Span::styled(
+                format!("{prefix}[{check}] {}", item.text),
+                style,
+            )],
+            width,
+            CHECKLIST_ITEM_INDENT,
+        );
+        items.push((lines.len(), wrapped.len()));
+        lines.extend(wrapped);
+    }
+    (lines, items)
+}
+
+/// The due date and how far away it is.
+fn due_lines(card: &Card) -> Vec<Line<'static>> {
+    let Some(due) = card.due_date else {
+        return placeholder("  (no due date)");
+    };
+    let today = chrono::Local::now().date_naive();
+    let days = (due - today).num_days();
+    let (status, color) = match days {
+        ..0 => (format!("{} days overdue", -days), Color::Red),
+        0 => ("Due today!".to_string(), Color::Yellow),
+        1..=3 => (format!("Due in {days} days"), Color::Yellow),
+        _ => (format!("Due in {days} days"), Color::Green),
+    };
+    vec![
+        Line::from(Span::styled(
+            format!("  {}", due.format("%Y-%m-%d")),
+            Style::default().fg(Color::White),
+        )),
+        Line::from(Span::styled(
+            format!("  {status}"),
+            Style::default().fg(color),
+        )),
+    ]
+}
+
 fn render_divider(frame: &mut Frame, inner: Rect, y: u16, glyph: &str) {
-    let divider_area = Rect::new(inner.x, y, inner.width, 3);
+    let divider_area = Rect::new(inner.x, y, inner.width, DIVIDER_H);
     let lines = vec![
         Line::raw(""),
         Line::from(Span::styled(
@@ -486,26 +488,29 @@ fn render_divider(frame: &mut Frame, inner: Rect, y: u16, glyph: &str) {
     frame.render_widget(Paragraph::new(lines), divider_area);
 }
 
-fn split_available(desc_full: u16, ck_full: u16, avail: u16) -> (u16, u16) {
-    if avail == 0 {
+/// Split `available` rows between the description and the checklist: both
+/// whole if they fit; else a section that fits into half keeps its height
+/// and the other gets the rest; else each gets half, the longer one the odd
+/// row.
+fn split_available(desc_full: u16, ck_full: u16, available: u16) -> (u16, u16) {
+    if available == 0 {
         return (0, 0);
     }
-    if desc_full + ck_full <= avail {
+    if desc_full + ck_full <= available {
         return (desc_full, ck_full);
     }
-    let half = avail / 2;
-    let other = avail - half;
+    let half = available / 2;
+    let other_half = available - half;
     if desc_full <= half {
-        return (desc_full, avail - desc_full);
+        return (desc_full, available - desc_full);
     }
     if ck_full <= half {
-        return (avail - ck_full, ck_full);
+        return (available - ck_full, ck_full);
     }
-    // Both bigger than half: give bigger of the two slightly more
     if desc_full >= ck_full {
-        (other, half)
+        (other_half, half)
     } else {
-        (half, other)
+        (half, other_half)
     }
 }
 
@@ -513,29 +518,28 @@ fn render_description_editor(
     frame: &mut Frame,
     popup: Rect,
     inner: Rect,
-    handler: &crate::insert::markdown_editor::MarkdownEditor,
+    editor: &MarkdownEditor,
     show_find_cursor: bool,
     accent: Color,
     thumb_symbol: &str,
 ) {
     // Highlights are rebuilt after every key/paste; a missed path shows stale colors.
     debug_assert!(
-        handler.highlights_are_current(),
+        editor.highlights_are_current(),
         "syntax highlights are stale"
     );
-    let textarea = &handler.input.textarea;
-    let find = handler.find_state();
-    let bar_h: u16 = match find {
-        Some(f) => {
-            let needed = if f.replace_mode { 3 } else { 2 };
-            if inner.height >= needed + 2 {
-                needed
-            } else {
-                0
-            }
+    let textarea = &editor.input.textarea;
+    let find = editor.find_state();
+    // The find bar (a separator plus one or two input rows) only shows when
+    // two editor rows remain beside it.
+    let bar_h = find.map_or(0, |f| {
+        let needed = if f.replace_mode { 3 } else { 2 };
+        if inner.height >= needed + 2 {
+            needed
+        } else {
+            0
         }
-        None => 0,
-    };
+    });
     let editor_h = inner.height.saturating_sub(bar_h);
 
     // Match the rendered description view's wrap width (inner width minus
@@ -564,207 +568,169 @@ fn render_description_editor(
     }
 }
 
-fn chip_style(focused: bool, active: bool, accent: Color, inactive: Color) -> Style {
-    if focused {
+/// A `[chip]` of the find bar: inverted when focused, accented when its
+/// option is on.
+fn chip(
+    text: &'static str,
+    focused: bool,
+    active: bool,
+    accent: Color,
+    inactive: Color,
+) -> Span<'static> {
+    let style = if focused {
         Style::default()
             .fg(Color::Black)
             .bg(accent)
             .add_modifier(Modifier::BOLD)
     } else if active {
-        Style::default().fg(accent).add_modifier(Modifier::BOLD)
+        header_style(accent)
     } else {
         Style::default().fg(inactive)
-    }
+    };
+    Span::styled(text, style)
 }
 
 fn render_find_bar(
     frame: &mut Frame,
     area: Rect,
-    find: &crate::insert::markdown_editor::FindState,
+    find: &FindState,
     show_cursor: bool,
     accent: Color,
 ) {
-    use crate::insert::markdown_editor::FindFocus;
-
-    // Top separator row
-    let sep = Line::from(Span::styled(
+    const MIN_ROW_WIDTH: u16 = 10;
+    let separator = Line::from(Span::styled(
         "─".repeat(area.width as usize),
         Style::default().fg(Color::DarkGray),
     ));
     frame.render_widget(
-        Paragraph::new(sep),
+        Paragraph::new(separator),
         Rect::new(area.x, area.y, area.width, 1),
     );
 
-    let left = area.x + LEFT_PAD;
-    let row_w = area.width.saturating_sub(LEFT_PAD * 2);
-    if row_w < 10 {
+    let row = |offset: u16| {
+        Rect::new(
+            area.x + LEFT_PAD,
+            area.y + offset,
+            area.width.saturating_sub(LEFT_PAD * 2),
+            1,
+        )
+    };
+    if row(1).width < MIN_ROW_WIDTH {
         return;
     }
-
-    // --- Find row ---
-    let find_y = area.y + 1;
-    let find_label = if find.replace_mode {
-        "Find:    "
-    } else {
-        "Find: "
-    };
-    let label_style = if find.focus == FindFocus::Query {
-        Style::default().fg(accent).add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
+    let label_style = |focus: FindFocus| {
+        if find.focus == focus {
+            header_style(accent)
+        } else {
+            Style::default().fg(Color::DarkGray)
+        }
     };
 
-    let mut right_spans: Vec<Span<'static>> = Vec::new();
-    let mut right_w: u16 = 0;
+    let mut find_chips = Vec::new();
     if let Some(status) = find.status_label() {
         let status_style = if find.regex_error || find.matches.is_empty() {
             Style::default().fg(Color::Red)
         } else {
             Style::default().fg(Color::DarkGray)
         };
-        right_w += status.chars().count() as u16 + 2;
-        right_spans.push(Span::styled(status, status_style));
-        right_spans.push(Span::raw("  "));
+        find_chips.push(Span::styled(status, status_style));
+        find_chips.push(Span::raw("  "));
     }
-    right_spans.push(Span::styled(
-        "[Aa]",
-        chip_style(
+    find_chips.extend([
+        chip(
+            "[Aa]",
             find.focus == FindFocus::CaseSensitive,
             find.case_sensitive,
             accent,
             Color::DarkGray,
         ),
-    ));
-    right_spans.push(Span::raw(" "));
-    right_spans.push(Span::styled(
-        "[.*]",
-        chip_style(
+        Span::raw(" "),
+        chip(
+            "[.*]",
             find.focus == FindFocus::Regex,
             find.use_regex,
             accent,
             Color::DarkGray,
         ),
-    ));
-    right_w += 9; // "[Aa] [.*]"
-
-    render_bar_input_row(
+    ]);
+    // Labels padded to one width, so both inputs start in the same column.
+    let find_label = if find.replace_mode {
+        "Find:    "
+    } else {
+        "Find: "
+    };
+    render_bar_row(
         frame,
-        Rect::new(left, find_y, row_w, 1),
-        find_label,
-        label_style,
+        row(1),
+        Span::styled(find_label, label_style(FindFocus::Query)),
         &find.query.buffer,
         find.query.cursor,
         show_cursor && find.focus == FindFocus::Query,
-        right_spans,
-        right_w,
+        Line::from(find_chips),
     );
 
-    // --- Replace row ---
     if find.replace_mode && area.height >= 3 {
-        let rep_y = area.y + 2;
-        let rep_label = "Replace: ";
-        let rep_label_style = if find.focus == FindFocus::Replace {
-            Style::default().fg(accent).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::DarkGray)
-        };
-        let rep_right = vec![
-            Span::styled(
+        let replace_chips = Line::from(vec![
+            chip(
                 "[Replace]",
-                chip_style(
-                    find.focus == FindFocus::ReplaceOne,
-                    false,
-                    accent,
-                    Color::Gray,
-                ),
+                find.focus == FindFocus::ReplaceOne,
+                false,
+                accent,
+                Color::Gray,
             ),
             Span::raw(" "),
-            Span::styled(
+            chip(
                 "[All]",
-                chip_style(
-                    find.focus == FindFocus::ReplaceAll,
-                    false,
-                    accent,
-                    Color::Gray,
-                ),
+                find.focus == FindFocus::ReplaceAll,
+                false,
+                accent,
+                Color::Gray,
             ),
-        ];
-        let rep_right_w = 15; // "[Replace] [All]"
-
-        render_bar_input_row(
+        ]);
+        render_bar_row(
             frame,
-            Rect::new(left, rep_y, row_w, 1),
-            rep_label,
-            rep_label_style,
+            row(2),
+            Span::styled("Replace: ", label_style(FindFocus::Replace)),
             &find.replace.buffer,
             find.replace.cursor,
             show_cursor && find.focus == FindFocus::Replace,
-            rep_right,
-            rep_right_w,
+            replace_chips,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_bar_input_row(
+/// One find-bar row: label, scrolled input, and `chips` right-aligned —
+/// dropped when the row is too narrow for them.
+fn render_bar_row(
     frame: &mut Frame,
     area: Rect,
-    label: &str,
-    label_style: Style,
-    buffer: &str,
+    label: Span<'static>,
+    text: &str,
     cursor: usize,
     place_cursor: bool,
-    right_spans: Vec<Span<'static>>,
-    right_w: u16,
+    chips: Line<'static>,
 ) {
-    let label_w = label.chars().count() as u16;
-    let show_right = area.width > label_w + right_w + 2;
-    let input_w = if show_right {
-        area.width.saturating_sub(label_w + right_w + 1)
+    let label_w = label.width() as u16;
+    let chips_w = chips.width() as u16;
+    let show_chips = area.width > label_w + chips_w + 2;
+    let input_w = if show_chips {
+        area.width.saturating_sub(label_w + chips_w + 1)
     } else {
         area.width.saturating_sub(label_w)
     };
 
-    // Label
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(label.to_string(), label_style))),
+        Paragraph::new(Line::from(label)),
         Rect::new(area.x, area.y, label_w.min(area.width), 1),
     );
-
-    // Horizontally-scrolled input text
     if input_w > 0 {
-        let visible_w = input_w as usize;
-        let cursor_char_idx = buffer[..cursor].chars().count();
-        let scroll = if cursor_char_idx >= visible_w {
-            cursor_char_idx - visible_w + 1
-        } else {
-            0
-        };
-        let visible: String = buffer.chars().skip(scroll).take(visible_w).collect();
-        let input_x = area.x + label_w;
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                visible,
-                Style::default().fg(Color::White),
-            ))),
-            Rect::new(input_x, area.y, input_w, 1),
-        );
-        if place_cursor {
-            let cx = input_x + (cursor_char_idx - scroll) as u16;
-            if cx < input_x + input_w {
-                frame.set_cursor_position((cx, area.y));
-            }
-        }
+        let input_area = Rect::new(area.x + label_w, area.y, input_w, 1);
+        let style = Style::default().fg(Color::White);
+        text_field::render(frame, input_area, text, cursor, style, place_cursor);
     }
-
-    // Right-aligned status + chips
-    if show_right {
-        let rx = area.x + area.width.saturating_sub(right_w);
-        frame.render_widget(
-            Paragraph::new(Line::from(right_spans)),
-            Rect::new(rx, area.y, right_w, 1),
-        );
+    if show_chips {
+        let x = area.x + area.width.saturating_sub(chips_w);
+        frame.render_widget(Paragraph::new(chips), Rect::new(x, area.y, chips_w, 1));
     }
 }
 
@@ -778,8 +744,7 @@ fn render_scrollbar(
     accent: Color,
     thumb_symbol: &str,
 ) {
-    use ratatui::widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState};
-    let mut state = ScrollbarState::new(positions)
+    let mut state = ratatui::widgets::ScrollbarState::new(positions)
         .position(position)
         .viewport_content_length(area.height as usize);
     frame.render_stateful_widget(
@@ -794,42 +759,20 @@ fn render_scrollbar(
     );
 }
 
-fn render_input_dialog(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    input: &str,
-    cursor: usize,
-    accent: Color,
-) {
-    let width = 50u16.min(area.width.saturating_sub(2));
-    let height = 3u16;
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
-    let y = area.y + (area.height.saturating_sub(height)) / 2;
-    let dialog = Rect::new(x, y, width, height);
+#[cfg(test)]
+mod tests {
+    use ratatui::layout::Rect;
 
-    frame.render_widget(Clear, dialog);
+    use super::popup_rect;
 
-    let block = Block::default()
-        .title(format!(" {title} "))
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(accent));
-    let inner = block.inner(dialog);
-    frame.render_widget(block, dialog);
+    #[test]
+    fn popup_fits_huge_and_tiny_terminals() {
+        let huge = Rect::new(0, 0, u16::MAX, u16::MAX);
+        let popup = popup_rect(huge, "| wide | table |");
+        assert!(popup.right() <= huge.right() && popup.bottom() <= huge.bottom());
 
-    let visible_w = inner.width as usize;
-    let cursor_char_idx = input[..cursor].chars().count();
-    let scroll = if cursor_char_idx >= visible_w {
-        cursor_char_idx - visible_w + 1
-    } else {
-        0
-    };
-
-    let visible: String = input.chars().skip(scroll).take(visible_w).collect();
-    frame.render_widget(Paragraph::new(visible), inner);
-
-    let cx = inner.x + (cursor_char_idx - scroll) as u16;
-    if cx < inner.x + inner.width {
-        frame.set_cursor_position((cx, inner.y));
+        let tiny = Rect::new(0, 0, 3, 2);
+        let popup = popup_rect(tiny, "");
+        assert!(popup.width <= 1 && popup.height == 0);
     }
 }

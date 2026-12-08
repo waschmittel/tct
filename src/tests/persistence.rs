@@ -34,7 +34,7 @@ fn board_delete() {
 fn lists_persist_inline_in_the_board() {
     with_temp_dir(|| {
         let mut board = board_store::create_board("Board".into()).unwrap();
-        let list_id = crate::test_support::add_list(&mut board, "To Do");
+        let list_id = add_list(&mut board, "To Do");
 
         let loaded = board_store::load_board(&board.id).unwrap();
 
@@ -79,10 +79,10 @@ fn card_roundtrip() {
 fn full_lifecycle() {
     with_temp_dir(|| {
         let mut board = board_store::create_board("Project".into()).unwrap();
-        let todo = crate::test_support::add_list(&mut board, "To Do");
-        let done = crate::test_support::add_list(&mut board, "Done");
+        let todo = add_list(&mut board, "To Do");
+        let done = add_list(&mut board, "Done");
         let mut cards = vec![Card::new("Task 1".into()), Card::new("Task 2".into())];
-        crate::test_support::put_cards(&board.id, &todo, &mut cards);
+        put_cards(&board.id, &todo, &mut cards);
 
         cards[1].list_id = done.clone();
         cards[1].position = 1.0;

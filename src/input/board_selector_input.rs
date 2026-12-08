@@ -1,6 +1,6 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::app::{App, AppMode};
+use crate::app::App;
 use crate::board_directory;
 use crate::dialog::{
     archived_boards::ArchivedBoards, color_picker::ColorPicker,
@@ -9,6 +9,7 @@ use crate::dialog::{
 use crate::insert::line_editor;
 
 use super::keymap::{self, Binding};
+use super::shared_actions;
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -140,73 +141,55 @@ pub static KEYMAP: &[Binding<Action>] = &[
 ];
 
 pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
-    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    let Some(action) = keymap::lookup(KEYMAP, key.code, shift) else {
-        return Ok(());
-    };
-    run(app, action)
+    match keymap::action_for(KEYMAP, key) {
+        Some(action) => run(app, action),
+        None => Ok(()),
+    }
 }
 
 fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
     match action {
         Action::Quit => app.should_quit = true,
         Action::SelectDown => {
-            if !app.boards.is_empty() && app.selected_board_idx < app.boards.len() - 1 {
+            if app.selected_board_idx + 1 < app.boards.len() {
                 app.selected_board_idx += 1;
             }
         }
-        Action::SelectUp => {
-            if app.selected_board_idx > 0 {
-                app.selected_board_idx -= 1;
-            }
-        }
-        Action::MoveBoardDown => {
-            move_board(app, 1)?;
-        }
-        Action::MoveBoardUp => {
-            move_board(app, -1)?;
-        }
+        Action::SelectUp => app.selected_board_idx = app.selected_board_idx.saturating_sub(1),
+        Action::MoveBoardDown => move_board(app, 1)?,
+        Action::MoveBoardUp => move_board(app, -1)?,
         Action::OpenBoard => {
-            if let Some(board) = app.boards.get(app.selected_board_idx) {
-                let id = board.id.clone();
+            if let Some(id) = app.selected_board().map(|b| b.id.clone()) {
                 app.load_board(&id)?;
             }
         }
-        Action::NewBoard => {
-            app.start_insert(Box::new(line_editor::NewBoardName::new()));
-        }
+        Action::NewBoard => app.start_insert(Box::new(line_editor::NewBoardName::new())),
         Action::RenameBoard => {
-            if let Some(board) = app.boards.get(app.selected_board_idx) {
-                let name = board.name.clone();
-                app.start_insert(Box::new(line_editor::RenameBoard::new(&name)));
+            if let Some(board) = app.selected_board() {
+                let handler = line_editor::RenameBoard::new(&board.name);
+                app.start_insert(Box::new(handler));
             }
         }
-        Action::Help => {
-            app.remember_return_mode();
-            app.mode = AppMode::Help;
-        }
+        Action::Help => shared_actions::open_help(app),
         Action::CycleAccentColor => {
-            if let Some(board) = app.boards.get(app.selected_board_idx) {
-                let id = board.id.clone();
+            if let Some(id) = app.selected_board().map(|b| b.id.clone()) {
                 let next = board_directory::cycle_accent(&id)?;
-                if let Some(b) = app.boards.get_mut(app.selected_board_idx) {
-                    b.accent_color = next;
+                if let Some(board) = app.selected_board_mut() {
+                    board.accent_color = next;
                 }
                 app.set_status(format!("Board color set to {}", next.display_name()));
             }
         }
         Action::BoardConfiguration => {
-            if let Some(board) = app.boards.get(app.selected_board_idx) {
-                let color = board.accent_color;
-                let new_card_position = board.new_card_position;
-                app.open_dialog(Box::new(ColorPicker::for_board(color, new_card_position)));
+            if let Some(board) = app.selected_board() {
+                let dialog = ColorPicker::for_board(board.accent_color, board.new_card_position);
+                app.open_dialog(Box::new(dialog));
             }
         }
         Action::ArchiveBoard => {
             if !app.boards.is_empty() {
                 let board_name = app
-                    .boards
-                    .get(app.selected_board_idx)
+                    .selected_board()
                     .map(|b| b.name.clone())
                     .unwrap_or_default();
                 app.open_dialog(Box::new(ConfirmArchiveBoard { board_name }));
@@ -223,28 +206,28 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn move_board(app: &mut App, direction: i32) -> anyhow::Result<()> {
-    if app.boards.is_empty() {
-        return Ok(());
-    }
+/// Swaps the selected board with its neighbor `direction` (±1) places
+/// away, on disk and on screen; the selection moves along.
+fn move_board(app: &mut App, direction: isize) -> anyhow::Result<()> {
     let idx = app.selected_board_idx;
-    let new_idx = idx as i32 + direction;
-    if new_idx < 0 || new_idx >= app.boards.len() as i32 {
+    let Some(new_idx) = idx
+        .checked_add_signed(direction)
+        .filter(|&i| i < app.boards.len())
+    else {
         return Ok(());
-    }
-    let new_idx = new_idx as usize;
-
+    };
     board_directory::reorder(&app.boards, idx, new_idx)?;
     app.boards.swap(idx, new_idx);
     app.selected_board_idx = new_idx;
-
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::KeyModifiers;
+
     use super::*;
-    use crate::app::App;
+    use crate::app::AppMode;
     use crate::model::board::BoardMeta;
     use crate::storage::board_store;
     use crate::test_support::with_temp_dir;
@@ -268,6 +251,11 @@ mod tests {
 
     fn press_shift(app: &mut App, code: KeyCode) {
         handle(app, KeyEvent::new(code, KeyModifiers::SHIFT)).unwrap();
+    }
+
+    /// Through the top-level dispatcher, for keys that reach dialogs.
+    fn dispatch(app: &mut App, code: KeyCode) {
+        crate::input::handle_input(app, KeyEvent::new(code, KeyModifiers::empty())).unwrap();
     }
 
     #[test]
@@ -383,25 +371,20 @@ mod tests {
             let _ = seed_boards(&["Work"]);
             let mut app = App::new(None).unwrap();
 
-            let send = |app: &mut App, code: KeyCode| {
-                crate::input::handle_input(app, KeyEvent::new(code, KeyModifiers::empty()))
-                    .unwrap();
-            };
-
             // Press C to open Board Configuration
-            send(&mut app, KeyCode::Char('C'));
+            dispatch(&mut app, KeyCode::Char('C'));
             assert!(matches!(app.mode, AppMode::Dialog));
 
             // Navigate down to field 3 ("New items")
-            send(&mut app, KeyCode::Down);
-            send(&mut app, KeyCode::Down);
-            send(&mut app, KeyCode::Down);
+            dispatch(&mut app, KeyCode::Down);
+            dispatch(&mut app, KeyCode::Down);
+            dispatch(&mut app, KeyCode::Down);
 
             // Press Left to set to Top
-            send(&mut app, KeyCode::Left);
+            dispatch(&mut app, KeyCode::Left);
 
             // Press Enter to confirm and save
-            send(&mut app, KeyCode::Enter);
+            dispatch(&mut app, KeyCode::Enter);
             assert!(matches!(app.mode, AppMode::BoardSelector));
             assert_eq!(
                 app.status_message.as_ref().map(|(m, _)| m.as_str()),
@@ -413,7 +396,7 @@ mod tests {
             );
 
             // Open the board
-            send(&mut app, KeyCode::Enter);
+            dispatch(&mut app, KeyCode::Enter);
             assert!(matches!(app.mode, AppMode::Normal));
 
             // Verify loaded board has Top
@@ -487,40 +470,24 @@ mod tests {
     fn delete_archived_board_requires_dialog_confirmation() {
         with_temp_dir(|| {
             seed_boards(&["Doomed"]);
-            let key = |app: &mut App, c| {
-                crate::input::handle_input(
-                    app,
-                    KeyEvent::new(KeyCode::Char(c), KeyModifiers::empty()),
-                )
-                .unwrap()
-            };
             let mut app = App::new(None).unwrap();
-            key(&mut app, 'a');
-            key(&mut app, 'y');
+            dispatch(&mut app, KeyCode::Char('a'));
+            dispatch(&mut app, KeyCode::Char('y'));
             assert!(app.boards.is_empty());
-            key(&mut app, 'v');
+            dispatch(&mut app, KeyCode::Char('v'));
 
             // 'x' only asks; cancelling keeps the board on disk.
-            key(&mut app, 'x');
+            dispatch(&mut app, KeyCode::Char('x'));
             assert_eq!(app.mode, AppMode::Dialog);
-            key(&mut app, 'n');
+            dispatch(&mut app, KeyCode::Char('n'));
             assert_eq!(app.mode, AppMode::Dialog);
-            assert!(
-                crate::storage::board_store::list_archived_boards()
-                    .unwrap()
-                    .len()
-                    == 1
-            );
+            assert_eq!(board_store::list_archived_boards().unwrap().len(), 1);
 
             // Confirming deletes for good.
-            key(&mut app, 'x');
-            key(&mut app, 'y');
+            dispatch(&mut app, KeyCode::Char('x'));
+            dispatch(&mut app, KeyCode::Char('y'));
             assert_eq!(app.mode, AppMode::BoardSelector);
-            assert!(
-                crate::storage::board_store::list_archived_boards()
-                    .unwrap()
-                    .is_empty()
-            );
+            assert!(board_store::list_archived_boards().unwrap().is_empty());
         });
     }
 
@@ -534,11 +501,7 @@ mod tests {
             // Archive the board: 'a' opens ConfirmArchiveBoard, 'y' confirms
             press(&mut app, KeyCode::Char('a'));
             assert!(matches!(app.mode, AppMode::Dialog));
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Char('y'), KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, KeyCode::Char('y'));
             assert_eq!(app.mode, AppMode::BoardSelector);
             assert!(app.boards.is_empty());
 
@@ -547,33 +510,17 @@ mod tests {
             assert_eq!(app.mode, AppMode::Dialog);
 
             // Press Enter to restore: opens ConfirmRestoreBoard dialog
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, KeyCode::Enter);
             assert_eq!(app.mode, AppMode::Dialog);
 
             // Cancel with 'n'
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Char('n'), KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, KeyCode::Char('n'));
             assert_eq!(app.mode, AppMode::Dialog);
             assert!(app.boards.is_empty());
 
             // Press Enter then 'y' to confirm restore
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()),
-            )
-            .unwrap();
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Char('y'), KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, KeyCode::Enter);
+            dispatch(&mut app, KeyCode::Char('y'));
             assert_eq!(app.mode, AppMode::BoardSelector);
             assert_eq!(app.boards.len(), 1);
             assert_eq!(app.boards[0].id, board_id);

@@ -5,13 +5,13 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::Color;
-use tui_textarea::CursorMove;
+use tui_textarea::{CursorMove, TextArea};
 
 use super::alert_edit;
 use super::emphasis;
-use super::line_input::{LineKey, has_ctrl_or_cmd};
+use super::line_input::has_ctrl_or_cmd;
 use super::table_edit::{self, grouped};
-use super::text_area_input::TextAreaInput;
+use super::text_area_input::{TextAreaInput, jump};
 use super::{InsertHandler, InsertOutcome, InsertSurface};
 use crate::app::LoadedBoard;
 use crate::command::Command;
@@ -20,10 +20,12 @@ use crate::footnote;
 use crate::model::id::CardId;
 use crate::tabs;
 pub use find::{FindFocus, FindState};
-use find::{FindHistory, repeat_search, selected_single_line};
-use footnotes::*;
-pub(crate) use lists::*;
-pub(crate) use normalize::*;
+use find::{FindHistory, repeat_search};
+use footnotes::insert_footnote;
+use lists::{
+    handle_enter_in_list, handle_shift_tab_unnest, handle_tab_nest, renumber_all, shift_selection,
+};
+use normalize::normalize;
 
 pub mod find;
 mod footnotes;
@@ -33,6 +35,7 @@ mod normalize;
 #[cfg(test)]
 mod tests;
 
+/// Spaces per list nesting level.
 const NEST_INDENT: usize = 3;
 
 pub struct MarkdownEditor {
@@ -81,10 +84,7 @@ impl MarkdownEditor {
 
     /// Put the cursor at `(row, col)` (clamped if the text got shorter).
     pub fn restore(&mut self, (row, col): (usize, usize)) {
-        let clamp = |n: usize| n.min(u16::MAX as usize) as u16;
-        self.input
-            .textarea
-            .move_cursor(CursorMove::Jump(clamp(row), clamp(col)));
+        jump(&mut self.input.textarea, row, col);
     }
 
     pub fn paste_mode(&self) -> bool {
@@ -112,6 +112,33 @@ impl MarkdownEditor {
             grouped(&mut self.input.textarea, None, normalize);
         }
     }
+
+    /// `Ctrl+S`: save and keep editing.
+    fn save(&mut self) -> InsertOutcome {
+        if !self.normalize_for_save() {
+            // Nothing but maybe the cursor moved: not worth a save.
+            return InsertOutcome::Stay;
+        }
+        let body = self.input.current_text();
+        self.input.original = body.clone();
+        InsertOutcome::Save(self.edit_command(body))
+    }
+
+    /// `Ctrl+Q`: save and close.
+    fn save_and_close(&mut self) -> InsertOutcome {
+        if !self.normalize_for_save() {
+            return InsertOutcome::Cancel;
+        }
+        InsertOutcome::Confirm(self.edit_command(self.input.current_text()))
+    }
+
+    fn edit_command(&self, body: String) -> Command {
+        Command::EditCardDescription {
+            card_id: self.card_id.clone(),
+            body,
+            cursor: Some(self.input.textarea.cursor()),
+        }
+    }
 }
 
 impl InsertHandler for MarkdownEditor {
@@ -121,14 +148,13 @@ impl InsertHandler for MarkdownEditor {
         outcome
     }
 
-    fn handle_paste(&mut self, text: &str) -> InsertOutcome {
+    fn handle_paste(&mut self, text: &str) {
         if self.find.is_some() {
             self.paste_into_find(text);
         } else {
             self.paste_text(text);
         }
         self.refresh_highlights();
-        InsertOutcome::Stay
     }
 
     fn surface(&self) -> InsertSurface {
@@ -142,8 +168,10 @@ impl InsertHandler for MarkdownEditor {
     }
 }
 
+// ── Clipboard ────────────────────────────────────────────────────────
+
 impl MarkdownEditor {
-    pub fn copy_selection(&mut self) {
+    fn copy_selection(&mut self) {
         if self.input.textarea.is_selecting() {
             self.input.textarea.copy();
             let text = self.input.textarea.yank_text();
@@ -151,12 +179,11 @@ impl MarkdownEditor {
         }
     }
 
-    pub fn cut_selection(&mut self) {
+    fn cut_selection(&mut self) {
         if self.input.textarea.is_selecting() {
             grouped(&mut self.input.textarea, None, |ta| {
                 ta.cut();
-                renumber_all(ta);
-                table_edit::reformat_at_cursor(ta);
+                renumber_and_reflow(ta);
             });
             let text = self.input.textarea.yank_text();
             crate::app::copy_to_system_clipboard(&text);
@@ -176,26 +203,148 @@ impl MarkdownEditor {
             ta.set_yank_text(tabs::expand_from(&normalized, tabs::columns(&before)));
             ta.paste();
             if !raw {
-                renumber_all(ta);
-                table_edit::reformat_at_cursor(ta);
+                renumber_and_reflow(ta);
             }
         });
     }
 
-    pub fn paste_from_clipboard(&mut self) {
+    fn paste_from_clipboard(&mut self) {
         if let Some(text) = crate::app::get_from_system_clipboard()
             && !text.is_empty()
         {
             self.paste_text(&text);
             return;
         }
+        // No system clipboard (or an empty one): paste the editor's own yank.
         let raw = self.paste_mode;
         grouped(&mut self.input.textarea, None, |ta| {
             ta.paste();
             if !raw {
-                renumber_all(ta);
-                table_edit::reformat_at_cursor(ta);
+                renumber_and_reflow(ta);
             }
+        });
+    }
+}
+
+// ── Key dispatch ─────────────────────────────────────────────────────
+
+impl MarkdownEditor {
+    fn dispatch_key(&mut self, key: KeyEvent) -> InsertOutcome {
+        if self.find.is_some() {
+            return self.handle_find_key(key);
+        }
+        if std::mem::take(&mut self.table_chord) {
+            return self.table_chord_key(key);
+        }
+        if std::mem::take(&mut self.alert_chord) {
+            return self.alert_chord_key(key);
+        }
+        if let Some(op) = table_edit::alt_op(key)
+            && !self.paste_mode
+            && table_edit::in_table(&self.input.textarea)
+        {
+            let refused = table_edit::run_op(&mut self.input.textarea, op);
+            return InsertOutcome::StayWithStatus(refused);
+        }
+        let m = key.modifiers;
+        let ctrl = has_ctrl_or_cmd(m);
+        let shift = m.contains(KeyModifiers::SHIFT);
+        match key.code {
+            KeyCode::Char('f') if ctrl => self.open_find(false),
+            KeyCode::Char('r') if ctrl => self.open_find(true),
+            KeyCode::F(3) => return self.repeat_last_search(!shift),
+            KeyCode::Char('p') if ctrl => return self.toggle_paste_mode(),
+            KeyCode::Char('s') if ctrl => return self.save(),
+            KeyCode::Char('q') if ctrl => return self.save_and_close(),
+            KeyCode::Esc => return self.escape(),
+            KeyCode::F(1) => return InsertOutcome::Help,
+            KeyCode::Char('h' | '?' | '/') if ctrl => return InsertOutcome::Help,
+            KeyCode::Char('z') if ctrl && shift => self.redo(),
+            KeyCode::Char('z') if ctrl => self.undo(),
+            KeyCode::Char('y') if ctrl => self.redo(),
+            KeyCode::Char('c') if ctrl => self.copy_selection(),
+            KeyCode::Char('x') if ctrl => self.cut_selection(),
+            KeyCode::Char('v') if ctrl => self.paste_from_clipboard(),
+            KeyCode::Insert if shift => self.paste_from_clipboard(),
+            KeyCode::Insert if ctrl => self.copy_selection(),
+            KeyCode::Delete if shift => self.cut_selection(),
+            KeyCode::Char('a') if m.contains(KeyModifiers::SUPER) => {
+                self.input.textarea.select_all();
+            }
+            KeyCode::Char('g')
+                if m.contains(KeyModifiers::CONTROL)
+                    && !self.paste_mode
+                    && alert_edit::in_quote(&self.input.textarea) =>
+            {
+                self.alert_chord = true;
+                return InsertOutcome::StayWithStatus(Some(alert_edit::CHORD_HINT.into()));
+            }
+            KeyCode::Char('b') if ctrl => self.toggle_emphasis(emphasis::BOLD),
+            // Ctrl+I is Tab on a terminal, so italic lives on Ctrl+E (emphasis); Cmd+I
+            // still reaches here as 'i' on terminals that report Super.
+            KeyCode::Char('e' | 'i') if ctrl => self.toggle_emphasis(emphasis::ITALIC),
+            KeyCode::Char('k') if ctrl => {
+                grouped(&mut self.input.textarea, None, |ta| {
+                    wrap_selection_or_insert(ta, "`", "`")
+                });
+            }
+            KeyCode::Char('n') if ctrl => return self.footnote(),
+            KeyCode::Char('l') if ctrl => insert_at_line_start(&mut self.input.textarea, "- "),
+            KeyCode::Char('t') if ctrl && !self.paste_mode => return self.table_key(),
+            KeyCode::Enter | KeyCode::Tab if self.paste_mode => {
+                self.input.textarea.input(key);
+            }
+            KeyCode::Enter => self.enter(),
+            KeyCode::Tab if !shift => self.tab(key, false),
+            KeyCode::BackTab | KeyCode::Tab => self.tab(key, true),
+            _ => self.type_key(key),
+        }
+        InsertOutcome::Stay
+    }
+
+    /// `Esc`: close, but ask first when there are unsaved changes.
+    fn escape(&self) -> InsertOutcome {
+        if self.input.is_modified() {
+            InsertOutcome::OpenDialogOverInsert(Box::new(ConfirmCancelEdit))
+        } else {
+            InsertOutcome::Cancel
+        }
+    }
+
+    /// The matches of an open Find bar follow undo and redo.
+    fn undo(&mut self) {
+        self.input.textarea.undo();
+        self.with_find(FindState::refresh);
+    }
+
+    fn redo(&mut self) {
+        self.input.textarea.redo();
+        self.with_find(FindState::refresh);
+    }
+
+    /// `F3` / `Shift+F3` with the bar closed: repeat the last search.
+    fn repeat_last_search(&mut self, forward: bool) -> InsertOutcome {
+        let found = repeat_search(&mut self.input.textarea, &self.find_history, forward);
+        if !found && !self.find_history.query.is_empty() {
+            return InsertOutcome::StayWithStatus(Some("No matches".into()));
+        }
+        InsertOutcome::Stay
+    }
+
+    fn toggle_paste_mode(&mut self) -> InsertOutcome {
+        let status = if self.paste_mode {
+            self.leave_paste_mode();
+            "Paste mode off"
+        } else {
+            self.paste_mode = true;
+            "Paste mode on"
+        };
+        InsertOutcome::StayWithStatus(Some(status.into()))
+    }
+
+    fn toggle_emphasis(&mut self, kind: usize) {
+        grouped(&mut self.input.textarea, None, |ta| {
+            emphasis::toggle(ta, kind)
         });
     }
 
@@ -213,526 +362,69 @@ impl MarkdownEditor {
                 )));
             };
             ta.cancel_selection();
-            let end = c + 3 + def.label.chars().count();
-            ta.move_cursor(CursorMove::Jump(r as u16, end as u16));
+            // Behind the reference's closing bracket.
+            let end = c + "[^]".len() + def.label.chars().count();
+            jump(ta, r, end);
             return InsertOutcome::Stay;
         }
         grouped(ta, None, insert_footnote);
         InsertOutcome::Stay
     }
 
+    /// `Ctrl+T`: inside a table it arms the chord for a table edit, elsewhere
+    /// it inserts an empty table.
+    fn table_key(&mut self) -> InsertOutcome {
+        if table_edit::in_table(&self.input.textarea) {
+            self.table_chord = true;
+            return InsertOutcome::StayWithStatus(Some(table_edit::CHORD_HINT.into()));
+        }
+        table_edit::insert_skeleton(&mut self.input.textarea);
+        InsertOutcome::Stay
+    }
+
+    /// The key after `Ctrl+T` picks the table edit.
     fn table_chord_key(&mut self, key: KeyEvent) -> InsertOutcome {
         let refused = table_edit::chord_op(key)
             .and_then(|op| table_edit::run_op(&mut self.input.textarea, op));
         InsertOutcome::StayWithStatus(refused)
     }
 
-    fn save(&mut self) -> InsertOutcome {
-        if !self.normalize_for_save() {
-            // Nothing but maybe the cursor moved: not worth a save.
-            return InsertOutcome::Stay;
-        }
-        let body = self.input.current_text();
-        self.input.original = body.clone();
-        InsertOutcome::Save(Command::EditCardDescription {
-            card_id: self.card_id.clone(),
-            body,
-            cursor: Some(self.input.textarea.cursor()),
-        })
+    /// The key after `Ctrl+G` picks the alert kind.
+    fn alert_chord_key(&mut self, key: KeyEvent) -> InsertOutcome {
+        let refused = alert_edit::chord_kind(key).and_then(|kind| {
+            grouped(&mut self.input.textarea, None, |ta| {
+                alert_edit::set(ta, kind)
+            })
+        });
+        InsertOutcome::StayWithStatus(refused)
     }
 
-    fn save_and_close(&mut self) -> InsertOutcome {
-        if !self.normalize_for_save() {
-            return InsertOutcome::Cancel;
+    /// Enter: next table row, else continue (or end) a list item or quote.
+    fn enter(&mut self) {
+        let ta = &mut self.input.textarea;
+        if !table_edit::enter(ta) {
+            grouped(ta, None, handle_enter_in_list);
         }
-        let body = self.input.current_text();
-        InsertOutcome::Confirm(Command::EditCardDescription {
-            card_id: self.card_id.clone(),
-            body,
-            cursor: Some(self.input.textarea.cursor()),
-        })
     }
 
-    fn open_find(&mut self, replace_mode: bool) {
-        if let Some(f) = self.find.as_mut() {
-            if replace_mode {
-                f.replace_mode = true;
-                f.focus = if f.query.buffer.is_empty() {
-                    FindFocus::Query
-                } else {
-                    FindFocus::Replace
-                };
-            } else {
-                f.focus = FindFocus::Query;
-            }
+    /// Tab / Shift+Tab (`back`): a selection outside a table shifts its lines;
+    /// else the cursor walks table cells, or the list item or quote nests /
+    /// unnests. A plain Tab anywhere else inserts spaces.
+    fn tab(&mut self, key: KeyEvent, back: bool) {
+        let ta = &mut self.input.textarea;
+        if !table_edit::in_table(ta) && grouped(ta, None, |ta| shift_selection(ta, !back)) {
             return;
         }
-
-        let sel = selected_single_line(&self.input.textarea);
-        let anchor = if sel.is_some() {
-            self.input
-                .textarea
-                .selection_range()
-                .map(|(start, _)| start)
-                .unwrap_or_else(|| self.input.textarea.cursor())
-        } else {
-            self.input.textarea.cursor()
-        };
-        let (initial_query, focus_replace) = match sel {
-            Some(text) => {
-                let q = if self.find_history.use_regex {
-                    regex::escape(&text)
-                } else {
-                    text
-                };
-                (q, replace_mode)
-            }
-            None => (self.find_history.query.clone(), false),
-        };
-        let mut state = FindState::open(
-            &initial_query,
-            &self.find_history.replace,
-            replace_mode,
-            focus_replace,
-            self.find_history.case_sensitive,
-            self.find_history.use_regex,
-            anchor,
-        );
-        state.refresh(&mut self.input.textarea);
-        self.find_history.query = state.query.buffer.clone();
-        self.find = Some(state);
-    }
-
-    fn close_find(&mut self) {
-        if let Some(f) = self.find.take() {
-            self.find_history.query = f.query.buffer;
-            self.find_history.replace = f.replace.buffer;
-            self.find_history.case_sensitive = f.case_sensitive;
-            self.find_history.use_regex = f.use_regex;
-            let _ = self.input.textarea.set_search_pattern("");
-        }
-    }
-
-    fn sync_find_history(&mut self) {
-        if let Some(f) = self.find.as_ref() {
-            self.find_history.query = f.query.buffer.clone();
-            self.find_history.replace = f.replace.buffer.clone();
-            self.find_history.case_sensitive = f.case_sensitive;
-            self.find_history.use_regex = f.use_regex;
-        }
-    }
-
-    fn paste_into_find(&mut self, text: &str) {
-        let single_line = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
-        if single_line.is_empty() {
+        if table_edit::tab(ta, back) {
             return;
         }
-        let Some(f) = self.find.as_mut() else {
-            return;
-        };
-        match f.focus {
-            FindFocus::Query => {
-                f.query.buffer.insert_str(f.query.cursor, &single_line);
-                f.query.cursor += single_line.len();
-                f.refresh(&mut self.input.textarea);
-                self.sync_find_history();
-            }
-            FindFocus::Replace => {
-                f.replace.buffer.insert_str(f.replace.cursor, &single_line);
-                f.replace.cursor += single_line.len();
-                self.sync_find_history();
-            }
-            _ => {}
+        if back {
+            grouped(ta, None, handle_shift_tab_unnest);
+        } else if !grouped(ta, None, handle_tab_nest) {
+            ta.input(key);
         }
     }
 
-    fn handle_find_key(&mut self, key: KeyEvent) -> InsertOutcome {
-        match (key.code, key.modifiers) {
-            (KeyCode::Esc, _) => {
-                self.close_find();
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::F(1), _) => return InsertOutcome::Help,
-            (KeyCode::Char('h' | '?' | '/'), m) if has_ctrl_or_cmd(m) => {
-                return InsertOutcome::Help;
-            }
-            (KeyCode::Char('s'), m) if has_ctrl_or_cmd(m) => {
-                self.close_find();
-                return self.save();
-            }
-            (KeyCode::Char('q'), m) if has_ctrl_or_cmd(m) => {
-                self.close_find();
-                return self.save_and_close();
-            }
-            (KeyCode::Char('f'), m) if has_ctrl_or_cmd(m) => {
-                self.open_find(false);
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('r'), m) if has_ctrl_or_cmd(m) => {
-                self.open_find(true);
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('z'), m) if has_ctrl_or_cmd(m) && m.contains(KeyModifiers::SHIFT) => {
-                self.input.textarea.redo();
-                if let Some(f) = self.find.as_mut() {
-                    f.refresh(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('z'), m) if has_ctrl_or_cmd(m) => {
-                self.input.textarea.undo();
-                if let Some(f) = self.find.as_mut() {
-                    f.refresh(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('y'), m) if has_ctrl_or_cmd(m) => {
-                self.input.textarea.redo();
-                if let Some(f) = self.find.as_mut() {
-                    f.refresh(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Tab, m) if !m.contains(KeyModifiers::SHIFT) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.focus_next();
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::BackTab, _) | (KeyCode::Tab, _) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.focus_prev();
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::F(3), m) if m.contains(KeyModifiers::SHIFT) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.prev_match(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::F(3), _) | (KeyCode::Down, _) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.next_match(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Up, _) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.prev_match(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Enter, m) if m.contains(KeyModifiers::SHIFT) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.prev_match(&mut self.input.textarea);
-                }
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('c' | 'C'), m) if m.contains(KeyModifiers::ALT) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.case_sensitive = !f.case_sensitive;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::F(4), _) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.case_sensitive = !f.case_sensitive;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('x' | 'X'), m) if m.contains(KeyModifiers::ALT) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.use_regex = !f.use_regex;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::F(5), _) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.use_regex = !f.use_regex;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-                return InsertOutcome::Stay;
-            }
-            (KeyCode::Char('a' | 'A'), m) if m.contains(KeyModifiers::ALT) => {
-                return self.run_replace_all();
-            }
-            (KeyCode::Char('g'), m) if has_ctrl_or_cmd(m) => {
-                return self.run_replace_all();
-            }
-            _ => {}
-        }
-
-        let focus = self.find.as_ref().map(|f| f.focus);
-        match focus {
-            Some(FindFocus::Query) => match self.find.as_mut().unwrap().query.handle_key(key) {
-                LineKey::Edited => {
-                    if let Some(f) = self.find.as_mut() {
-                        f.refresh(&mut self.input.textarea);
-                    }
-                    self.sync_find_history();
-                }
-                LineKey::Confirm => {
-                    if let Some(f) = self.find.as_mut() {
-                        f.next_match(&mut self.input.textarea);
-                    }
-                }
-                LineKey::Cancel => self.close_find(),
-                LineKey::Ignored => {}
-            },
-            Some(FindFocus::Replace) => match self.find.as_mut().unwrap().replace.handle_key(key) {
-                LineKey::Edited => self.sync_find_history(),
-                LineKey::Confirm => {
-                    let paste_mode = self.paste_mode;
-                    if let Some(f) = self.find.as_mut() {
-                        f.replace_current(&mut self.input.textarea, paste_mode);
-                    }
-                }
-                LineKey::Cancel => self.close_find(),
-                LineKey::Ignored => {}
-            },
-            Some(FindFocus::ReplaceOne)
-                if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) =>
-            {
-                let paste_mode = self.paste_mode;
-                if let Some(f) = self.find.as_mut() {
-                    f.replace_current(&mut self.input.textarea, paste_mode);
-                }
-            }
-            Some(FindFocus::ReplaceAll)
-                if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) =>
-            {
-                return self.run_replace_all();
-            }
-            Some(FindFocus::CaseSensitive)
-                if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) =>
-            {
-                if let Some(f) = self.find.as_mut() {
-                    f.case_sensitive = !f.case_sensitive;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-            }
-            Some(FindFocus::Regex) if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) => {
-                if let Some(f) = self.find.as_mut() {
-                    f.use_regex = !f.use_regex;
-                    f.refresh(&mut self.input.textarea);
-                }
-                self.sync_find_history();
-            }
-            _ => {}
-        }
-        InsertOutcome::Stay
-    }
-
-    fn run_replace_all(&mut self) -> InsertOutcome {
-        let paste_mode = self.paste_mode;
-        let Some(f) = self.find.as_mut() else {
-            return InsertOutcome::Stay;
-        };
-        if !f.replace_mode {
-            return InsertOutcome::Stay;
-        }
-        let n = f.replace_all(&mut self.input.textarea, paste_mode);
-        let msg = if n == 0 {
-            "No matches to replace".into()
-        } else if n == 1 {
-            "Replaced 1 occurrence".into()
-        } else {
-            format!("Replaced {n} occurrences")
-        };
-        InsertOutcome::StayWithStatus(Some(msg))
-    }
-
-    fn dispatch_key(&mut self, key: KeyEvent) -> InsertOutcome {
-        if self.find.is_some() {
-            return self.handle_find_key(key);
-        }
-        if std::mem::take(&mut self.table_chord) {
-            return self.table_chord_key(key);
-        }
-        if std::mem::take(&mut self.alert_chord) {
-            let refused = alert_edit::chord_kind(key).and_then(|kind| {
-                grouped(&mut self.input.textarea, None, |ta| {
-                    alert_edit::set(ta, kind)
-                })
-            });
-            return InsertOutcome::StayWithStatus(refused);
-        }
-        if let Some(op) = table_edit::alt_op(key)
-            && !self.paste_mode
-            && table_edit::in_table(&self.input.textarea)
-        {
-            let refused = table_edit::run_op(&mut self.input.textarea, op);
-            return InsertOutcome::StayWithStatus(refused);
-        }
-        match (key.code, key.modifiers) {
-            (KeyCode::Char('f'), m) if has_ctrl_or_cmd(m) => {
-                self.open_find(false);
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('r'), m) if has_ctrl_or_cmd(m) => {
-                self.open_find(true);
-                InsertOutcome::Stay
-            }
-            (KeyCode::F(3), m) => {
-                let forward = !m.contains(KeyModifiers::SHIFT);
-                if !repeat_search(&mut self.input.textarea, &self.find_history, forward)
-                    && !self.find_history.query.is_empty()
-                {
-                    return InsertOutcome::StayWithStatus(Some("No matches".into()));
-                }
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('p'), m) if has_ctrl_or_cmd(m) => {
-                if self.paste_mode {
-                    self.leave_paste_mode();
-                    InsertOutcome::StayWithStatus(Some("Paste mode off".into()))
-                } else {
-                    self.paste_mode = true;
-                    InsertOutcome::StayWithStatus(Some("Paste mode on".into()))
-                }
-            }
-            (KeyCode::Char('s'), m) if has_ctrl_or_cmd(m) => self.save(),
-            (KeyCode::Char('q'), m) if has_ctrl_or_cmd(m) => self.save_and_close(),
-            (KeyCode::Esc, _) => {
-                if self.input.is_modified() {
-                    InsertOutcome::OpenDialogOverInsert(Box::new(ConfirmCancelEdit))
-                } else {
-                    InsertOutcome::Cancel
-                }
-            }
-            (KeyCode::F(1), _) => InsertOutcome::Help,
-            (KeyCode::Char('h'), m) if has_ctrl_or_cmd(m) => InsertOutcome::Help,
-            (KeyCode::Char('?' | '/'), m) if has_ctrl_or_cmd(m) => InsertOutcome::Help,
-            (KeyCode::Char('z'), m) if has_ctrl_or_cmd(m) && m.contains(KeyModifiers::SHIFT) => {
-                self.input.textarea.redo();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('z'), m) if has_ctrl_or_cmd(m) => {
-                self.input.textarea.undo();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('y'), m) if has_ctrl_or_cmd(m) => {
-                self.input.textarea.redo();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('c'), m) if has_ctrl_or_cmd(m) => {
-                self.copy_selection();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('x'), m) if has_ctrl_or_cmd(m) => {
-                self.cut_selection();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('v'), m) if has_ctrl_or_cmd(m) => {
-                self.paste_from_clipboard();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Insert, m) if m.contains(KeyModifiers::SHIFT) => {
-                self.paste_from_clipboard();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Insert, m) if has_ctrl_or_cmd(m) => {
-                self.copy_selection();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Delete, m) if m.contains(KeyModifiers::SHIFT) => {
-                self.cut_selection();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('a'), m) if m.contains(KeyModifiers::SUPER) => {
-                self.input.textarea.select_all();
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('g'), m)
-                if m.contains(KeyModifiers::CONTROL)
-                    && !self.paste_mode
-                    && alert_edit::in_quote(&self.input.textarea) =>
-            {
-                self.alert_chord = true;
-                InsertOutcome::StayWithStatus(Some(alert_edit::CHORD_HINT.into()))
-            }
-            (KeyCode::Char('b'), m) if has_ctrl_or_cmd(m) => {
-                grouped(&mut self.input.textarea, None, |ta| {
-                    emphasis::toggle(ta, emphasis::BOLD)
-                });
-                InsertOutcome::Stay
-            }
-            // Ctrl+I is Tab on a terminal, so italic lives on Ctrl+E (emphasis); Cmd+I
-            // still reaches here as 'i' on terminals that report Super.
-            (KeyCode::Char('e' | 'i'), m) if has_ctrl_or_cmd(m) => {
-                grouped(&mut self.input.textarea, None, |ta| {
-                    emphasis::toggle(ta, emphasis::ITALIC)
-                });
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('k'), m) if has_ctrl_or_cmd(m) => {
-                grouped(&mut self.input.textarea, None, |ta| {
-                    wrap_selection_or_insert(ta, "`", "`")
-                });
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('n'), m) if has_ctrl_or_cmd(m) => self.footnote(),
-            (KeyCode::Char('l'), m) if has_ctrl_or_cmd(m) => {
-                insert_at_line_start(&mut self.input.textarea, "- ");
-                InsertOutcome::Stay
-            }
-            (KeyCode::Char('t'), m) if has_ctrl_or_cmd(m) && !self.paste_mode => {
-                if table_edit::in_table(&self.input.textarea) {
-                    self.table_chord = true;
-                    return InsertOutcome::StayWithStatus(Some(table_edit::CHORD_HINT.into()));
-                }
-                table_edit::insert_skeleton(&mut self.input.textarea);
-                InsertOutcome::Stay
-            }
-            (KeyCode::Enter | KeyCode::Tab, _) if self.paste_mode => {
-                self.input.textarea.input(key);
-                InsertOutcome::Stay
-            }
-            (KeyCode::Enter, _) => {
-                let ta = &mut self.input.textarea;
-                if !table_edit::enter(ta) {
-                    grouped(ta, None, handle_enter_in_list);
-                }
-                InsertOutcome::Stay
-            }
-            (KeyCode::Tab, m) if !m.contains(KeyModifiers::SHIFT) => {
-                let ta = &mut self.input.textarea;
-                if !table_edit::in_table(ta) && grouped(ta, None, |ta| shift_selection(ta, true)) {
-                    return InsertOutcome::Stay;
-                }
-                if !table_edit::tab(ta, false) && !grouped(ta, None, handle_tab_nest) {
-                    ta.input(key);
-                }
-                InsertOutcome::Stay
-            }
-            (KeyCode::BackTab, _) | (KeyCode::Tab, _) => {
-                let ta = &mut self.input.textarea;
-                if !table_edit::in_table(ta) && grouped(ta, None, |ta| shift_selection(ta, false)) {
-                    return InsertOutcome::Stay;
-                }
-                if !table_edit::tab(ta, true) {
-                    grouped(ta, None, handle_shift_tab_unnest);
-                }
-                InsertOutcome::Stay
-            }
-            _ => {
-                self.type_key(key);
-                InsertOutcome::Stay
-            }
-        }
-    }
-}
-
-impl MarkdownEditor {
     /// An ordinary editing key. Edits inside a table reflow it; edits that add or
     /// remove lines renumber lists. Both join the key's edit into one undo step.
     fn type_key(&mut self, key: KeyEvent) {
@@ -768,11 +460,14 @@ impl MarkdownEditor {
     }
 }
 
-fn wrap_selection_or_insert(
-    textarea: &mut tui_textarea::TextArea<'static>,
-    prefix: &str,
-    suffix: &str,
-) {
+/// After an edit that can add or remove lines: renumber lists and reflow the
+/// table at the cursor.
+fn renumber_and_reflow(ta: &mut TextArea<'static>) {
+    renumber_all(ta);
+    table_edit::reformat_at_cursor(ta);
+}
+
+fn wrap_selection_or_insert(textarea: &mut TextArea<'static>, prefix: &str, suffix: &str) {
     if textarea.is_selecting() {
         textarea.cut();
         let selected = textarea.yank_text().to_string();
@@ -785,7 +480,7 @@ fn wrap_selection_or_insert(
     }
 }
 
-fn insert_at_line_start(textarea: &mut tui_textarea::TextArea<'static>, prefix: &str) {
+fn insert_at_line_start(textarea: &mut TextArea<'static>, prefix: &str) {
     textarea.move_cursor(CursorMove::Head);
     textarea.insert_str(prefix);
 }

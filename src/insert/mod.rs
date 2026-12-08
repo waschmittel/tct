@@ -9,12 +9,13 @@
 //! - `date_picker` for the due-date picker
 //!
 //! Each handler returns an [`InsertOutcome`] (`Stay`, `Cancel`,
-//! `Confirm(Command)`) that the dispatcher interprets.
+//! `Confirm(Command)`, …) that the dispatcher (`input::insert`) interprets.
 
 use crossterm::event::KeyEvent;
 
 use crate::app::LoadedBoard;
 use crate::command::Command;
+use crate::dialog::Dialog;
 
 pub mod alert_edit;
 pub mod date_picker;
@@ -44,23 +45,21 @@ pub enum InsertOutcome {
     Stay,
     /// Like `Stay`, and sets (`Some`) or clears (`None`) the status toast.
     StayWithStatus(Option<String>),
-    /// Cancel insert; the dispatcher restores `previous_mode`.
+    /// Cancel insert; the dispatcher returns to the mode it was opened from.
     Cancel,
     /// Apply this command and keep insert active.
     Save(Command),
     /// Apply this command and close insert.
     Confirm(Command),
     /// Apply this command, close insert, then open a follow-up dialog.
-    ConfirmAndOpenDialog(Command, Box<dyn crate::dialog::Dialog>),
+    ConfirmAndOpenDialog(Command, Box<dyn Dialog>),
     /// Close insert (no command) then open a dialog.
-    OpenDialog(Box<dyn crate::dialog::Dialog>),
+    OpenDialog(Box<dyn Dialog>),
     /// Open a dialog *over* the still-active insert handler, keeping it
-    /// alive (and the pre-insert `previous_mode` intact) so the dialog can
+    /// alive (and the pre-insert return mode intact) so the dialog can
     /// resume editing or return to the originating mode. Used by the
     /// description editor's discard-changes prompt.
-    OpenDialogOverInsert(Box<dyn crate::dialog::Dialog>),
-    /// Close insert with a status message but no command.
-    CancelWithStatus(String),
+    OpenDialogOverInsert(Box<dyn Dialog>),
     /// Confirm via a generic side effect (e.g. board create — not
     /// expressible as `Command` since the board isn't loaded).
     ConfirmSideEffect(Box<InsertSideEffect>),
@@ -93,10 +92,9 @@ pub trait InsertHandler {
     /// Process a key event.
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome;
 
-    /// Process a paste event (bracketed paste).
-    fn handle_paste(&mut self, _text: &str) -> InsertOutcome {
-        InsertOutcome::Stay
-    }
+    /// Process a paste event (bracketed paste). A paste only ever edits the
+    /// buffer, so the handler stays open; single-line inputs ignore it.
+    fn handle_paste(&mut self, _text: &str) {}
 
     /// What background surface this handler overlays.
     fn surface(&self) -> InsertSurface;
@@ -118,6 +116,6 @@ pub trait InsertHandler {
         None
     }
 
-    /// Down-cast support for tests.
+    /// Down-cast support: the UI and tests read handler-specific state.
     fn as_any(&self) -> &dyn std::any::Any;
 }

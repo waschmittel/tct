@@ -80,13 +80,10 @@ pub(super) fn assert_notes_consistent(pages: &[Vec<Op>], whole: bool, name: &str
     for (n, page) in pages.iter().enumerate() {
         let markers = markers_on(page);
         let top = note_area_top(page);
-        assert_eq!(
-            top.is_some(),
-            !markers.is_empty() || {
-                // A page of continuation lines has an area but no marker.
-                top.is_some()
-            },
-            "{name} p{n}"
+        // A page of continuation lines has an area but no marker.
+        assert!(
+            top.is_some() || markers.is_empty(),
+            "{name} p{n}: markers without a footnote area"
         );
         if whole {
             for r in refs_on(page) {

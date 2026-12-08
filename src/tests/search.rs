@@ -143,15 +143,15 @@ fn search_multiple_boards() {
         let mut board1 = board_store::create_board("Alpha".into()).unwrap();
         let mut board2 = board_store::create_board("Beta".into()).unwrap();
 
-        let list1 = crate::test_support::add_list(&mut board1, "Work");
-        crate::test_support::put_cards(
+        let list1 = add_list(&mut board1, "Work");
+        put_cards(
             &board1.id,
             &list1,
             &mut [Card::new("Shared query term".into())],
         );
 
-        let list2 = crate::test_support::add_list(&mut board2, "Tasks");
-        crate::test_support::put_cards(
+        let list2 = add_list(&mut board2, "Tasks");
+        put_cards(
             &board2.id,
             &list2,
             &mut [Card::new("Another shared query term".into())],
@@ -165,10 +165,10 @@ fn search_multiple_boards() {
 fn search_archived_excluded_by_default() {
     with_temp_dir(|| {
         let mut board = board_store::create_board("Proj".into()).unwrap();
-        let list = crate::test_support::add_list(&mut board, "To Do");
+        let list = add_list(&mut board, "To Do");
         let mut card = Card::new("archived unique xyz987".into());
         card.archived = true;
-        crate::test_support::put_cards(&board.id, &list, std::slice::from_mut(&mut card));
+        put_cards(&board.id, &list, std::slice::from_mut(&mut card));
 
         // Without --archived: no match (card is archived)
         run_search(&["search", "xyz987"]).unwrap();
@@ -179,10 +179,10 @@ fn search_archived_excluded_by_default() {
 fn search_archived_included_with_flag() {
     with_temp_dir(|| {
         let mut board = board_store::create_board("Proj".into()).unwrap();
-        let list = crate::test_support::add_list(&mut board, "To Do");
+        let list = add_list(&mut board, "To Do");
         let mut card = Card::new("archived unique xyz987".into());
         card.archived = true;
-        crate::test_support::put_cards(&board.id, &list, std::slice::from_mut(&mut card));
+        put_cards(&board.id, &list, std::slice::from_mut(&mut card));
 
         run_search(&["search", "xyz987", "--archived"]).unwrap();
     });
@@ -216,25 +216,25 @@ fn search_matches_label_name() {
 
 #[test]
 fn search_regex_special_chars() {
-    use crate::cli::card_matches_regex_pub;
+    use crate::cli::card_matches_regex;
     use regex::Regex;
 
     let mut card = Card::new("Fix bug #42".into());
     card.description = "Error: null pointer at line 10".into();
 
     let re = Regex::new(r"#\d+").unwrap();
-    assert!(card_matches_regex_pub(&card, &re, &[]));
+    assert!(card_matches_regex(&card, &re, &[]));
 
     let re2 = Regex::new(r"null pointer").unwrap();
-    assert!(card_matches_regex_pub(&card, &re2, &[]));
+    assert!(card_matches_regex(&card, &re2, &[]));
 
     let re3 = Regex::new(r"^\d+$").unwrap();
-    assert!(!card_matches_regex_pub(&card, &re3, &[]));
+    assert!(!card_matches_regex(&card, &re3, &[]));
 }
 
 #[test]
 fn search_regex_matches_checklist() {
-    use crate::cli::card_matches_regex_pub;
+    use crate::cli::card_matches_regex;
     use regex::Regex;
 
     let mut card = Card::new("Task".into());
@@ -248,8 +248,8 @@ fn search_regex_matches_checklist() {
     });
 
     let re = Regex::new(r"step \d+:").unwrap();
-    assert!(card_matches_regex_pub(&card, &re, &[]));
+    assert!(card_matches_regex(&card, &re, &[]));
 
     let re_no = Regex::new(r"step 9:").unwrap();
-    assert!(!card_matches_regex_pub(&card, &re_no, &[]));
+    assert!(!card_matches_regex(&card, &re_no, &[]));
 }

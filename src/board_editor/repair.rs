@@ -22,35 +22,30 @@ pub(super) fn repair_references(
 ) -> Vec<String> {
     let valid_lists: HashSet<&ListId> = meta.lists.iter().map(|l| &l.id).collect();
     let valid_labels: HashSet<&LabelId> = meta.labels.iter().map(|l| &l.id).collect();
-    let default_list = meta
+    let reattach_to = meta
         .lists
         .iter()
         .find(|l| !l.archived)
         .or_else(|| meta.lists.first())
-        .map(|l| l.id.clone());
+        .map(|l| &l.id);
 
     // Next free position in the reattach target, so reattached orphans land at
     // the tail rather than colliding at 0.
-    let mut next_pos = default_list
-        .as_ref()
-        .map(|dst| {
-            cards
-                .values()
-                .filter(|c| &c.list_id == dst)
-                .map(|c| c.position)
-                .fold(0.0_f64, f64::max)
-                + 1.0
-        })
-        .unwrap_or(1.0);
+    let mut next_pos = reattach_to.map_or(1.0, |dst| {
+        cards
+            .values()
+            .filter(|c| c.list_id == *dst)
+            .map(|c| c.position)
+            .fold(0.0_f64, f64::max)
+            + 1.0
+    });
 
     let mut warnings = Vec::new();
-    let mut changed: Vec<CardId> = Vec::new();
-
     for card in cards.values_mut() {
         let mut card_changed = false;
 
         if !valid_lists.contains(&card.list_id) {
-            match &default_list {
+            match reattach_to {
                 Some(dst) => {
                     warnings.push(format!(
                         "card \"{}\" pointed at missing list — reattached to first list",
@@ -80,12 +75,8 @@ pub(super) fn repair_references(
         }
 
         if card_changed {
-            changed.push(card.id.clone());
-        }
-    }
-
-    for id in &changed {
-        if let Some(card) = cards.get(id) {
+            // Best effort: the repair holds in memory either way, and a card
+            // whose write failed is simply repaired again on the next load.
             let _ = card_store::save_card(board_id, card);
         }
     }

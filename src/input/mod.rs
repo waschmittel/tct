@@ -5,10 +5,12 @@ mod dialog_input;
 mod insert;
 pub mod keymap;
 pub mod normal;
+mod shared_actions;
 
-use crossterm::event::{KeyEvent, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
 use crate::app::{App, AppMode};
+use crate::insert::line_input::has_ctrl_or_cmd;
 
 pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     if key.kind != KeyEventKind::Press {
@@ -23,24 +25,8 @@ pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         AppMode::Command => command::handle(app, key),
         AppMode::Dialog => dialog_input::handle(app, key),
         AppMode::Help => {
-            let dismiss = matches!(
-                key.code,
-                crossterm::event::KeyCode::Esc
-                    | crossterm::event::KeyCode::Char('q' | '?')
-                    | crossterm::event::KeyCode::F(1)
-            ) || (matches!(key.code, crossterm::event::KeyCode::Char('h'))
-                && crate::insert::line_input::has_ctrl_or_cmd(key.modifiers));
-            if dismiss {
-                // Help opened over a live dialog or insert handler
-                // returns to it; the recorded base return mode stays put
-                // for the overlay's own close.
-                if app.dialog.is_some() {
-                    app.mode = AppMode::Dialog;
-                } else if app.insert.is_some() {
-                    app.mode = AppMode::Insert;
-                } else {
-                    app.mode = app.take_return_mode();
-                }
+            if dismisses_help(key) {
+                close_help(app);
             }
             Ok(())
         }
@@ -49,18 +35,36 @@ pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     result
 }
 
+/// Every key that opens Help also closes it, plus Esc and `q`.
+fn dismisses_help(key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q' | '?') | KeyCode::F(1) => true,
+        KeyCode::Char('h') => has_ctrl_or_cmd(key.modifiers),
+        _ => false,
+    }
+}
+
+/// Help opened over a live dialog or insert handler returns to it; the
+/// recorded base return mode stays put for that overlay's own close.
+fn close_help(app: &mut App) {
+    app.mode = if app.dialog.is_some() {
+        AppMode::Dialog
+    } else if app.insert.is_some() {
+        AppMode::Insert
+    } else {
+        app.take_return_mode()
+    };
+}
+
+/// The board under the Board Selector's cursor.
 pub fn handle_paste(app: &mut App, text: String) -> anyhow::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
     match &app.mode {
-        AppMode::Insert => {
-            insert::handle_paste(app, &text)?;
-        }
-        AppMode::Command => {
-            let clean = text.replace(['\r', '\n'], " ");
-            app.search_query.push_str(&clean);
-        }
+        AppMode::Insert => insert::handle_paste(app, &text)?,
+        // The search query is a single line.
+        AppMode::Command => app.search_query.push_str(&text.replace(['\r', '\n'], " ")),
         _ => {}
     }
     app.enforce_mode_invariants();

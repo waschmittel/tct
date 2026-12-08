@@ -7,7 +7,7 @@
 //! popup), so it also owns scrolling and the current-line highlight.
 
 use ratatui::style::{Color, Style};
-use tui_textarea::{TextArea, WrapMode};
+use tui_textarea::{CursorMove, TextArea, WrapMode};
 
 /// Undo depth (steps are bursts, not characters, so this reaches far back).
 const MAX_UNDO_STEPS: usize = 1000;
@@ -23,8 +23,7 @@ impl TextAreaInput {
     /// unmodified and nothing is saved.
     pub fn from_initial(initial: &str) -> Self {
         let initial = crate::tabs::expand(initial);
-        let lines: Vec<String> = initial.split('\n').map(|s| s.to_string()).collect();
-        let mut textarea = TextArea::new(lines);
+        let mut textarea = TextArea::new(initial.split('\n').map(String::from).collect());
         // A typed Tab inserts spaces up to the same stops (`hard_tab_indent` off).
         textarea.set_tab_length(crate::tabs::TAB_WIDTH as u8);
         textarea.set_wrap_mode(WrapMode::WordOrGlyph);
@@ -51,6 +50,15 @@ impl TextAreaInput {
     }
 }
 
+/// Move the cursor to `row`, char column `col`. `CursorMove::Jump` takes
+/// `u16`s while the editor's code thinks in `usize`; a position past
+/// `u16::MAX` clamps (the textarea clamps further to the text) rather than
+/// wrapping to an unrelated row.
+pub(crate) fn jump(ta: &mut TextArea<'static>, row: usize, col: usize) {
+    let clamp = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    ta.move_cursor(CursorMove::Jump(clamp(row), clamp(col)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,14 +67,13 @@ mod tests {
     use ratatui::style::Modifier;
     use ratatui::widgets::Widget;
     use ratatui::{Terminal, backend::TestBackend};
-    use tui_textarea::CursorMove;
 
     /// `width` is the wrap width: the widget keeps one more column for the caret.
     fn render_rows(text: &str, width: u16, cursor_end: bool) -> Vec<String> {
         let mut input = TextAreaInput::from_initial(text);
         if cursor_end {
-            input.textarea.move_cursor(tui_textarea::CursorMove::Bottom);
-            input.textarea.move_cursor(tui_textarea::CursorMove::End);
+            input.textarea.move_cursor(CursorMove::Bottom);
+            input.textarea.move_cursor(CursorMove::End);
         }
         let mut terminal = Terminal::new(TestBackend::new(width + 1, 4)).unwrap();
         terminal
@@ -80,6 +87,14 @@ mod tests {
                     .collect::<String>()
             })
             .collect()
+    }
+
+    #[test]
+    fn jump_past_u16_clamps_instead_of_wrapping() {
+        let mut ta = TextArea::from(["a", "b", "c"]);
+        // 65_537 as u16 would wrap to row 1.
+        jump(&mut ta, 65_537, 65_537);
+        assert_eq!(ta.cursor(), (2, 1));
     }
 
     #[test]
@@ -156,10 +171,10 @@ mod tests {
             .draw(|f| f.render_widget(&input.textarea, f.area()))
             .unwrap();
         // Cursor starts at (0,0); move down one visual row, then to its end.
-        input.textarea.move_cursor(tui_textarea::CursorMove::Down);
-        input.textarea.move_cursor(tui_textarea::CursorMove::End);
+        input.textarea.move_cursor(CursorMove::Down);
+        input.textarea.move_cursor(CursorMove::End);
         assert_eq!(input.textarea.cursor(), (0, 17));
-        input.textarea.move_cursor(tui_textarea::CursorMove::Up);
+        input.textarea.move_cursor(CursorMove::Up);
         input.textarea.insert_char('X');
         assert!(input.current_text().starts_with("- aaa bbb"));
         assert_eq!(
@@ -175,10 +190,10 @@ mod tests {
         terminal
             .draw(|f| f.render_widget(&input.textarea, f.area()))
             .unwrap();
-        input.textarea.move_cursor(tui_textarea::CursorMove::Down);
-        input.textarea.move_cursor(tui_textarea::CursorMove::End);
+        input.textarea.move_cursor(CursorMove::Down);
+        input.textarea.move_cursor(CursorMove::End);
         assert_eq!(input.textarea.cursor(), (0, 17));
-        input.textarea.move_cursor(tui_textarea::CursorMove::Up);
+        input.textarea.move_cursor(CursorMove::Up);
         input.textarea.insert_char('X');
         assert!(input.current_text().starts_with("> aaa bbb"));
         assert_eq!(

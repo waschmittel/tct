@@ -7,13 +7,20 @@ pub mod search_bar;
 #[cfg(test)]
 mod snapshot_tests;
 pub mod status_bar;
-pub mod theme;
 pub mod widgets;
 
 use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use crate::app::{App, AppMode};
-use crate::insert::InsertSurface;
+use crate::dialog::{DialogBackground, DialogHelp};
+use crate::input::keymap::{self, Binding};
+use crate::insert::date_picker::DatePicker;
+use crate::insert::markdown_editor::MarkdownEditor;
+use crate::insert::{InsertHandler, InsertSurface};
 
 /// Resolve the surface of the currently active `InsertHandler`, if any.
 fn insert_surface(app: &App) -> Option<InsertSurface> {
@@ -28,51 +35,45 @@ fn dialog_over_card_detail(app: &App) -> bool {
         || matches!(insert_surface(app), Some(InsertSurface::CardDetail))
 }
 
+/// Whether the active insert handler is a `T` (the date picker, the
+/// description editor, …).
+fn insert_is<T: 'static>(app: &App) -> bool {
+    app.insert.as_ref().is_some_and(|h| h.as_any().is::<T>())
+}
+
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
-    // 1. Determine and render the base background layer
+    // 1. The base layer: the board selector or the board view.
     let effective_mode = if let AppMode::Help = app.mode {
         app.previous_mode.as_ref().unwrap_or(&app.mode)
     } else {
         &app.mode
     };
-
-    let dialog_over_selector = matches!(&app.mode, AppMode::Dialog)
+    let dialog_over_selector = matches!(app.mode, AppMode::Dialog)
         && app
             .dialog
             .as_ref()
-            .map(|d| {
-                matches!(
-                    d.background(),
-                    crate::dialog::DialogBackground::BoardSelector
-                )
-            })
-            .unwrap_or(false);
-
-    let insert_over_selector = matches!(&app.mode, AppMode::Insert)
+            .is_some_and(|d| matches!(d.background(), DialogBackground::BoardSelector));
+    let insert_over_selector = matches!(app.mode, AppMode::Insert)
         && matches!(insert_surface(app), Some(InsertSurface::BoardSelector));
-
-    let is_board_selector_base = app.editor.is_none()
+    let selector_base = app.editor.is_none()
         || matches!(effective_mode, AppMode::BoardSelector)
         || dialog_over_selector
         || insert_over_selector;
-
-    if is_board_selector_base {
+    if selector_base {
         board_selector::render(frame, area, app);
     } else {
         board_view::render(frame, area, app);
     }
 
-    // 2. Render Overlays
-    match &app.mode {
+    // 2. Overlays.
+    match app.mode {
         AppMode::Help => {
             // Help pops over whatever it was opened from: the card detail
             // (directly, over its editor, or under a dialog) and a live
             // dialog stay visible underneath.
-            let over_card_detail =
-                matches!(effective_mode, AppMode::CardDetail) || dialog_over_card_detail(app);
-            if over_card_detail && !dialog_over_selector {
+            if matches!(effective_mode, AppMode::CardDetail) || dialog_over_card_detail(app) {
                 card_detail::render(frame, area, app);
             }
             if app.dialog.is_some() {
@@ -80,20 +81,15 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
             render_help(frame, area, app);
         }
-        AppMode::Command => {
-            search_bar::render(frame, area, app);
-        }
-        AppMode::CardDetail => {
-            card_detail::render(frame, area, app);
-        }
+        AppMode::Command => search_bar::render(frame, area, app),
+        AppMode::CardDetail => card_detail::render(frame, area, app),
         AppMode::Insert => {
-            // Card-detail inserts render the popup themselves (the
-            // handler's render is invoked inside card_detail::render).
+            // Card-detail inserts are drawn inside the detail popup; board
+            // view and selector inserts by those views (they consult
+            // `app.insert` themselves).
             if matches!(insert_surface(app), Some(InsertSurface::CardDetail)) {
                 card_detail::render(frame, area, app);
             }
-            // BoardView/BoardSelector inserts are drawn by the
-            // respective background views via consulting `app.insert`.
         }
         AppMode::Dialog => {
             // A dialog opened from the card detail pops over it, like the
@@ -103,7 +99,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
             dialog::render(frame, area, app);
         }
-        _ => {}
+        AppMode::BoardSelector | AppMode::Normal => {}
     }
 
     // 3. Transient status toast, top-right, above everything. The top row
@@ -116,19 +112,48 @@ pub fn render(frame: &mut Frame, app: &App) {
     app.caps.adapt_buffer(frame.buffer_mut());
 }
 
+/// The popup of an insert handler drawn over a view: the date picker, or a
+/// line editor's input popup `input_width` columns wide.
+fn render_insert_popup(
+    frame: &mut Frame,
+    area: Rect,
+    handler: &dyn InsertHandler,
+    input_width: u16,
+    accent: Color,
+) {
+    if let Some(picker) = handler.as_any().downcast_ref::<DatePicker>() {
+        widgets::date_picker::render(
+            frame,
+            area,
+            &picker.buffer,
+            picker.cursor,
+            picker.picker_date,
+            accent,
+        );
+    } else if let (Some(text), Some(cursor)) = (handler.line_buffer(), handler.line_cursor()) {
+        widgets::text_field::render_popup(
+            frame,
+            area,
+            input_width,
+            handler.title(),
+            text,
+            cursor,
+            accent,
+        );
+    }
+}
+
 /// Yellow toast with the active status message in the top-right corner.
 /// Truncated with a trailing ellipsis if wider than the frame.
-fn render_status_toast(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    use ratatui::style::{Color, Style};
-    use ratatui::text::Span;
-    use ratatui::widgets::Paragraph;
-
+fn render_status_toast(frame: &mut Frame, area: Rect, app: &App) {
+    const MIN_WIDTH: u16 = 5;
     let Some((msg, _)) = &app.status_message else {
         return;
     };
-    if area.width < 5 || area.height < 1 {
+    if area.width < MIN_WIDTH || area.height < 1 {
         return;
     }
+    // One space of padding on either side of the text.
     let max = area.width as usize - 2;
     let text = if msg.chars().count() > max {
         let head: String = msg.chars().take(max - 1).collect();
@@ -137,7 +162,7 @@ fn render_status_toast(frame: &mut Frame, area: ratatui::layout::Rect, app: &App
         msg.clone()
     };
     let width = text.chars().count() as u16 + 2;
-    let rect = ratatui::layout::Rect::new(area.x + area.width - width, area.y, width, 1);
+    let rect = Rect::new(area.x + area.width - width, area.y, width, 1);
     let toast = Paragraph::new(Span::styled(
         format!(" {text} "),
         Style::default().fg(Color::Yellow),
@@ -145,274 +170,272 @@ fn render_status_toast(frame: &mut Frame, area: ratatui::layout::Rect, app: &App
     frame.render_widget(toast, rect);
 }
 
-fn render_help(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    use ratatui::layout::{Constraint, Layout, Margin};
-    use ratatui::style::{Color, Modifier, Style};
-    use ratatui::text::{Line, Span};
-    use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+/// Rows of a help section: (keys, what they do).
+type HelpRows = Vec<(&'static str, &'static str)>;
+/// A titled block of rows on a help page.
+type HelpSection = (&'static str, HelpRows);
+/// A help section written out here: the keys of an insert handler, which
+/// has no keymap table.
+type FixedSection = (&'static str, &'static [(&'static str, &'static str)]);
 
-    let accent = app.accent_color();
+const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
+    (
+        "Edit",
+        &[
+            ("ctrl+s / ctrl+q", "save / save and close"),
+            ("esc", "cancel"),
+            ("ctrl+z / ctrl+y", "undo / redo"),
+            ("ctrl+c / x / v", "copy / cut / paste"),
+            ("shift+←↑↓→", "select text"),
+        ],
+    ),
+    (
+        "Format",
+        &[
+            ("ctrl+b", "toggle bold (**text**)"),
+            ("ctrl+e", "toggle italic (*text*)"),
+            ("ctrl+k", "inline code (`text`)"),
+            ("ctrl+l", "insert list item (- )"),
+            ("ctrl+n", "footnote / jump back"),
+            ("ctrl+n (selected)", "name it after the text"),
+            ("ctrl+p", "toggle paste mode"),
+        ],
+    ),
+    (
+        "Find & Replace",
+        &[
+            ("ctrl+f / ctrl+r", "find / find & replace"),
+            ("f3 / shift+f3", "next / previous match"),
+            ("↓ / ↑ (in bar)", "next / previous match"),
+            ("tab / shift+tab", "cycle fields & chips"),
+            ("enter / space", "next / replace / toggle"),
+            ("alt+c / x / a", "case / regex / replace all"),
+        ],
+    ),
+];
 
-    let effective_mode = app.previous_mode.as_ref().unwrap_or(&app.mode);
+const DESCRIPTION_EDITOR_RIGHT: &[FixedSection] = &[
+    (
+        "Tables",
+        &[
+            ("tab / shift+tab", "next/previous cell"),
+            ("enter", "row below / leave"),
+            ("alt+←↑↓→", "swap column / row"),
+            ("alt+shift+→ / ↓", "add column / row"),
+            ("alt+shift+← / ↑", "delete column / row"),
+            ("alt+a", "cycle alignment"),
+            ("ctrl+t", "insert table"),
+            ("ctrl+t, r / c", "add row / column"),
+            ("ctrl+t, R / C", "add before"),
+            ("ctrl+t, x / X", "delete row / column"),
+            ("ctrl+t, T", "delete table"),
+            ("ctrl+t, ←↑↓→", "swap row / column"),
+            ("ctrl+t, a", "cycle alignment"),
+            ("ctrl+t, t", "transpose matrix"),
+        ],
+    ),
+    (
+        "Lists",
+        &[
+            ("enter", "auto-continue list"),
+            ("tab / shift+tab", "nest / un-nest line(s)"),
+        ],
+    ),
+    (
+        "Alerts (in a quote)",
+        &[
+            ("ctrl+g, n t i", "note / tip / important"),
+            ("ctrl+g, c w", "caution / warning"),
+            ("ctrl+g, x", "plain quote again"),
+        ],
+    ),
+];
 
-    let insert_surface_v = insert_surface(app);
-    let is_board_selector_base = app.editor.is_none()
-        || matches!(effective_mode, AppMode::BoardSelector)
-        || matches!(effective_mode, AppMode::Insert)
-            && matches!(insert_surface_v, Some(InsertSurface::BoardSelector));
+const DATE_PICKER_LEFT: &[FixedSection] = &[(
+    "Calendar",
+    &[
+        ("← / →", "previous/next day"),
+        ("↑ / ↓", "previous/next week"),
+        ("pgup / pgdn", "previous/next month"),
+        ("shift+pgup/pgdn", "previous/next year"),
+        (", / .", "previous/next year"),
+        ("home / end", "first/last of month"),
+        ("t", "today"),
+    ],
+)];
 
-    let is_card_detail = matches!(effective_mode, AppMode::CardDetail)
-        || (matches!(effective_mode, AppMode::Insert)
-            && matches!(insert_surface_v, Some(InsertSurface::CardDetail)));
+const DATE_PICKER_RIGHT: &[FixedSection] = &[
+    (
+        "Input",
+        &[
+            ("0-9 / -", "type date (YYYY-MM-DD)"),
+            ("ctrl+u", "clear (remove due date)"),
+        ],
+    ),
+    ("File", &[("enter", "save"), ("esc", "cancel")]),
+];
 
-    // Help opened from inside a dialog (`?` → `Follow::Help`): the dialog
-    // declares its own reference rows via `Dialog::help()`.
-    let dialog_help = app.dialog.as_ref().and_then(|d| d.help());
+/// Which help page the overlay shows, by what it was opened from.
+enum HelpPage {
+    /// `?` inside a dialog (`Follow::Help`): the dialog's own rows.
+    Dialog(DialogHelp),
+    DescriptionEditor,
+    DatePicker,
+    CardDetail,
+    BoardSelector,
+    BoardView,
+}
 
-    // Help opened over a live insert handler (`?` → `InsertOutcome::Help`).
-    // A dialog takes precedence: a dialog over insert (e.g. the discard
-    // prompt) shows its own help page.
-    let insert_handler = if dialog_help.is_none() {
-        app.insert.as_ref()
-    } else {
-        None
-    };
-    let is_editing_desc = insert_handler
-        .map(|h| {
-            h.as_any()
-                .downcast_ref::<crate::insert::markdown_editor::MarkdownEditor>()
-                .is_some()
-        })
-        .unwrap_or(false);
-    let is_date_picker = insert_handler
-        .map(|h| {
-            h.as_any()
-                .downcast_ref::<crate::insert::date_picker::DatePicker>()
-                .is_some()
-        })
-        .unwrap_or(false);
-
-    let title = if let Some(dh) = &dialog_help {
-        dh.title
-    } else if is_editing_desc {
-        " Help — Description Editor "
-    } else if is_date_picker {
-        " Help — Due Date "
-    } else if is_card_detail {
-        " Help — Card Detail "
-    } else if is_board_selector_base {
-        " Help — Board Selector "
-    } else {
-        " Help — Board View "
-    };
-
-    type HelpSection = (&'static str, Vec<(&'static str, &'static str)>);
-
-    fn keymap_sections<A: Copy>(
-        map: &[crate::input::keymap::Binding<A>],
-        sections: &[&'static str],
-    ) -> Vec<HelpSection> {
-        sections
-            .iter()
-            .map(|&s| (s, crate::input::keymap::help_rows(map, s)))
-            .collect()
+impl HelpPage {
+    fn of(app: &App) -> Self {
+        // A dialog takes precedence over the insert handler it may sit on:
+        // the discard prompt over the editor shows its own page.
+        if let Some(help) = app.dialog.as_ref().and_then(|d| d.help()) {
+            return Self::Dialog(help);
+        }
+        if insert_is::<MarkdownEditor>(app) {
+            return Self::DescriptionEditor;
+        }
+        if insert_is::<DatePicker>(app) {
+            return Self::DatePicker;
+        }
+        // Help records the base mode it was opened from as its return target.
+        match app.previous_mode.as_ref().unwrap_or(&app.mode) {
+            AppMode::CardDetail => Self::CardDetail,
+            _ if app.editor.is_none() => Self::BoardSelector,
+            AppMode::BoardSelector => Self::BoardSelector,
+            _ => Self::BoardView,
+        }
     }
 
-    let (left_secs, right_secs): (Vec<HelpSection>, Vec<HelpSection>) =
-        if let Some(dh) = &dialog_help {
-            (vec![("Keys", dh.rows.clone())], vec![])
-        } else if is_editing_desc {
-            // Description-editor keys live on the MarkdownEditor handler, not a
-            // mode keymap — documented here directly.
-            (
-                vec![
-                    (
-                        "Edit",
-                        vec![
-                            ("ctrl+s / ctrl+q", "save / save and close"),
-                            ("esc", "cancel"),
-                            ("ctrl+z / ctrl+y", "undo / redo"),
-                            ("ctrl+c / x / v", "copy / cut / paste"),
-                            ("shift+←↑↓→", "select text"),
-                        ],
-                    ),
-                    (
-                        "Format",
-                        vec![
-                            ("ctrl+b", "toggle bold (**text**)"),
-                            ("ctrl+e", "toggle italic (*text*)"),
-                            ("ctrl+k", "inline code (`text`)"),
-                            ("ctrl+l", "insert list item (- )"),
-                            ("ctrl+n", "footnote / jump back"),
-                            ("ctrl+n (selected)", "name it after the text"),
-                            ("ctrl+p", "toggle paste mode"),
-                        ],
-                    ),
-                    (
-                        "Find & Replace",
-                        vec![
-                            ("ctrl+f / ctrl+r", "find / find & replace"),
-                            ("f3 / shift+f3", "next / previous match"),
-                            ("↓ / ↑ (in bar)", "next / previous match"),
-                            ("tab / shift+tab", "cycle fields & chips"),
-                            ("enter / space", "next / replace / toggle"),
-                            ("alt+c / x / a", "case / regex / replace all"),
-                        ],
-                    ),
-                ],
-                vec![
-                    (
-                        "Tables",
-                        vec![
-                            ("tab / shift+tab", "next/previous cell"),
-                            ("enter", "row below / leave"),
-                            ("alt+←↑↓→", "swap column / row"),
-                            ("alt+shift+→ / ↓", "add column / row"),
-                            ("alt+shift+← / ↑", "delete column / row"),
-                            ("alt+a", "cycle alignment"),
-                            ("ctrl+t", "insert table"),
-                            ("ctrl+t, r / c", "add row / column"),
-                            ("ctrl+t, R / C", "add before"),
-                            ("ctrl+t, x / X", "delete row / column"),
-                            ("ctrl+t, T", "delete table"),
-                            ("ctrl+t, ←↑↓→", "swap row / column"),
-                            ("ctrl+t, a", "cycle alignment"),
-                            ("ctrl+t, t", "transpose matrix"),
-                        ],
-                    ),
-                    (
-                        "Lists",
-                        vec![
-                            ("enter", "auto-continue list"),
-                            ("tab / shift+tab", "nest / un-nest line(s)"),
-                        ],
-                    ),
-                    (
-                        "Alerts (in a quote)",
-                        vec![
-                            ("ctrl+g, n t i", "note / tip / important"),
-                            ("ctrl+g, c w", "caution / warning"),
-                            ("ctrl+g, x", "plain quote again"),
-                        ],
-                    ),
-                ],
-            )
-        } else if is_date_picker {
-            // Date-picker keys live on the DatePicker handler, not a mode
-            // keymap — documented here directly.
-            (
-                vec![(
-                    "Calendar",
-                    vec![
-                        ("← / →", "previous/next day"),
-                        ("↑ / ↓", "previous/next week"),
-                        ("pgup / pgdn", "previous/next month"),
-                        ("shift+pgup/pgdn", "previous/next year"),
-                        (", / .", "previous/next year"),
-                        ("home / end", "first/last of month"),
-                        ("t", "today"),
-                    ],
-                )],
-                vec![
-                    (
-                        "Input",
-                        vec![
-                            ("0-9 / -", "type date (YYYY-MM-DD)"),
-                            ("ctrl+u", "clear (remove due date)"),
-                        ],
-                    ),
-                    ("File", vec![("enter", "save"), ("esc", "cancel")]),
-                ],
-            )
-        } else if is_card_detail {
-            let map = crate::input::card_detail_input::KEYMAP;
-            (
-                keymap_sections(map, &["Card", "Checklist"]),
-                keymap_sections(map, &["Labels & Due", "View", "App"]),
-            )
-        } else if is_board_selector_base {
-            let map = crate::input::board_selector_input::KEYMAP;
-            (
-                keymap_sections(map, &["Navigation"]),
-                keymap_sections(map, &["Actions", "App"]),
-            )
-        } else {
-            let map = crate::input::normal::KEYMAP;
-            (
-                keymap_sections(map, &["Navigation", "Card", "Move"]),
-                keymap_sections(
-                    map,
-                    &["Lists", "Search & Filter", "Labels & Due", "View", "App"],
-                ),
-            )
-        };
-
-    // Per-column content width: longest key + 2-space gap + longest description
-    // (or longest section header, if wider).
-    fn column_metrics(secs: &[HelpSection]) -> (usize, usize) {
-        let key_w = secs
-            .iter()
-            .flat_map(|(_, rows)| rows.iter().map(|(k, _)| k.chars().count()))
-            .max()
-            .unwrap_or(0);
-        let desc_w = secs
-            .iter()
-            .flat_map(|(_, rows)| rows.iter().map(|(_, d)| d.chars().count()))
-            .max()
-            .unwrap_or(0);
-        let header_w = secs
-            .iter()
-            .map(|(h, _)| h.chars().count())
-            .max()
-            .unwrap_or(0);
-        let col_w = (key_w + 2 + desc_w).max(header_w);
-        (key_w, col_w)
+    fn title(&self) -> &'static str {
+        match self {
+            Self::Dialog(help) => help.title,
+            Self::DescriptionEditor => " Help — Description Editor ",
+            Self::DatePicker => " Help — Due Date ",
+            Self::CardDetail => " Help — Card Detail ",
+            Self::BoardSelector => " Help — Board Selector ",
+            Self::BoardView => " Help — Board View ",
+        }
     }
 
-    fn render_column(secs: &[HelpSection], key_w: usize, accent: Color) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        for (i, (title, rows)) in secs.iter().enumerate() {
-            if i > 0 {
-                lines.push(Line::raw(""));
+    /// The sections of the left and the right column (no right sections:
+    /// a one-column page).
+    fn columns(self) -> (Vec<HelpSection>, Vec<HelpSection>) {
+        match self {
+            Self::Dialog(help) => (vec![("Keys", help.rows)], vec![]),
+            Self::DescriptionEditor => (
+                fixed(DESCRIPTION_EDITOR_LEFT),
+                fixed(DESCRIPTION_EDITOR_RIGHT),
+            ),
+            Self::DatePicker => (fixed(DATE_PICKER_LEFT), fixed(DATE_PICKER_RIGHT)),
+            Self::CardDetail => {
+                let map = crate::input::card_detail_input::KEYMAP;
+                (
+                    keymap_sections(map, &["Card", "Checklist"]),
+                    keymap_sections(map, &["Labels & Due", "View", "App"]),
+                )
             }
-            lines.push(
-                Line::from(Span::styled(
-                    (*title).to_string(),
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD),
-                ))
-                .centered(),
-            );
-            for &(key, action) in rows {
-                lines.push(Line::from(vec![
-                    Span::styled(format!("{key:>key_w$}"), Style::default().fg(Color::Yellow)),
-                    Span::raw("  "),
-                    Span::raw(action.to_string()),
-                ]));
+            Self::BoardSelector => {
+                let map = crate::input::board_selector_input::KEYMAP;
+                (
+                    keymap_sections(map, &["Navigation"]),
+                    keymap_sections(map, &["Actions", "App"]),
+                )
+            }
+            Self::BoardView => {
+                let map = crate::input::normal::KEYMAP;
+                (
+                    keymap_sections(map, &["Navigation", "Card", "Move"]),
+                    keymap_sections(
+                        map,
+                        &["Lists", "Search & Filter", "Labels & Due", "View", "App"],
+                    ),
+                )
             }
         }
-        lines
     }
+}
 
-    const OUTER_MARGIN: usize = 2;
-    const COL_GAP: usize = 4;
+fn fixed(sections: &[FixedSection]) -> Vec<HelpSection> {
+    sections
+        .iter()
+        .map(|&(title, rows)| (title, rows.to_vec()))
+        .collect()
+}
 
-    let (left_key_w, left_col_w) = column_metrics(&left_secs);
-    let (right_key_w, right_col_w) = column_metrics(&right_secs);
-    let left = render_column(&left_secs, left_key_w, accent);
-    let right = render_column(&right_secs, right_key_w, accent);
+fn keymap_sections<A: Copy>(map: &[Binding<A>], sections: &[&'static str]) -> Vec<HelpSection> {
+    sections
+        .iter()
+        .map(|&s| (s, keymap::help_rows(map, s)))
+        .collect()
+}
 
-    // The popup hugs its content: 2-space outer margins inside the borders,
-    // 4-space gap between columns on two-column pages, widened if needed for
-    // the title or bottom border text.
-    let content_w = if right_secs.is_empty() {
-        left_col_w
+/// Margin inside the help popup's left and right borders.
+const HELP_MARGIN: usize = 2;
+/// Gap between the two columns of a help page.
+const HELP_COLUMN_GAP: usize = 4;
+/// Gap between a row's keys and its description.
+const HELP_KEY_GAP: &str = "  ";
+const HELP_FOOTER: &str = " Esc:close ";
+
+fn widest<'a>(texts: impl Iterator<Item = &'a str>) -> usize {
+    texts.map(|t| t.chars().count()).max().unwrap_or(0)
+}
+
+/// A help column's key width and total width: longest key + gap + longest
+/// description, or the longest section title if that is wider.
+fn column_metrics(sections: &[HelpSection]) -> (usize, usize) {
+    let rows = || sections.iter().flat_map(|(_, rows)| rows);
+    let key_w = widest(rows().map(|(key, _)| *key));
+    let desc_w = widest(rows().map(|(_, desc)| *desc));
+    let title_w = widest(sections.iter().map(|(title, _)| *title));
+    (key_w, (key_w + HELP_KEY_GAP.len() + desc_w).max(title_w))
+}
+
+/// One help column: centered section titles, blank-line separated, over
+/// right-aligned keys and their descriptions.
+fn column_lines(sections: &[HelpSection], key_w: usize, accent: Color) -> Vec<Line<'static>> {
+    let title_style = Style::default().fg(accent).add_modifier(Modifier::BOLD);
+    let mut lines = Vec::new();
+    for (i, (title, rows)) in sections.iter().enumerate() {
+        if i > 0 {
+            lines.push(Line::raw(""));
+        }
+        lines.push(Line::from(Span::styled(*title, title_style)).centered());
+        for &(key, action) in rows {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{key:>key_w$}"), Style::default().fg(Color::Yellow)),
+                Span::raw(HELP_KEY_GAP),
+                Span::raw(action),
+            ]));
+        }
+    }
+    lines
+}
+
+fn render_help(frame: &mut Frame, area: Rect, app: &App) {
+    let accent = app.accent_color();
+    let page = HelpPage::of(app);
+    let title = page.title();
+    let (left_sections, right_sections) = page.columns();
+    let two_columns = !right_sections.is_empty();
+
+    let (left_key_w, left_w) = column_metrics(&left_sections);
+    let (right_key_w, right_w) = column_metrics(&right_sections);
+    let left = column_lines(&left_sections, left_key_w, accent);
+    let right = column_lines(&right_sections, right_key_w, accent);
+
+    // The popup hugs its content, widened if needed for the title or the
+    // bottom border text.
+    let content_w = if two_columns {
+        left_w + HELP_COLUMN_GAP + right_w
     } else {
-        left_col_w + COL_GAP + right_col_w
+        left_w
     };
-    let inner_w = OUTER_MARGIN * 2 + content_w;
-    let title_w = title.chars().count();
-    let footer_w = " Esc:close ".len() + app.version.chars().count() + 2;
-    let width = ((inner_w.max(title_w).max(footer_w) + 2) as u16)
+    let inner_w = HELP_MARGIN * 2 + content_w;
+    let footer_w = HELP_FOOTER.len() + app.version.chars().count() + 2;
+    let width = ((inner_w.max(title.chars().count()).max(footer_w) + 2) as u16)
         .min(area.width.saturating_sub(4))
         .max(20);
     let height = (left.len().max(right.len()) as u16 + 2)
@@ -420,39 +443,30 @@ fn render_help(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         .max(5);
     let x = (area.width.saturating_sub(width)) / 2;
     let y = (area.height.saturating_sub(height)) / 2;
-    let popup = ratatui::layout::Rect::new(x, y, width, height);
+    let popup = Rect::new(x, y, width, height);
 
     frame.render_widget(Clear, popup);
 
+    let dim = Style::default().fg(Color::DarkGray);
+    let version = Line::from(Span::styled(format!(" {} ", app.version), dim)).right_aligned();
     let block = Block::default()
         .title(title)
-        .title_bottom(Line::from(Span::styled(
-            " Esc:close ",
-            Style::default().fg(Color::DarkGray),
-        )))
-        .title_bottom(
-            Line::from(Span::styled(
-                format!(" {} ", app.version),
-                Style::default().fg(Color::DarkGray),
-            ))
-            .right_aligned(),
-        )
+        .title_bottom(Line::from(Span::styled(HELP_FOOTER, dim)))
+        .title_bottom(version)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(accent));
-    let content = block
-        .inner(popup)
-        .inner(Margin::new(OUTER_MARGIN as u16, 0));
+    let content = block.inner(popup).inner(Margin::new(HELP_MARGIN as u16, 0));
     frame.render_widget(block, popup);
 
-    let columns = if right_secs.is_empty() {
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(0)]).split(content)
-    } else {
+    let columns = if two_columns {
         Layout::horizontal([
-            Constraint::Fill(left_col_w as u16),
-            Constraint::Fill(right_col_w as u16),
+            Constraint::Fill(left_w as u16),
+            Constraint::Fill(right_w as u16),
         ])
-        .spacing(COL_GAP as u16)
+        .spacing(HELP_COLUMN_GAP as u16)
         .split(content)
+    } else {
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(0)]).split(content)
     };
 
     frame.render_widget(Paragraph::new(left).wrap(Wrap { trim: false }), columns[0]);
@@ -465,8 +479,8 @@ mod tests {
     use crate::insert::InsertSurface;
 
     /// Every section used by a keymap must be listed in the help layout in
-    /// `render_help`, otherwise its bindings silently vanish from the
-    /// overlay. Keep these lists in sync with `render_help`.
+    /// `HelpPage::columns`, otherwise its bindings silently vanish from the
+    /// overlay. Keep these lists in sync with `HelpPage::columns`.
     #[test]
     fn help_layout_covers_all_keymap_sections() {
         fn sections<A: Copy>(map: &[crate::input::keymap::Binding<A>]) -> Vec<&'static str> {

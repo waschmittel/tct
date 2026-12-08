@@ -8,9 +8,11 @@ src/
   footnote.rs        # Footnotes `[^x]` / `[^x]: …`: parsing, numbering, extraction (ADR-0017)
   alert.rs           # Alert kinds (`[!note]` …): parsing, colors, icons (ADR-0016)
   tabs.rs            # Tabs -> spaces to the next stop, one rule for editor, read view, PDF (ADR-0030)
+  code_fence.rs      # Fenced code: a line starting with ``` (no indent, no `~~~`), one rule for editor, read view, PDF
   inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
-  app.rs             # App state, AppMode, LoadedBoard, internal clipboard buffer, on_tick reload
+  app.rs             # App state, AppMode, LoadedBoard, on_tick reload
+  app/clipboard.rs   # Internal clipboard buffer, system clipboard, OSC 52
   board_editor/      # Aggregate root for the open board (ADR-0001/0002)
     mod.rs           # BoardEditor, errors, load/reload
     apply.rs         # `apply(Command)`: all domain mutations
@@ -75,13 +77,14 @@ src/
     version.rs       # .tct/.version gate; no on-load migrations (ADR-0009)
   input/
     mod.rs           # Input dispatch by AppMode, bracketed paste routing
-    keymap.rs        # Generic Binding table + lookup + help_rows (ADR-0005)
+    keymap.rs        # Generic Binding table + lookup/action_for + help_rows (ADR-0005)
+    shared_actions.rs# Actions several keymaps share (help, title/description, labels, due date, date toggles)
     normal/          # Board view: `bindings.rs` (Action + KEYMAP), `actions.rs` (`run`), `mod.rs` (`handle`)
     card_detail_input.rs   # Card detail keybindings
     board_selector_input.rs# Board selector keybindings
     insert.rs        # Insert-mode dispatch over the active InsertHandler, Help outcome
     dialog_input.rs  # Dialog-mode dispatch + side effects
-    command.rs       # `:` / search command-mode input
+    command.rs       # `/` search command-mode input
   insert/            # InsertHandler trait, one struct per target (ADR-0003)
     mod.rs           # InsertHandler trait + InsertOutcome
     line_editor.rs   # Single-line text inputs (share LineInput)
@@ -92,7 +95,7 @@ src/
     emphasis.rs        # Bold/italic toggling by XOR on the `*` run around the text (ADR-0012)
     markdown_editor/   # Description editor (over TextAreaInput): copy/cut/paste, selection (ADR-0011)
       mod.rs           # Handler + key dispatch
-      find.rs          # In-editor Find and Find & Replace bar, Tab-focusable chips, undo-grouped replace (ADR-0025)
+      find.rs          # In-editor Find and Find & Replace bar (state + the editor's keys while it is open), Tab-focusable chips, undo-grouped replace (ADR-0025)
       lists.rs         # Autocontinue, nest/unnest, renumber
       footnotes.rs     # Footnote insert/jump/renumber (ADR-0017)
       normalize.rs     # Normalization (every save, paste-mode exit)
@@ -100,11 +103,11 @@ src/
       tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes, highlight
     date_picker.rs   # Due-date picker
     line_input.rs    # Shared single-line buffer/cursor base
-    text_area_input.rs # Shared multi-line buffer base
+    text_area_input.rs # Shared multi-line buffer base; `jump` (usize → clamped textarea cursor)
   dialog/            # Dialog trait, one struct per dialog kind (ADR-0003)
     mod.rs           # Dialog trait + DialogOutcome
-    common.rs        # Shared dialog helpers
-    confirm_*.rs     # Archive/cancel-edit/delete-label confirmations
+    common.rs        # Shared popup/row/confirm helpers (`draw_popup`, `Answer`, `confirm_help`, `without_selected`, `render_label_marks`)
+    confirm_*.rs     # Yes/no confirmations: archive, restore, delete, merge, clear due date, cancel edit
     label_picker.rs  # Assign/remove labels on a card
     label_manager.rs # Board label CRUD
     archived_*.rs    # Archived boards/lists/cards browsers
@@ -126,12 +129,12 @@ src/
       quote.rs       # Citations, `>>>` quotes, alerts, list indent
       wrap.rs        # Span wrapping with hanging indent
       inline.rs      # Line/inline runs (headings, lists, footnotes; spans via inline_markup.rs)
-    theme.rs         # Color theme
     snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/
     widgets/
       card_widget.rs # Individual card rendering
       list_widget.rs # List column rendering and viewport scroll reconciliation (ADR-0010)
       date_picker.rs # Calendar grid for the due-date picker
+      text_field.rs  # Scrolled single-line input + centered input popup (line editors, find bar)
 ```
 
 Modal input dispatch: the `AppMode` enum (`app.rs`) selects the active input

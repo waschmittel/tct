@@ -11,8 +11,8 @@ pub struct Card {
     #[serde(skip)]
     pub id: CardId,
     /// Id of the List this Card belongs to. Source of truth for membership —
-    /// the List no longer stores its Cards. Empty only for legacy cards before
-    /// migration stamps it.
+    /// the List does not store its Cards (ADR-0006). An id naming no List (the
+    /// empty default included) is reattached on load by `repair_references`.
     #[serde(default)]
     pub list_id: ListId,
     /// Fractional rank within the List. Cards render in ascending `position`
@@ -39,7 +39,7 @@ pub struct Card {
     pub history: Vec<HistoryEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChecklistItem {
     pub text: String,
     pub completed: bool,
@@ -166,8 +166,8 @@ impl Card {
         self.updated_at = Utc::now();
     }
 
-    /// Record a change in history and bump `updated_at`. Caps history at
-    /// HISTORY_LIMIT entries (FIFO eviction).
+    /// Record a change in history and bump `updated_at`. History keeps the
+    /// newest [`HISTORY_LIMIT`] entries.
     pub fn log(&mut self, action: impl Into<String>) {
         self.push_history(action.into(), HistoryField::General, None, None);
     }
@@ -205,10 +205,8 @@ impl Card {
             old,
             new,
         });
-        let len = self.history.len();
-        if len > HISTORY_LIMIT {
-            self.history.drain(..len - HISTORY_LIMIT);
-        }
+        let excess = self.history.len().saturating_sub(HISTORY_LIMIT);
+        self.history.drain(..excess);
         self.updated_at = now;
     }
 

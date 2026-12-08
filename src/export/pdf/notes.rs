@@ -1,5 +1,4 @@
 use super::*;
-use crate::export::blocks::Style;
 
 impl<'f> Flow<'f> {
     /// Height of a footnote area: gap, lines, and the space between notes.
@@ -19,6 +18,11 @@ impl<'f> Flow<'f> {
 
     pub(super) fn lines_fitting(height: f32) -> usize {
         (height / NOTE_LINE).floor().max(0.0) as usize
+    }
+
+    /// The marker label of footnote `num`.
+    fn label(&self, num: usize) -> &str {
+        &self.notes[num - 1].label
     }
 
     /// Wrapped lines of footnote `num`; every source line starts a new line.
@@ -43,14 +47,6 @@ impl<'f> Flow<'f> {
                 self.notes.iter().position(|n| n.label == label)
             })
             .map(|p| p + 1)
-            .collect()
-    }
-
-    pub(super) fn row_refs(&self, (wrapped, _): &(Vec<Vec<Vec<Seg>>>, f32)) -> Vec<usize> {
-        wrapped
-            .iter()
-            .flatten()
-            .flat_map(|l| self.refs(l))
             .collect()
     }
 
@@ -135,57 +131,46 @@ impl<'f> Flow<'f> {
             if items.is_empty() {
                 continue;
             }
+            // The rest of a note from the previous page comes first.
             items.sort_by_key(|i| (!i.cont, i.num));
-            let top = BOTTOM - Self::notes_height(&items);
-            // Text starts behind the longest marker of this page.
-            let marker_style = Style {
-                sup: true,
-                ..Style::default()
-            };
-            let longest = items
-                .iter()
-                .map(|i| {
-                    let marker = format!("[{}]", self.notes[i.num - 1].label);
-                    self.fonts.sans.width(&marker, eff(marker_style, BODY))
-                })
-                .fold(0.0, f32::max);
-            let indent = (longest + NOTE_MARKER_GAP).min(CONTENT_W / 3.0);
-            let mut canvas = Flow::new(self.fonts);
-            canvas.push(Op::Line {
-                x1: MARGIN,
-                y1: top + 2.0,
-                x2: MARGIN + CONTENT_W / 4.0,
-                y2: top + 2.0,
-                color: self.muted(),
-                width: 0.6,
-            });
-            let mut y = top + NOTE_GAP;
-            for (k, item) in items.iter().enumerate() {
-                if k > 0 {
-                    y += NOTE_BETWEEN;
-                }
-                for (i, line) in item.lines.iter().enumerate() {
-                    if i == 0 && !item.cont {
-                        // The marker: raised, as large as a reference in the
-                        // text, no dot, always black; on the text's baseline.
-                        let label = format!("[{}]", self.notes[item.num - 1].label);
-                        let w = self.fonts.sans.width(&label, eff(marker_style, BODY));
-                        let seg = Seg {
-                            text: label,
-                            style: marker_style,
-                            x: 0.0,
-                            w,
-                        };
-                        let top = y - (BODY - NOTE) * 1.05;
-                        canvas.draw_line(&[seg], MARGIN, top, BODY, BLACK, 0.0);
-                    }
-                    canvas.draw_line(line, MARGIN + indent, y, NOTE, self.ink(), 0.0);
-                    y += NOTE_LINE;
-                }
-            }
-            let ops = canvas.pages.remove(0);
-            self.pages[page].extend(ops);
+            let area = self.note_area(&items);
+            self.pages[page].extend(area);
         }
         self.pages
+    }
+
+    /// A page's footnote area: a short rule, then the notes, each with its
+    /// marker in front of its first line (a continued note has none).
+    fn note_area(&self, items: &[NoteItem]) -> Vec<Op> {
+        let top = BOTTOM - Self::notes_height(items);
+        // Text starts behind the longest marker of this page.
+        let indent = note_indent(self.fonts, items.iter().map(|i| self.label(i.num)));
+        let mut canvas = Flow::new(self.fonts);
+        canvas.push(Op::Line {
+            x1: MARGIN,
+            y1: top + 2.0,
+            x2: MARGIN + CONTENT_W / 4.0,
+            y2: top + 2.0,
+            color: self.muted(),
+            width: 0.6,
+        });
+        let mut y = top + NOTE_GAP;
+        for (k, item) in items.iter().enumerate() {
+            if k > 0 {
+                y += NOTE_BETWEEN;
+            }
+            for (i, line) in item.lines.iter().enumerate() {
+                if i == 0 && !item.cont {
+                    // Raised, as large as a reference in the text, no dot,
+                    // always black; on the note text's baseline.
+                    let marker_top = y - (BODY - NOTE) * BASELINE;
+                    let marker = note_marker(self.label(item.num));
+                    canvas.draw_word(&marker, MARKER_STYLE, MARGIN, marker_top, BODY, BLACK);
+                }
+                canvas.draw_line(line, MARGIN + indent, y, NOTE, self.ink(), 0.0);
+                y += NOTE_LINE;
+            }
+        }
+        canvas.pages.remove(0)
     }
 }

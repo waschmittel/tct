@@ -9,10 +9,12 @@ use crate::insert::InsertSurface;
 
 use super::widgets::list_widget;
 
+/// Width of the title input popup.
+const INPUT_POPUP_WIDTH: u16 = 50;
+
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
-    let board = match app.board() {
-        Some(b) => b,
-        None => return,
+    let Some(board) = app.board() else {
+        return;
     };
 
     let chunks = Layout::vertical([
@@ -24,7 +26,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
 
     let accent = app.accent_color();
 
-    // Title bar
+    // Title bar: board name, list count, active search and label filter.
     let mut title_spans = vec![
         Span::styled(
             format!(" {} ", board.meta.name),
@@ -65,82 +67,21 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         )));
         frame.render_widget(empty, chunks[1]);
     } else {
-        let num_lists = board.lists.len();
-        let constraints: Vec<Constraint> = (0..num_lists).map(|_| Constraint::Fill(1)).collect();
-        let list_areas = Layout::horizontal(constraints).split(chunks[1]);
-
-        for (i, list) in board.lists.iter().enumerate() {
-            let is_selected = i == board.selected_list;
-            list_widget::render(frame, list_areas[i], list, i, is_selected, app);
+        let columns = vec![Constraint::Fill(1); board.lists.len()];
+        let list_areas = Layout::horizontal(columns).split(chunks[1]);
+        for (i, (list, &list_area)) in board.lists.iter().zip(list_areas.iter()).enumerate() {
+            list_widget::render(frame, list_area, list, i, i == board.selected_list, app);
         }
     }
 
-    // Inline title editing overlay (for new card / new list / rename)
+    // New card / new list / rename / due date from the board view.
     if matches!(&app.mode, AppMode::Insert)
-        && let Some(handler) = app.insert.as_ref()
+        && let Some(handler) = app.insert.as_deref()
         && handler.surface() == InsertSurface::BoardView
     {
-        // Date picker for editing due date from list view is one of the
-        // BoardView handlers; everything else is a line editor.
-        if let Some(dp) = handler
-            .as_any()
-            .downcast_ref::<crate::insert::date_picker::DatePicker>()
-        {
-            super::widgets::date_picker::render(
-                frame,
-                area,
-                &dp.buffer,
-                dp.cursor,
-                dp.picker_date,
-                accent,
-            );
-        } else if let (Some(buf), Some(cursor)) = (handler.line_buffer(), handler.line_cursor()) {
-            render_input_overlay(frame, area, handler.title(), buf, cursor, accent);
-        }
+        let input_width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
+        super::render_insert_popup(frame, area, handler, input_width, accent);
     }
 
-    // Status bar
     super::status_bar::render(frame, chunks[2], app);
-}
-
-fn render_input_overlay(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    input: &str,
-    cursor: usize,
-    accent: Color,
-) {
-    let width = 50u16.min(area.width.saturating_sub(4));
-    let height = 3u16;
-    let x = (area.width.saturating_sub(width)) / 2 + area.x;
-    let y = (area.height.saturating_sub(height)) / 2 + area.y;
-    let dialog_area = Rect::new(x, y, width, height);
-
-    frame.render_widget(ratatui::widgets::Clear, dialog_area);
-
-    let block = ratatui::widgets::Block::default()
-        .title(format!(" {title} "))
-        .borders(ratatui::widgets::Borders::ALL)
-        .border_style(Style::default().fg(accent));
-    let inner = block.inner(dialog_area);
-    frame.render_widget(block, dialog_area);
-
-    let visible_w = inner.width as usize;
-    let cursor_char_idx = input[..cursor].chars().count();
-    let scroll = if cursor_char_idx >= visible_w {
-        cursor_char_idx - visible_w + 1
-    } else {
-        0
-    };
-
-    let visible: String = input.chars().skip(scroll).take(visible_w).collect();
-    let text = Paragraph::new(Line::from(Span::raw(visible)));
-    frame.render_widget(text, inner);
-
-    let cx = inner.x + (cursor_char_idx - scroll) as u16;
-    let cy = inner.y;
-    if cx < inner.x + inner.width {
-        frame.set_cursor_position((cx, cy));
-    }
 }

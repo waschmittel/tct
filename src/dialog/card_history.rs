@@ -8,11 +8,11 @@ use chrono::{DateTime, Local, Utc};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
-use super::{Dialog, DialogOutcome};
+use super::{Dialog, DialogHelp, DialogOutcome, common};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::card::{Card, HistoryField};
@@ -24,6 +24,10 @@ const STAMP_WIDTH: u16 = 16;
 const SUMMARY_MIN_WIDTH: u16 = 2 + STAMP_WIDTH + 1 + 1;
 /// The popup grows with the terminal up to this many columns.
 const MAX_WIDTH: u16 = 200;
+/// Card titles longer than this are cut short in the popup title.
+const TITLE_MAX_CHARS: usize = 40;
+/// Lines PgUp / PgDn scroll the detail pane by.
+const PAGE_STEP: u16 = 5;
 
 #[derive(Default)]
 pub struct CardHistory {
@@ -32,7 +36,52 @@ pub struct CardHistory {
     selected: usize,
     detail_scroll: u16,
     confirming_delete: bool,
+    /// Largest useful `detail_scroll`, reported by the last render (only it
+    /// knows the pane size); `None` until then.
     detail_max_scroll: Cell<Option<u16>>,
+}
+
+/// What a summary row stands for: a history entry, or the card's creation.
+struct RowView<'a> {
+    at: DateTime<Utc>,
+    action: &'a str,
+    field: HistoryField,
+    old: Option<&'a str>,
+    new: Option<&'a str>,
+}
+
+impl<'a> RowView<'a> {
+    fn of(card: &'a Card, row: usize) -> Self {
+        match history_index(card, row) {
+            Some(i) => {
+                let entry = &card.history[i];
+                Self {
+                    at: entry.at,
+                    action: &entry.action,
+                    field: entry.field,
+                    old: entry.old.as_deref(),
+                    new: entry.new.as_deref(),
+                }
+            }
+            None => Self {
+                at: card.created_at,
+                action: "Created",
+                field: HistoryField::General,
+                old: None,
+                new: None,
+            },
+        }
+    }
+}
+
+/// Index into `card.history` (oldest first) for display `row` (newest
+/// first); `None` on the "Created" row.
+fn history_index(card: &Card, row: usize) -> Option<usize> {
+    card.history.len().checked_sub(row + 1)
+}
+
+fn row_count(card: &Card) -> usize {
+    card.history.len() + 1
 }
 
 impl CardHistory {
@@ -40,22 +89,95 @@ impl CardHistory {
         Self::default()
     }
 
-    /// Index into `card.history` for the selected row; `None` on the
-    /// "Created" row.
-    fn history_index(&self, card: &Card) -> Option<usize> {
-        card.history.len().checked_sub(self.selected + 1)
-    }
-
-    fn row_count(card: &Card) -> usize {
-        card.history.len() + 1
-    }
-
     fn select(&mut self, row: usize) {
-        if row != self.selected {
-            self.selected = row;
-        }
+        self.selected = row;
         self.detail_scroll = 0;
         self.detail_max_scroll.set(None);
+    }
+
+    /// `detail_scroll` within the last rendered maximum (it can lie beyond
+    /// it, e.g. after a resize), and that maximum.
+    fn clamped_detail_scroll(&self) -> (u16, u16) {
+        let max = self.detail_max_scroll.get().unwrap_or(u16::MAX);
+        (self.detail_scroll.min(max), max)
+    }
+
+    /// The key answering "Delete this entry?": only `y` deletes.
+    fn answer_delete(&mut self, key: KeyEvent, card: &Card) -> DialogOutcome {
+        self.confirming_delete = false;
+        if !matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            return DialogOutcome::stay();
+        }
+        let Some(index) = history_index(card, self.selected) else {
+            return DialogOutcome::stay();
+        };
+        // The row now under the cursor is the next older entry; when the
+        // oldest history entry goes, fall onto "Created".
+        self.selected = self.selected.min(row_count(card) - 2);
+        self.detail_scroll = 0;
+        DialogOutcome::apply(Command::DeleteHistoryEntry {
+            card_id: card.id.clone(),
+            index,
+        })
+        .with_status("Deleted history entry".to_string())
+    }
+
+    fn render_summary(&self, frame: &mut Frame, area: Rect, card: &Card, accent: Color) {
+        let block = Block::default().borders(Borders::RIGHT);
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+
+        let rows = inner.height as usize;
+        let offset = (self.selected + 1).saturating_sub(rows);
+        let text_width = (inner.width as usize).saturating_sub(2);
+
+        let lines: Vec<Line> = (0..row_count(card))
+            .skip(offset)
+            .take(rows)
+            .map(|row| {
+                let view = RowView::of(card, row);
+                let selected = row == self.selected;
+                let style = if selected {
+                    common::selected_style(accent)
+                } else {
+                    Style::default()
+                };
+                let text = truncate(
+                    &format!("{} {}", short_stamp(view.at), view.action),
+                    text_width,
+                );
+                Line::from(Span::styled(
+                    format!("{}{text}", common::row_marker(selected)),
+                    style,
+                ))
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(lines), inner);
+    }
+
+    fn render_detail(&self, frame: &mut Frame, area: Rect, card: &Card) {
+        // One column of space after the summary's border.
+        let area = Rect {
+            x: area.x + 1,
+            width: area.width.saturating_sub(1),
+            ..area
+        };
+        let [body, footer] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
+
+        let detail = Paragraph::new(detail_lines(&RowView::of(card, self.selected)))
+            .wrap(Wrap { trim: false });
+        // Counted by the same word wrap that draws it.
+        let total_lines = u16::try_from(detail.line_count(body.width)).unwrap_or(u16::MAX);
+        let max_scroll = total_lines.saturating_sub(body.height);
+        self.detail_max_scroll.set(Some(max_scroll));
+
+        let scroll = self.detail_scroll.min(max_scroll);
+        frame.render_widget(detail.scroll((scroll, 0)), body);
+
+        if self.confirming_delete {
+            frame.render_widget(Paragraph::new(delete_prompt()), footer);
+        }
     }
 }
 
@@ -72,17 +194,13 @@ impl Dialog for CardHistory {
             .clamp(40, MAX_WIDTH);
         let row_margin = if area.height > 40 { 8 } else { 4 };
         let height = area.height.saturating_sub(row_margin).max(8);
-        let x = area.width.saturating_sub(width) / 2;
-        let y = area.height.saturating_sub(height) / 2;
-        let popup = Rect::new(x, y, width, height);
-
-        frame.render_widget(Clear, popup);
-        let block = Block::default()
-            .title(format!(" History — {} ", truncate(&card.title, 40)))
-            .borders(Borders::ALL)
+        let block = Block::bordered()
+            .title(format!(
+                " History — {} ",
+                truncate(&card.title, TITLE_MAX_CHARS)
+            ))
             .border_style(Style::default().fg(accent));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
 
         let summary_width = (inner.width * 9 / 20)
             .max(SUMMARY_MIN_WIDTH)
@@ -99,72 +217,39 @@ impl Dialog for CardHistory {
         let Some(card) = board.and_then(|b| b.current_card()) else {
             return DialogOutcome::close();
         };
-        let last = Self::row_count(card) - 1;
-
         if self.confirming_delete {
-            self.confirming_delete = false;
-            return match key.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') => {
-                    let Some(index) = self.history_index(card) else {
-                        return DialogOutcome::stay();
-                    };
-                    // The row now under the cursor is the next older entry;
-                    // when the oldest history entry goes, fall onto "Created".
-                    self.selected = self.selected.min(last - 1);
-                    self.detail_scroll = 0;
-                    DialogOutcome::apply(Command::DeleteHistoryEntry {
-                        card_id: card.id.clone(),
-                        index,
-                    })
-                    .with_status("Deleted history entry".to_string())
-                }
-                _ => DialogOutcome::stay(),
-            };
+            return self.answer_delete(key, card);
         }
 
+        let last = row_count(card) - 1;
         match key.code {
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.select((self.selected + 1).min(last));
-                DialogOutcome::stay()
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.select(self.selected.saturating_sub(1));
-                DialogOutcome::stay()
-            }
-            KeyCode::Home | KeyCode::Char('g') => {
-                self.select(0);
-                DialogOutcome::stay()
-            }
-            KeyCode::End | KeyCode::Char('G') => {
-                self.select(last);
-                DialogOutcome::stay()
-            }
+            KeyCode::Down | KeyCode::Char('j') => self.select((self.selected + 1).min(last)),
+            KeyCode::Up | KeyCode::Char('k') => self.select(self.selected.saturating_sub(1)),
+            KeyCode::Home | KeyCode::Char('g') => self.select(0),
+            KeyCode::End | KeyCode::Char('G') => self.select(last),
             KeyCode::PageDown => {
-                let max = self.detail_max_scroll.get().unwrap_or(u16::MAX);
-                let current = self.detail_scroll.min(max);
-                self.detail_scroll = current.saturating_add(5).min(max);
-                DialogOutcome::stay()
+                let (current, max) = self.clamped_detail_scroll();
+                self.detail_scroll = current.saturating_add(PAGE_STEP).min(max);
             }
             KeyCode::PageUp => {
-                let max = self.detail_max_scroll.get().unwrap_or(u16::MAX);
-                let current = self.detail_scroll.min(max);
-                self.detail_scroll = current.saturating_sub(5);
-                DialogOutcome::stay()
+                let (current, _) = self.clamped_detail_scroll();
+                self.detail_scroll = current.saturating_sub(PAGE_STEP);
             }
-            KeyCode::Char('x') | KeyCode::Char('d') | KeyCode::Delete => {
-                if self.history_index(card).is_some() {
+            KeyCode::Char('x' | 'd') | KeyCode::Delete => {
+                // The "Created" row is not an entry and cannot go.
+                if history_index(card, self.selected).is_some() {
                     self.confirming_delete = true;
                 }
-                DialogOutcome::stay()
             }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') => DialogOutcome::close(),
-            _ => DialogOutcome::stay(),
+            KeyCode::Char('?') => return DialogOutcome::help(),
+            KeyCode::Esc | KeyCode::Char('q' | 'h') => return DialogOutcome::close(),
+            _ => {}
         }
+        DialogOutcome::stay()
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
+    fn help(&self) -> Option<DialogHelp> {
+        Some(DialogHelp {
             title: " Help — Card History ",
             rows: vec![
                 ("↑ / ↓ / j / k", "select entry"),
@@ -178,143 +263,49 @@ impl Dialog for CardHistory {
     }
 }
 
-impl CardHistory {
-    fn render_summary(&self, frame: &mut Frame, area: Rect, card: &Card, accent: Color) {
-        let block = Block::default().borders(Borders::RIGHT);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
-
-        let rows = inner.height as usize;
-        let offset = (self.selected + 1).saturating_sub(rows);
-        let text_width = (inner.width as usize).saturating_sub(2);
-
-        let lines: Vec<Line> = (0..Self::row_count(card))
-            .skip(offset)
-            .take(rows)
-            .map(|row| {
-                let (at, action) = match card.history.len().checked_sub(row + 1) {
-                    Some(i) => (card.history[i].at, card.history[i].action.as_str()),
-                    None => (card.created_at, "Created"),
-                };
-                let selected = row == self.selected;
-                let marker = if selected { "» " } else { "  " };
-                let style = if selected {
-                    Style::default().fg(accent).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default()
-                };
-                let text = truncate(&format!("{} {action}", short_stamp(at)), text_width);
-                Line::from(Span::styled(format!("{marker}{text}"), style))
-            })
-            .collect();
-        frame.render_widget(Paragraph::new(lines), inner);
-    }
-
-    fn render_detail(&self, frame: &mut Frame, area: Rect, card: &Card) {
-        let area = Rect {
-            x: area.x + 1,
-            width: area.width.saturating_sub(1),
-            ..area
-        };
-        let [body, footer] =
-            Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-
-        let dim = Style::default().fg(Color::DarkGray);
-        let mut lines: Vec<Line> = Vec::new();
-
-        let (at, action, field, old, new) = match self.history_index(card) {
-            Some(i) => {
-                let e = &card.history[i];
-                (
-                    e.at,
-                    e.action.as_str(),
-                    e.field,
-                    e.old.as_deref(),
-                    e.new.as_deref(),
-                )
-            }
-            None => (
-                card.created_at,
-                "Created",
-                HistoryField::General,
-                None,
-                None,
-            ),
-        };
-
-        lines.push(Line::from(vec![
+/// The detail pane: when, which field, what action, then the diff.
+fn detail_lines(view: &RowView) -> Vec<Line<'static>> {
+    let dim = Style::default().fg(Color::DarkGray);
+    let at = view.at.with_timezone(&Local).format("%Y-%m-%d %H:%M:%S");
+    let mut lines = vec![
+        Line::from(vec![
             Span::styled("At      ", dim),
-            Span::raw(
-                at.with_timezone(&Local)
-                    .format("%Y-%m-%d %H:%M:%S")
-                    .to_string(),
-            ),
-        ]));
-        lines.push(Line::from(vec![
+            Span::raw(at.to_string()),
+        ]),
+        Line::from(vec![
             Span::styled("Field   ", dim),
-            Span::raw(field.label()),
-        ]));
-        lines.push(Line::from(vec![
+            Span::raw(view.field.label()),
+        ]),
+        Line::from(vec![
             Span::styled("Action  ", dim),
-            Span::raw(action.to_string()),
-        ]));
-        lines.push(Line::raw(""));
+            Span::raw(view.action.to_string()),
+        ]),
+        Line::raw(""),
+    ];
 
-        if old.is_none() && new.is_none() {
-            lines.push(Line::from(Span::styled("No field values recorded.", dim)));
-        } else {
-            for (kind, text) in diff_lines_collapsed(old.unwrap_or(""), new.unwrap_or("")) {
-                let (prefix, style) = match kind {
-                    DiffKind::Same => ("  ", dim),
-                    DiffKind::Added => ("+ ", Style::default().fg(Color::Green)),
-                    DiffKind::Removed => ("- ", Style::default().fg(Color::Red)),
-                };
-                lines.push(Line::from(Span::styled(format!("{prefix}{text}"), style)));
-            }
-        }
-
-        let total_lines = visual_line_count(&lines, body.width);
-        let max_scroll = (total_lines as u16).saturating_sub(body.height);
-        self.detail_max_scroll.set(Some(max_scroll));
-
-        let scroll = self.detail_scroll.min(max_scroll);
-        frame.render_widget(
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .scroll((scroll, 0)),
-            body,
-        );
-
-        if self.confirming_delete {
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled("Delete this entry? ", Style::default().fg(Color::Red)),
-                    Span::styled(" y ", Style::default().fg(Color::Black).bg(Color::Red)),
-                    Span::raw(" Yes  "),
-                    Span::styled(" n ", Style::default().fg(Color::Black).bg(Color::Green)),
-                    Span::raw(" No"),
-                ])),
-                footer,
-            );
-        }
+    if view.old.is_none() && view.new.is_none() {
+        lines.push(Line::from(Span::styled("No field values recorded.", dim)));
+        return lines;
     }
-}
-
-fn visual_line_count(lines: &[Line], width: u16) -> usize {
-    if width == 0 {
-        return lines.len();
+    for (kind, text) in diff_lines_collapsed(view.old.unwrap_or(""), view.new.unwrap_or("")) {
+        let (prefix, style) = match kind {
+            DiffKind::Same => ("  ", dim),
+            DiffKind::Added => ("+ ", Style::default().fg(Color::Green)),
+            DiffKind::Removed => ("- ", Style::default().fg(Color::Red)),
+        };
+        lines.push(Line::from(Span::styled(format!("{prefix}{text}"), style)));
     }
     lines
-        .iter()
-        .map(|line| {
-            let w = line.width();
-            if w == 0 {
-                1
-            } else {
-                w.div_ceil(width as usize)
-            }
-        })
-        .sum()
+}
+
+fn delete_prompt() -> Line<'static> {
+    Line::from(vec![
+        Span::styled("Delete this entry? ", Style::default().fg(Color::Red)),
+        Span::styled(" y ", Style::default().fg(Color::Black).bg(Color::Red)),
+        Span::raw(" Yes  "),
+        Span::styled(" n ", Style::default().fg(Color::Black).bg(Color::Green)),
+        Span::raw(" No"),
+    ])
 }
 
 fn short_stamp(at: DateTime<Utc>) -> String {
@@ -323,6 +314,7 @@ fn short_stamp(at: DateTime<Utc>) -> String {
         .to_string()
 }
 
+/// `s` cut to `max` chars, the last of them `…` when it was longer.
 fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
@@ -345,27 +337,61 @@ mod tests {
         KeyEvent::new(c, KeyModifiers::empty())
     }
 
-    fn with_history_board(f: impl FnOnce(&LoadedBoard)) {
+    /// Runs `f` on a stored board whose only card ("Task") got `log`'s history.
+    fn with_card_history(log: impl FnOnce(&mut Card), f: impl FnOnce(&LoadedBoard)) {
         crate::test_support::with_temp_dir(|| {
             let mut meta = crate::model::board::BoardMeta::new("Test".into());
             let list = crate::test_support::add_list(&mut meta, "L");
             let mut card = Card::new("Task".into());
-            card.log_change(
-                HistoryField::Title,
-                "Edited title",
-                Some("old".into()),
-                Some("new".into()),
-            );
-            card.log_change(
-                HistoryField::Labels,
-                "Added label 'foo'",
-                Some("".into()),
-                Some("foo".into()),
-            );
+            log(&mut card);
             crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
             let editor = crate::board_editor::BoardEditor::load(&meta.id).unwrap();
             f(editor.board());
         });
+    }
+
+    /// A card with one description edit from `old` to `new`.
+    fn with_description_change(old: String, new: String, f: impl FnOnce(&LoadedBoard)) {
+        with_card_history(
+            |card| {
+                card.log_change(
+                    HistoryField::Description,
+                    "Edit description",
+                    Some(old),
+                    Some(new),
+                )
+            },
+            f,
+        );
+    }
+
+    /// `"{prefix} 1\n…\n{prefix} {n}"`.
+    fn numbered_lines(prefix: &str, n: usize) -> String {
+        (1..=n)
+            .map(|i| format!("{prefix} {i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// A card with a title edit, then a label added (the newest entry).
+    fn with_history_board(f: impl FnOnce(&LoadedBoard)) {
+        with_card_history(
+            |card| {
+                card.log_change(
+                    HistoryField::Title,
+                    "Edited title",
+                    Some("old".into()),
+                    Some("new".into()),
+                );
+                card.log_change(
+                    HistoryField::Labels,
+                    "Added label 'foo'",
+                    Some("".into()),
+                    Some("foo".into()),
+                );
+            },
+            f,
+        );
     }
 
     fn render_text(dialog: &CardHistory, board: &LoadedBoard) -> String {
@@ -403,24 +429,9 @@ mod tests {
 
     #[test]
     fn detail_pane_collapses_long_unchanged_content() {
-        crate::test_support::with_temp_dir(|| {
-            let mut meta = crate::model::board::BoardMeta::new("Test".into());
-            let list = crate::test_support::add_list(&mut meta, "L");
-            let mut card = Card::new("Task".into());
-            let old =
-                "line1\nline2\nline3\nline4\nline5\nold_mid\nline6\nline7\nline8\nline9\nline10";
-            let new =
-                "line1\nline2\nline3\nline4\nline5\nnew_mid\nline6\nline7\nline8\nline9\nline10";
-            card.log_change(
-                HistoryField::Description,
-                "Edit description",
-                Some(old.into()),
-                Some(new.into()),
-            );
-            crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
-            let editor = crate::board_editor::BoardEditor::load(&meta.id).unwrap();
-            let board = editor.board();
-
+        let old = "line1\nline2\nline3\nline4\nline5\nold_mid\nline6\nline7\nline8\nline9\nline10";
+        let new = "line1\nline2\nline3\nline4\nline5\nnew_mid\nline6\nline7\nline8\nline9\nline10";
+        with_description_change(old.into(), new.into(), |board| {
             let d = CardHistory::new();
             let text = render_text(&d, board);
 
@@ -538,28 +549,11 @@ mod tests {
 
     #[test]
     fn page_down_clamps_at_max_scroll_so_page_up_responds_immediately() {
-        crate::test_support::with_temp_dir(|| {
-            let mut meta = crate::model::board::BoardMeta::new("Test".into());
-            let list = crate::test_support::add_list(&mut meta, "L");
-            let mut card = Card::new("Task".into());
-            let old_desc = (1..=30)
-                .map(|i| format!("old line {i}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let new_desc = (1..=30)
-                .map(|i| format!("new line {i}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            card.log_change(
-                HistoryField::Description,
-                "Edit description",
-                Some(old_desc),
-                Some(new_desc),
-            );
-            crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
-            let editor = crate::board_editor::BoardEditor::load(&meta.id).unwrap();
-            let board = editor.board();
-
+        let (old, new) = (
+            numbered_lines("old line", 30),
+            numbered_lines("new line", 30),
+        );
+        with_description_change(old, new, |board| {
             let mut d = CardHistory::new();
             // Render once so max_scroll is computed based on layout.
             render_text(&d, board);
@@ -583,6 +577,24 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_to_the_bottom_reaches_the_last_word_wrapped_line() {
+        // Long words wrap at word boundaries, which takes more rows than
+        // cutting every `width` columns would.
+        let paragraph = ["wrapping", "needs", "considerably", "more", "rows"]
+            .repeat(12)
+            .join(" ");
+        let new = format!("{}\nTHE-LAST-LINE", vec![paragraph; 8].join("\n"));
+        with_description_change(String::new(), new, |board| {
+            let mut d = CardHistory::new();
+            render_text(&d, board);
+            for _ in 0..100 {
+                d.handle_key(key(KeyCode::PageDown), Some(board));
+            }
+            assert!(render_text(&d, board).contains("THE-LAST-LINE"));
+        });
+    }
+
+    #[test]
     fn short_history_detail_does_not_scroll() {
         with_history_board(|board| {
             let mut d = CardHistory::new();
@@ -600,28 +612,11 @@ mod tests {
 
     #[test]
     fn page_up_clamps_overshoot_before_decrementing() {
-        crate::test_support::with_temp_dir(|| {
-            let mut meta = crate::model::board::BoardMeta::new("Test".into());
-            let list = crate::test_support::add_list(&mut meta, "L");
-            let mut card = Card::new("Task".into());
-            let old_desc = (1..=20)
-                .map(|i| format!("old line {i}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let new_desc = (1..=20)
-                .map(|i| format!("new line {i}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            card.log_change(
-                HistoryField::Description,
-                "Edit description",
-                Some(old_desc),
-                Some(new_desc),
-            );
-            crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
-            let editor = crate::board_editor::BoardEditor::load(&meta.id).unwrap();
-            let board = editor.board();
-
+        let (old, new) = (
+            numbered_lines("old line", 20),
+            numbered_lines("new line", 20),
+        );
+        with_description_change(old, new, |board| {
             let mut d = CardHistory::new();
             render_text(&d, board);
             let max_scroll = d.detail_max_scroll.get().unwrap();

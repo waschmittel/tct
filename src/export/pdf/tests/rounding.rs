@@ -91,8 +91,7 @@ fn squeezed_tables_keep_their_longest_words_whole() {
     let w = words(40);
     for chunk in w.chunks(6) {
         let head: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
-        let long = chunk.iter().map(|s| format!("{s} {s} {s} {s}")).collect();
-        let long: Vec<String> = long;
+        let long: Vec<String> = chunk.iter().map(|s| format!("{s} {s} {s} {s}")).collect();
         let table = format!(
             "| {} |\n|{}|\n| {} |",
             head.join(" | "),

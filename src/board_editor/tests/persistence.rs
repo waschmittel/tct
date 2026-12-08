@@ -1,3 +1,9 @@
+//! Persistence roundtrips: apply(Command) → reload() → assert on disk.
+//!
+//! These guard the full mutate→persist→re-derive path (the gap that let the
+//! archived-interleave move bug ship). Each loads a fresh editor, applies a
+//! command, reloads from disk, and asserts the effect survived.
+
 use super::*;
 
 #[test]
@@ -625,5 +631,48 @@ fn commands_store_board_list_and_label_names_with_tabs_expanded() {
             .map(|l| l.name.as_str())
             .collect();
         assert_eq!(names, ["a   b"]);
+    });
+}
+
+#[test]
+fn deleting_an_archived_list_deletes_its_cards() {
+    with_temp_dir(|| {
+        let (mut ed, lid, ids) = editor_with_cards(&["a", "b"]);
+        ed.apply(Command::ArchiveList {
+            list_id: lid.clone(),
+        })
+        .unwrap();
+        ed.delete_archived_list(&lid, &ids).unwrap();
+        let board_id = ed.board().meta.id.clone();
+        assert!(
+            ids.iter()
+                .all(|id| !paths::card_path(&board_id, id).exists())
+        );
+        let reloaded = BoardEditor::load(&board_id).unwrap();
+        assert!(reloaded.board().meta.lists.iter().all(|l| l.id != lid));
+        assert!(reloaded.board().cards.is_empty());
+    });
+}
+
+#[test]
+fn a_card_file_that_cannot_be_deleted_keeps_its_archived_list() {
+    with_temp_dir(|| {
+        let (mut ed, lid, ids) = editor_with_cards(&["gone", "stuck"]);
+        ed.apply(Command::ArchiveList {
+            list_id: lid.clone(),
+        })
+        .unwrap();
+        let board_id = ed.board().meta.id.clone();
+        // A directory in the card file's place: removing it as a file fails,
+        // even as root.
+        let stuck = paths::card_path(&board_id, &ids[1]);
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+
+        assert!(ed.delete_archived_list(&lid, &ids).is_err());
+        let meta = board_store::load_board(&board_id).unwrap();
+        let list = meta.lists.iter().find(|l| l.id == lid);
+        assert!(list.is_some_and(|l| l.archived), "the list stays archived");
+        assert!(!paths::card_path(&board_id, &ids[0]).exists());
     });
 }

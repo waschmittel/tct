@@ -262,12 +262,7 @@ fn card_detail_shows_date_stamps_in_accent_color() {
             "{text}"
         );
 
-        let backend = TestBackend::new(WIDTH, HEIGHT);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| crate::ui::render(frame, &app))
-            .unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = render_to_buffer(&app);
         let y = rows.iter().rposition(|r| r.contains("2020-01-02")).unwrap() as u16;
         let x = rows[y as usize]
             .find("2020-01-02")

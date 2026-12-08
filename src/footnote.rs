@@ -68,21 +68,7 @@ pub fn refs(line: &str) -> Vec<(usize, usize, String)> {
     found
 }
 
-/// Rows that are fenced code (the fence lines included).
-pub fn fenced_rows<S: AsRef<str>>(lines: &[S]) -> Vec<bool> {
-    let mut open = false;
-    lines
-        .iter()
-        .map(|l| {
-            let fence = l.as_ref().starts_with("```");
-            let inside = open || fence;
-            if fence {
-                open = !open;
-            }
-            inside
-        })
-        .collect()
-}
+pub use crate::code_fence::fenced_rows;
 
 /// A definition and the rows it spans (inclusive).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,7 +90,7 @@ fn starts_block(line: &str) -> bool {
         .split_once(". ")
         .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
     line.starts_with('#')
-        || line.starts_with("```")
+        || crate::code_fence::is_fence(line)
         || line.starts_with('>')
         || line.starts_with("- ")
         || line.starts_with("* ")
@@ -118,7 +104,7 @@ pub fn definitions<S: AsRef<str>>(lines: &[S]) -> Vec<Def> {
     let mut defs = Vec::new();
     let mut i = 0;
     while i < n {
-        let Some((label, _, first)) = (!fenced[i]).then(|| def_start(line(i))).flatten() else {
+        let Some((label, _, first)) = def_start(line(i)).filter(|_| !fenced[i]) else {
             i += 1;
             continue;
         };
@@ -266,49 +252,42 @@ pub fn label_from(text: &str) -> Option<String> {
 /// reference ever starts resolving to another footnote's definition. Named
 /// labels and fenced code stay untouched.
 pub fn renumbered(lines: &[String], new_label: Option<&str>) -> Renumbered {
+    fn push_new(labels: &mut Vec<String>, label: &str) {
+        if !labels.iter().any(|l| l == label) {
+            labels.push(label.to_string());
+        }
+    }
+
     let fenced = fenced_rows(lines);
-    let text_rows = || {
-        lines
-            .iter()
-            .zip(&fenced)
-            .filter(|(_, f)| !**f)
-            .map(|(l, _)| l)
-    };
+    // Numbered labels: referenced ones in order of first reference, and all.
     let mut referenced: Vec<String> = Vec::new();
+    let mut numbered: Vec<String> = Vec::new();
     let mut defined: Vec<String> = new_label.map(String::from).into_iter().collect();
-    let mut all: Vec<String> = Vec::new();
-    for line in text_rows() {
-        let found = refs(line).into_iter().map(|(_, _, l)| l);
-        let labels = found.chain(def_start(line).map(|(l, _, _)| l));
-        for label in labels.filter(|l| is_numbered(l)) {
-            if !all.contains(&label) {
-                all.push(label);
-            }
+    for line in lines
+        .iter()
+        .zip(&fenced)
+        .filter(|(_, f)| !**f)
+        .map(|(l, _)| l)
+    {
+        let line_refs: Vec<String> = refs(line).into_iter().map(|(_, _, l)| l).collect();
+        let line_def = def_start(line).map(|(l, _, _)| l);
+        for label in line_refs.iter().chain(&line_def).filter(|l| is_numbered(l)) {
+            push_new(&mut numbered, label);
         }
-        for (_, _, label) in refs(line) {
-            if is_numbered(&label) && !referenced.contains(&label) {
-                referenced.push(label);
-            }
+        for label in line_refs.iter().filter(|l| is_numbered(l)) {
+            push_new(&mut referenced, label);
         }
-        if let Some((label, _, _)) = def_start(line) {
-            defined.push(label);
-        }
+        defined.extend(line_def);
     }
     let paired: Vec<&String> = referenced.iter().filter(|l| defined.contains(l)).collect();
     // Labels left alone keep their meaning: new numbers must not land on them.
-    let reserved: Vec<&String> = all.iter().filter(|l| !paired.contains(l)).collect();
-    let mut next = 0_u64;
+    let reserved: Vec<&String> = numbered.iter().filter(|l| !paired.contains(l)).collect();
+    let mut free_numbers = (1_u64..)
+        .map(|n| n.to_string())
+        .filter(|n| !reserved.contains(&n));
     let map = paired
         .into_iter()
-        .map(|old| {
-            loop {
-                next += 1;
-                if !reserved.iter().any(|r| **r == next.to_string()) {
-                    break;
-                }
-            }
-            (old.clone(), next.to_string())
-        })
+        .map(|old| (old.clone(), free_numbers.next().expect("unbounded")))
         .collect();
     let mut result = Renumbered {
         lines: Vec::new(),
@@ -339,7 +318,7 @@ pub fn resolved(lines: &[String]) -> Vec<Option<usize>> {
         .iter()
         .enumerate()
         .filter(|(r, _)| !fenced[*r])
-        .flat_map(|(r, l)| refs(l).into_iter().map(move |(c, _, label)| (r, c, label)))
+        .flat_map(|(_, l)| refs(l))
         .map(|(_, _, label)| defs.iter().find(|d| d.label == label).map(|d| d.start))
         .collect()
 }
@@ -373,8 +352,9 @@ pub fn extract(markdown: &str) -> Extracted {
     for d in &defs {
         dropped[d.start..=d.end].fill(true);
     }
-    let mut order: Vec<&Def> = Vec::new();
-    let (mut markers, mut counted) = (Vec::<String>::new(), 0);
+    // The cited definitions with their markers, in order of first reference.
+    let mut cited: Vec<(&Def, String)> = Vec::new();
+    let mut numbered_count = 0;
     let mut body = Vec::new();
     for (row, line) in lines.iter().enumerate() {
         if dropped[row] {
@@ -392,17 +372,16 @@ pub fn extract(markdown: &str) -> Extracted {
             let Some(def) = defs.iter().find(|d| d.label == label) else {
                 continue;
             };
-            let marker = match order.iter().position(|d| std::ptr::eq(*d, def)) {
-                Some(p) => markers[p].clone(),
+            let marker = match cited.iter().find(|(d, _)| std::ptr::eq(*d, def)) {
+                Some((_, marker)) => marker.clone(),
                 None => {
-                    order.push(def);
                     let marker = if is_numbered(&def.label) {
-                        counted += 1;
-                        counted.to_string()
+                        numbered_count += 1;
+                        numbered_count.to_string()
                     } else {
                         def.label.clone()
                     };
-                    markers.push(marker.clone());
+                    cited.push((def, marker.clone()));
                     marker
                 }
             };
@@ -417,9 +396,8 @@ pub fn extract(markdown: &str) -> Extracted {
     }
     Extracted {
         body,
-        notes: order
-            .iter()
-            .zip(markers)
+        notes: cited
+            .into_iter()
             .map(|(d, label)| Note {
                 label,
                 lines: d.lines.clone(),

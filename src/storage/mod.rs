@@ -96,9 +96,7 @@ pub(crate) fn reject_symlink(path: &Path) -> Result<()> {
 /// failing the whole load. Single-file loads still fail — there is nothing to
 /// return partial of.
 pub(crate) fn skip_corrupt() -> bool {
-    std::env::var("TCT_SKIP_CORRUPT")
-        .map(|v| !v.is_empty() && v != "0")
-        .unwrap_or(false)
+    std::env::var("TCT_SKIP_CORRUPT").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
 /// Write `contents` to `path` via a fresh sibling temp file and a rename.

@@ -1,10 +1,11 @@
 use std::rc::Rc;
 
 use super::*;
-use crate::export::blocks::{Note, Style};
+use crate::export::blocks::Note;
 use crate::export::lang::Lang;
 
 impl<'f> Flow<'f> {
+    /// The monochrome theme (not the monospace face).
     pub(super) fn mono(&self) -> bool {
         self.fonts.mono_theme()
     }
@@ -24,26 +25,16 @@ impl<'f> Flow<'f> {
     }
 
     pub(super) fn new(fonts: &'f Fonts) -> Self {
-        Self::with_notes(fonts, Rc::default())
+        Self::with_notes(fonts, Rc::default(), Lang::default())
     }
 
-    pub(super) fn with_notes(fonts: &'f Fonts, notes: Rc<Vec<Note>>) -> Self {
+    pub(super) fn with_notes(fonts: &'f Fonts, notes: Rc<Vec<Note>>, lang: Lang) -> Self {
         // Note text is wrapped for the longest marker of the document; each
         // page then indents by its own longest one.
-        let marker_style = Style {
-            sup: true,
-            ..Style::default()
-        };
-        let longest = notes
-            .iter()
-            .map(|n| {
-                let marker = format!("[{}]", n.label);
-                fonts.sans.width(&marker, eff(marker_style, BODY))
-            })
-            .fold(0.0, f32::max);
+        let note_wrap_indent = note_indent(fonts, notes.iter().map(|n| n.label.as_str()));
         Self {
-            lang: Lang::default(),
-            note_wrap_indent: (longest + NOTE_MARKER_GAP).min(CONTENT_W / 3.0),
+            lang,
+            note_wrap_indent,
             fonts,
             pages: vec![Vec::new()],
             y: MARGIN,
@@ -68,8 +59,7 @@ impl<'f> Flow<'f> {
         }
         let mut scratch = Flow {
             measuring: true,
-            lang: self.lang,
-            ..Flow::with_notes(self.fonts, self.notes.clone())
+            ..Flow::with_notes(self.fonts, self.notes.clone(), self.lang)
         };
         build(&mut scratch);
         let height = scratch.y - MARGIN + scratch.reserved();
@@ -96,6 +86,7 @@ impl<'f> Flow<'f> {
         BOTTOM - self.reserved()
     }
 
+    /// Height of this page's footnote area.
     pub(super) fn reserved(&self) -> f32 {
         Self::notes_height(self.page_notes.last().expect("a page always exists"))
     }

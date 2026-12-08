@@ -98,19 +98,24 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
 
     let mut idx = 0;
     while idx < source_lines.len() {
-        let line_text = source_lines[idx];
+        let start = idx;
+        let line_text = source_lines[start];
         let len = line_text.len();
         idx += 1;
         // Code fence / code block lines: no inline highlighting, no wrapping.
-        if line_text.starts_with("```") {
+        if crate::code_fence::is_fence(line_text) {
             in_code_block = !in_code_block;
-            let runs = vec![Run::text(0..len, Style::default().fg(Color::DarkGray))];
-            out.push(line(line_text, runs, Layout::Verbatim));
+            // Code ends a `>` quote: a `>` line after it starts a new one.
+            prev_cite = false;
+            out.push(line(
+                line_text,
+                vec![Run::text(0..len, FENCE)],
+                Layout::Verbatim,
+            ));
             continue;
         }
         if in_code_block {
-            let runs = vec![Run::text(0..len, Style::default().fg(Color::Green))];
-            out.push(line(line_text, runs, Layout::Code));
+            out.push(line(line_text, vec![Run::text(0..len, CODE)], Layout::Code));
             continue;
         }
 
@@ -119,22 +124,7 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
             if opening {
                 alert = fence_alert(line_text);
             }
-            let color = Style::default().fg(alert.map_or(Color::Yellow, Alert::tui_color));
-            let runs = match alert.filter(|_| opening) {
-                Some(a) => {
-                    let tag = line_text.trim_start()[3..].trim_start();
-                    let lead = len - tag.len();
-                    vec![
-                        Run::text(0..lead, color),
-                        Run::glyph(
-                            lead..len,
-                            color.add_modifier(Modifier::BOLD),
-                            Glyph::AlertTag(a),
-                        ),
-                    ]
-                }
-                None => vec![Run::text(0..len, color)],
-            };
+            let runs = quote_fence_runs(line_text, alert, opening);
             out.push(line(line_text, runs, Layout::Verbatim));
             in_quote = opening;
             if !opening {
@@ -144,8 +134,9 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
             continue;
         }
         if in_quote {
-            let color = alert.map_or(Color::Yellow, Alert::tui_color);
-            let style = Style::default().fg(color).add_modifier(Modifier::ITALIC);
+            let style = Style::default()
+                .fg(quote_color(alert))
+                .add_modifier(Modifier::ITALIC);
             let runs = vec![Run::text(0..len, style)];
             out.push(line(line_text, runs, Layout::Wrap { indent: 0 }));
             continue;
@@ -158,23 +149,12 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
                 alert = quote_alert(line_text);
             }
             prev_cite = true;
-            if let Some(a) = alert {
-                let color = Style::default().fg(a.tui_color());
+            if let Some(alert) = alert {
                 let indent = len - trimmed.len();
-                let rest = indent + marker_len..len;
-                let runs = vec![
-                    Run::glyph(0..indent, Style::default(), Glyph::Blank),
-                    Run::text(indent..indent + marker_len, color),
-                    if first {
-                        Run::glyph(rest, color.add_modifier(Modifier::BOLD), Glyph::AlertTag(a))
-                    } else {
-                        Run::text(rest, color.add_modifier(Modifier::ITALIC))
-                    },
-                ];
-                let layout = Layout::Wrap {
-                    indent: indent + marker_len,
-                };
-                out.push(line(line_text, runs, layout));
+                let text_start = indent + marker_len;
+                let runs = alert_citation_runs(line_text, indent, text_start, alert, first);
+                let hanging = lead_width(line_text) + marker_len;
+                out.push(line(line_text, runs, Layout::Wrap { indent: hanging }));
                 continue;
             }
         } else {
@@ -183,10 +163,10 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
         }
 
         if is_table_line(line_text)
-            && let Some(len) = table_block_len(&source_lines[idx - 1..])
+            && let Some(rows) = table_block_len(&source_lines[start..])
         {
-            out.push(Block::Table(idx - 1..idx - 1 + len));
-            idx += len - 1;
+            out.push(Block::Table(start..start + rows));
+            idx = start + rows;
             continue;
         }
 
@@ -196,6 +176,63 @@ pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'
         out.push(line(line_text, line_runs(line_text, accent), layout));
     }
     out
+}
+
+const FENCE: Style = Style::new().fg(Color::DarkGray);
+const CODE: Style = Style::new().fg(Color::Green);
+
+/// Quotes are yellow; alerts take their kind's color.
+fn quote_color(alert: Option<Alert>) -> Color {
+    alert.map_or(Color::Yellow, Alert::tui_color)
+}
+
+/// A `>>>` line in the quote's color; an opening `>>> [!kind]` has its tag
+/// drawn as the kind.
+fn quote_fence_runs(line: &str, alert: Option<Alert>, opening: bool) -> Vec<Run> {
+    let len = line.len();
+    let color = Style::default().fg(quote_color(alert));
+    match alert.filter(|_| opening) {
+        Some(alert) => {
+            let tag = line.trim_start()[">>>".len()..].trim_start();
+            let lead = len - tag.len();
+            vec![
+                Run::text(0..lead, color),
+                Run::glyph(
+                    lead..len,
+                    color.add_modifier(Modifier::BOLD),
+                    Glyph::AlertTag(alert),
+                ),
+            ]
+        }
+        None => vec![Run::text(0..len, color)],
+    }
+}
+
+/// A `>` line of an alert: the indent blank, then the marker (up to
+/// `text_start`) and the text in the alert's color — on the first line the
+/// tag, drawn as the kind.
+fn alert_citation_runs(
+    line: &str,
+    indent: usize,
+    text_start: usize,
+    alert: Alert,
+    first: bool,
+) -> Vec<Run> {
+    let color = Style::default().fg(alert.tui_color());
+    let text = text_start..line.len();
+    vec![
+        Run::glyph(0..indent, Style::default(), Glyph::Blank),
+        Run::text(indent..text_start, color),
+        if first {
+            Run::glyph(
+                text,
+                color.add_modifier(Modifier::BOLD),
+                Glyph::AlertTag(alert),
+            )
+        } else {
+            Run::text(text, color.add_modifier(Modifier::ITALIC))
+        },
+    ]
 }
 
 /// A pipe table's source lines: header, rule, body rows; plain lines when it

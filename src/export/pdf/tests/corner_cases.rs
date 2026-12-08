@@ -239,10 +239,19 @@ pub(super) fn corner_cases() -> Vec<(&'static str, BoardMeta, Card)> {
         })
         .collect();
     cases.push(("10-checklist-page-break", meta.clone(), checklist));
-    let mut labelled = plain("Many labels", "Labels wrap onto several rows.".into());
-    labelled.label_ids = meta.labels.iter().map(|l| l.id.clone()).collect();
+    let mut labelled = plain(
+        "Many labels",
+        "Labels wrap onto several rows; a name too long for a row is cut.".into(),
+    );
+    let mut labelled_meta = meta.clone();
+    labelled_meta.labels.push(Label::new(
+        "a label whose name is far too long to fit on a single row of chips, so the PDF export has to cut it short with an ellipsis at the right margin"
+            .into(),
+        LabelColor::Blue,
+    ));
+    labelled.label_ids = labelled_meta.labels.iter().map(|l| l.id.clone()).collect();
     labelled.due_date = chrono::NaiveDate::from_ymd_opt(2030, 1, 31);
-    cases.push(("11-many-labels", meta.clone(), labelled));
+    cases.push(("11-many-labels", labelled_meta, labelled));
     cases.push((
             "12-markdown-oddities",
             meta.clone(),

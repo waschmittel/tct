@@ -12,14 +12,14 @@ fn highlight_line(line: &str, accent: Color) -> Vec<Span<'static>> {
     spans(line, &line_runs(line, accent))
 }
 
-fn text(line: &Line) -> String {
+fn line_text(line: &Line<'_>) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
 #[test]
 fn tables_are_aligned_and_drawn_with_box_pipes_without_extra_rows() {
     let r = render("| a | bb |\n|:-|-:|\n| ccc | d |", Color::Cyan, 10);
-    let rows: Vec<String> = r.lines().iter().map(text).collect();
+    let rows: Vec<String> = r.lines().iter().map(line_text).collect();
     assert_eq!(rows, ["│  a  │ bb  │", "├─────┼─────┤", "│ ccc │   d │"]);
 }
 
@@ -36,7 +36,7 @@ fn colored(r: &Rendered, color: Color) -> Vec<String> {
 fn footnotes_are_colored_but_the_text_is_unchanged() {
     let src = "A[^1] b `c[^2]` d[^my-note].\n\n[^1]: Note *text*[^2]\n  [^my-note]:x";
     let r = render(src, Color::Cyan, WRAP_WIDTH);
-    let text: Vec<String> = r.lines().iter().map(text).collect();
+    let text: Vec<String> = r.lines().iter().map(line_text).collect();
     assert_eq!(text.join("\n"), src);
     assert_eq!(
         colored(&r, Color::Magenta),
@@ -53,7 +53,7 @@ fn footnotes_in_code_blocks_and_malformed_ones_stay_plain() {
 #[test]
 fn matrix_has_no_outer_borders_and_first_column_bold() {
     let r = render("|  | x |\n|---|---|\n| row | 1 |", Color::Cyan, 10);
-    let rows: Vec<String> = r.lines().iter().map(text).collect();
+    let rows: Vec<String> = r.lines().iter().map(line_text).collect();
     assert!(
         rows.iter()
             .all(|r| r.starts_with(' ') || r.starts_with('─')),
@@ -76,7 +76,7 @@ fn matrix_has_no_outer_borders_and_first_column_bold() {
     assert!(bold(&r.lines()[2], "row") && !bold(&r.lines()[2], "1"));
     // A normal table keeps its left border and plain first column.
     let n = render("| h | x |\n|---|---|\n| row | 1 |", Color::Cyan, 10);
-    assert!(text(&n.lines()[0]).starts_with('│') && text(&n.lines()[1]).starts_with('├'));
+    assert!(line_text(&n.lines()[0]).starts_with('│') && line_text(&n.lines()[1]).starts_with('├'));
     assert!(!bold(&n.lines()[2], "row"));
 }
 
@@ -88,19 +88,19 @@ fn table_rows_are_never_wrapped() {
         8,
     );
     assert_eq!(r.lines().len(), 3);
-    assert_eq!(text(&r.lines()[0]), "│ aaaaaaaaaa │ bbbbbbbbbb │");
+    assert_eq!(line_text(&r.lines()[0]), "│ aaaaaaaaaa │ bbbbbbbbbb │");
 }
 
 #[test]
 fn pipes_without_a_delimiter_row_stay_plain_text() {
     let r = render("| a | b |\n| c | d |", Color::Cyan, 40);
-    assert_eq!(text(&r.lines()[0]), "| a | b |");
+    assert_eq!(line_text(&r.lines()[0]), "| a | b |");
 }
 
 #[test]
 fn pipes_in_code_blocks_are_left_alone() {
     let r = render("```\n| a |\n| - |\n```", Color::Cyan, 40);
-    assert_eq!(text(&r.lines()[1]), "  | a |");
+    assert_eq!(line_text(&r.lines()[1]), "  | a |");
 }
 
 #[test]
@@ -387,6 +387,13 @@ fn alerts_keep_their_width_and_show_the_kind_in_capitals_and_color() {
 }
 
 #[test]
+fn code_between_quotes_ends_the_first_so_the_second_can_be_an_alert() {
+    // As in the PDF (`export::blocks`): the code block ends `> a`.
+    let rows = render_texts("> a\n```\ncode\n```\n> [!note]\n> body", WRAP_WIDTH);
+    assert_eq!(rows[4], "> NOTE   ");
+}
+
+#[test]
 fn tag_not_at_the_start_of_a_quote_or_unknown_stays_literal() {
     let rows = render_texts(
         "> a\n> [!note]\n> [!bogus]\n>>> [!bogus]\nq\n>>>",
@@ -412,14 +419,9 @@ fn test_citation_indentation_wrapping() {
     assert_fits(&lines, 25);
 }
 
-fn line_text(line: &Line<'_>) -> String {
-    line.spans.iter().map(|s| s.content.as_ref()).collect()
-}
-
 fn render_texts(text: &str, width: usize) -> Vec<String> {
-    MarkdownRenderer::new(text, width, Color::Cyan)
-        .render()
-        .lines
+    render(text, Color::Cyan, width)
+        .lines()
         .iter()
         .map(line_text)
         .collect()
@@ -726,4 +728,24 @@ fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
     assert_eq!(fence.glyph, Glyph::AlertTag(Alert::Caution));
     assert_eq!(&lines[2][fence.range.clone()], "[!caution]");
     assert_eq!(styled[3].runs[0].style.fg, Some(Alert::Caution.tui_color()));
+}
+
+#[test]
+fn hanging_indents_are_display_columns_not_bytes() {
+    // U+3000: three bytes, two columns; U+00A0: two bytes, one column.
+    let lines = ["\u{3000}- item", "\u{a0}> [!note]", "\u{a0}> body"];
+    let styled = classify(&lines, Color::Cyan);
+    assert_eq!(styled[0].layout, Layout::Wrap { indent: 4 });
+    assert_eq!(styled[1].layout, Layout::Wrap { indent: 3 });
+    assert_eq!(styled[2].layout, Layout::Wrap { indent: 3 });
+
+    let text = format!("\u{3000}- {}", "word ".repeat(30));
+    let rows = render_texts(&text, 40);
+    assert!(rows.len() > 1);
+    for row in &rows[1..] {
+        assert!(
+            row.starts_with("    ") && !row.starts_with("     "),
+            "{row:?}"
+        );
+    }
 }

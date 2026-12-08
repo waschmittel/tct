@@ -6,11 +6,12 @@
 //! time joins into a single step.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use tui_textarea::{CursorMove, TextArea};
+use tui_textarea::TextArea;
 
 use super::table::{
     Edit, Table, delimiter_aligns, is_table_line, line_of_row, locate, row_of_line, split_cells,
 };
+use super::text_area_input::jump;
 
 type Area = TextArea<'static>;
 
@@ -154,8 +155,11 @@ pub(crate) fn in_table(ta: &Area) -> bool {
 
 /// Identifies the cell under the cursor, to join typing in it into one undo step.
 pub(crate) fn cell_key(ta: &Area) -> Option<u64> {
+    /// Packs (table start, line, cell) into one number, distinct while a
+    /// table has fewer lines and cells than this.
+    const RADIX: usize = 4096;
     let ctx = context(ta)?;
-    Some(((ctx.span.start * 4096 + ctx.line) * 4096 + ctx.cell) as u64)
+    Some(((ctx.span.start * RADIX + ctx.line) * RADIX + ctx.cell) as u64)
 }
 
 /// Before typing a character: a cursor outside the row's pipes (after the closing
@@ -180,13 +184,26 @@ pub(crate) fn snap_into_row(ta: &mut Area) {
     } else {
         return;
     };
-    ta.move_cursor(CursorMove::Jump(row as u16, target as u16));
+    jump(ta, row, target);
 }
 
+/// Where `put` leaves the cursor: a line within the table, a cell, an offset
+/// into the cell text.
 struct Target {
     line: usize,
     cell: usize,
     off: usize,
+}
+
+impl Target {
+    /// Behind the text of `cell` on `line`.
+    fn cell_end(line: usize, cell: usize) -> Self {
+        Target {
+            line,
+            cell,
+            off: END,
+        }
+    }
 }
 
 /// Replace the lines of `span` with the rendering of `table` and put the cursor
@@ -206,10 +223,7 @@ fn put(ta: &mut Area, span: Span, table: &Table, target: Target) -> Span {
         table.rows[row_of_line(target.line)][cell].chars().count()
     };
     let col = starts[cell] + target.off.min(text_len);
-    ta.move_cursor(CursorMove::Jump(
-        (new_span.start + target.line) as u16,
-        col as u16,
-    ));
+    jump(ta, new_span.start + target.line, col);
     new_span
 }
 
@@ -235,14 +249,14 @@ fn replace_lines(ta: &mut Area, span: Span, new: &[String]) {
     if old_mid.len() == new_mid.len() {
         for (k, (o, n)) in old_mid.iter().zip(new_mid).enumerate() {
             if o != n {
-                ta.move_cursor(CursorMove::Jump((at + k) as u16, 0));
+                jump(ta, at + k, 0);
                 ta.delete_str(o.chars().count());
                 ta.insert_str(n);
             }
         }
     } else if !old_mid.is_empty() && !new_mid.is_empty() {
         let chars = old_mid.iter().map(|l| l.chars().count()).sum::<usize>() + old_mid.len() - 1;
-        ta.move_cursor(CursorMove::Jump(at as u16, 0));
+        jump(ta, at, 0);
         ta.delete_str(chars);
         ta.insert_str(new_mid.join("\n"));
     } else {
@@ -258,14 +272,16 @@ fn delete_lines(ta: &mut Area, at: usize, lines: &[String]) {
     let chars = lines.iter().map(|l| l.chars().count()).sum::<usize>() + lines.len();
     let total = ta.lines().len();
     if at + lines.len() < total {
-        ta.move_cursor(CursorMove::Jump(at as u16, 0));
+        jump(ta, at, 0);
         ta.delete_str(chars);
     } else if at > 0 {
+        // The lines end the text: take the line break in front of them instead.
         let prev_len = ta.lines()[at - 1].chars().count();
-        ta.move_cursor(CursorMove::Jump((at - 1) as u16, prev_len as u16));
+        jump(ta, at - 1, prev_len);
         ta.delete_str(chars);
     } else {
-        ta.move_cursor(CursorMove::Jump(0, 0));
+        // They are the whole text: one line (empty) must remain.
+        jump(ta, 0, 0);
         ta.delete_str(chars - 1);
     }
 }
@@ -277,11 +293,11 @@ fn insert_lines(ta: &mut Area, at: usize, lines: &[String]) {
     let text = lines.join("\n");
     let total = ta.lines().len();
     if at < total {
-        ta.move_cursor(CursorMove::Jump(at as u16, 0));
+        jump(ta, at, 0);
         ta.insert_str(format!("{text}\n"));
     } else {
         let last_len = ta.lines()[total - 1].chars().count();
-        ta.move_cursor(CursorMove::Jump((total - 1) as u16, last_len as u16));
+        jump(ta, total - 1, last_len);
         ta.insert_str(format!("\n{text}"));
     }
 }
@@ -319,12 +335,12 @@ pub(crate) fn reformat_all(ta: &mut Area, fenced: &[bool]) {
     let cursor = ta.cursor();
     let mut row = 0;
     while row < ta.lines().len() {
-        let Some(span) =
-            span_at(ta.lines(), row).filter(|s| !fenced.get(s.start).copied().unwrap_or(false))
-        else {
+        let Some(span) = span_at(ta.lines(), row).filter(|s| !is_fenced(fenced, s.start)) else {
             row += 1;
             continue;
         };
+        // The cursor's table is reformatted last, by `reformat_at_cursor`,
+        // which keeps the spaces typed after a cell's text.
         let end = if (span.start..=span.end).contains(&cursor.0) {
             span.end
         } else if let Some(table) = Table::parse(&ta.lines()[span.start..=span.end]) {
@@ -336,10 +352,14 @@ pub(crate) fn reformat_all(ta: &mut Area, fenced: &[bool]) {
         };
         row = end + 1;
     }
-    ta.move_cursor(CursorMove::Jump(cursor.0 as u16, cursor.1 as u16));
-    if !fenced.get(cursor.0).copied().unwrap_or(false) {
+    jump(ta, cursor.0, cursor.1);
+    if !is_fenced(fenced, cursor.0) {
         reformat_at_cursor(ta);
     }
+}
+
+fn is_fenced(fenced: &[bool], row: usize) -> bool {
+    fenced.get(row).copied().unwrap_or(false)
 }
 
 /// Rewrite the text of the cell under the cursor (not the delimiter row, not an
@@ -360,11 +380,7 @@ pub(crate) fn map_cell_text(ta: &mut Area, f: impl FnOnce(&str) -> Option<String
         ta,
         ctx.span,
         &ctx.table,
-        Target {
-            line: ctx.line,
-            cell: ctx.cell,
-            off: END,
-        },
+        Target::cell_end(ctx.line, ctx.cell),
     );
     true
 }
@@ -373,10 +389,10 @@ pub(crate) fn map_cell_text(ta: &mut Area, f: impl FnOnce(&str) -> Option<String
 /// table ends the description (a blank line keeps following text out of the table).
 fn leave_below(ta: &mut Area, span: Span) {
     if span.end + 1 < ta.lines().len() {
-        ta.move_cursor(CursorMove::Jump((span.end + 1) as u16, 0));
+        jump(ta, span.end + 1, 0);
     } else {
         let len = ta.lines()[span.end].chars().count();
-        ta.move_cursor(CursorMove::Jump(span.end as u16, len as u16));
+        jump(ta, span.end, len);
         ta.insert_newline();
         ta.insert_newline();
     }
@@ -415,30 +431,18 @@ pub(crate) fn tab(ta: &mut Area, backwards: bool) -> bool {
             ta,
             ctx.span,
             &ctx.table,
-            Target {
-                line: line_of_row(row),
-                cell,
-                off: END,
-            },
+            Target::cell_end(line_of_row(row), cell),
         );
     });
     true
 }
 
+/// Reformat the table and put the cursor at the end of the line above it (if any).
 fn leave_above(ta: &mut Area, span: Span, table: &Table) {
-    put(
-        ta,
-        span,
-        table,
-        Target {
-            line: 0,
-            cell: 0,
-            off: END,
-        },
-    );
+    put(ta, span, table, Target::cell_end(0, 0));
     if span.start > 0 {
         let len = ta.lines()[span.start - 1].chars().count();
-        ta.move_cursor(CursorMove::Jump((span.start - 1) as u16, len as u16));
+        jump(ta, span.start - 1, len);
     }
 }
 
@@ -446,39 +450,25 @@ fn leave_above(ta: &mut Area, span: Span, table: &Table) {
 /// On a lone `| header |` line it turns the line into a table.
 /// Returns whether it handled the key.
 pub(crate) fn enter(ta: &mut Area) -> bool {
-    if let Some(ctx) = context(ta) {
-        grouped(ta, None, |ta| {
-            let row = ctx.row();
-            if row + 1 < ctx.table.rows.len() {
-                put(
-                    ta,
-                    ctx.span,
-                    &ctx.table,
-                    Target {
-                        line: line_of_row(row + 1),
-                        cell: ctx.cell,
-                        off: END,
-                    },
-                );
-            } else {
-                let span = put(
-                    ta,
-                    ctx.span,
-                    &ctx.table,
-                    Target {
-                        line: ctx.line,
-                        cell: ctx.cell,
-                        off: END,
-                    },
-                );
-                leave_below(ta, span);
-            }
-        });
-        return true;
-    }
-    header_to_table(ta)
+    let Some(ctx) = context(ta) else {
+        return header_to_table(ta);
+    };
+    grouped(ta, None, |ta| {
+        let row = ctx.row();
+        if row + 1 < ctx.table.rows.len() {
+            let below = Target::cell_end(line_of_row(row + 1), ctx.cell);
+            put(ta, ctx.span, &ctx.table, below);
+        } else {
+            let here = Target::cell_end(ctx.line, ctx.cell);
+            let span = put(ta, ctx.span, &ctx.table, here);
+            leave_below(ta, span);
+        }
+    });
+    true
 }
 
+/// A lone `| a | b |` line (no pipe line below) becomes the header of a new
+/// table, cursor in its first body cell. Returns whether it did.
 fn header_to_table(ta: &mut Area) -> bool {
     let (row, _) = ta.cursor();
     let lines = ta.lines();
@@ -498,6 +488,7 @@ fn header_to_table(ta: &mut Area) -> bool {
         .collect();
     let indent: String = chars.iter().take_while(|c| c.is_whitespace()).collect();
     let table = Table::from_header(&indent, header);
+    let first_body_cell = Target::cell_end(line_of_row(1), 0);
     grouped(ta, None, |ta| {
         put(
             ta,
@@ -506,11 +497,7 @@ fn header_to_table(ta: &mut Area) -> bool {
                 end: row,
             },
             &table,
-            Target {
-                line: 2,
-                cell: 0,
-                off: END,
-            },
+            first_body_cell,
         );
     });
     true
@@ -530,21 +517,15 @@ pub(crate) fn insert_skeleton(ta: &mut Area) {
             text.push('\n');
         }
         let table_row = if on_blank {
-            ta.move_cursor(CursorMove::Jump(row as u16, 0));
+            jump(ta, row, 0);
             row
         } else {
-            ta.move_cursor(CursorMove::Jump(
-                row as u16,
-                lines[row].chars().count() as u16,
-            ));
+            jump(ta, row, lines[row].chars().count());
             text.insert_str(0, "\n\n");
             row + 2
         };
         ta.insert_str(text);
-        ta.move_cursor(CursorMove::Jump(
-            table_row as u16,
-            rendered.text_starts[0][0] as u16,
-        ));
+        jump(ta, table_row, rendered.text_starts[0][0]);
     });
 }
 
@@ -581,11 +562,8 @@ pub(crate) fn run_op(ta: &mut Area, op: TableOp) -> Option<String> {
             }
             Edit::Place(n) => {
                 let target = match (moves_row, op) {
-                    (true, _) => Target {
-                        line: line_of_row(n),
-                        cell,
-                        off: END,
-                    },
+                    (true, _) => Target::cell_end(line_of_row(n), cell),
+                    // The cursor follows its cell to the mirrored position.
                     (false, TableOp::Transpose) => Target {
                         line: line_of_row(cell),
                         cell: row,
@@ -596,11 +574,7 @@ pub(crate) fn run_op(ta: &mut Area, op: TableOp) -> Option<String> {
                         cell,
                         off: ctx.off,
                     },
-                    (false, _) => Target {
-                        line: ctx.line,
-                        cell: n,
-                        off: END,
-                    },
+                    (false, _) => Target::cell_end(ctx.line, n),
                 };
                 put(ta, ctx.span, &ctx.table, target);
                 None
@@ -612,7 +586,7 @@ pub(crate) fn run_op(ta: &mut Area, op: TableOp) -> Option<String> {
 fn remove_table(ta: &mut Area, span: Span) {
     replace_lines(ta, span, &[]);
     let row = span.start.min(ta.lines().len() - 1);
-    ta.move_cursor(CursorMove::Jump(row as u16, 0));
+    jump(ta, row, 0);
 }
 
 #[cfg(test)]

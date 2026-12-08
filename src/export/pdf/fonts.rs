@@ -8,22 +8,22 @@ use skrifa::{FontRef, MetadataProvider};
 use crate::export::Theme;
 use crate::export::blocks::Style;
 
-pub(super) static SANS: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans.ttf");
-pub(super) static BOLD: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans-Bold.ttf");
-pub(super) static BOLD_OBLIQUE: &[u8] =
-    include_bytes!("../../../assets/fonts/DejaVuSans-BoldOblique.ttf");
-pub(super) static OBLIQUE: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans-Oblique.ttf");
-pub(super) static MONO: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSansMono.ttf");
+static SANS: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans.ttf");
+static BOLD: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans-Bold.ttf");
+static BOLD_OBLIQUE: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans-BoldOblique.ttf");
+static OBLIQUE: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSans-Oblique.ttf");
+static MONO: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSansMono.ttf");
 
+/// A bundled font: embedded into the PDF, and measured with its metrics.
 pub(super) struct Face {
     pub(super) pdf: Font,
-    pub(super) charmap: Charmap<'static>,
-    pub(super) metrics: GlyphMetrics<'static>,
-    pub(super) units_per_em: f32,
+    charmap: Charmap<'static>,
+    metrics: GlyphMetrics<'static>,
+    units_per_em: f32,
 }
 
 impl Face {
-    pub(super) fn new(data: &'static [u8]) -> anyhow::Result<Self> {
+    fn new(data: &'static [u8]) -> anyhow::Result<Self> {
         let font = FontRef::new(data).context("bundled font is unreadable")?;
         Ok(Self {
             pdf: Font::new(data.into(), 0).ok_or_else(|| anyhow!("bundled font is unusable"))?,
@@ -36,6 +36,7 @@ impl Face {
         })
     }
 
+    /// Advance width of `c` at `size`; a character without a glyph has none.
     pub(super) fn advance(&self, c: char, size: f32) -> f32 {
         self.charmap
             .map(c)
@@ -47,16 +48,20 @@ impl Face {
         text.chars().map(|c| self.advance(c, size)).sum()
     }
 
+    /// `text` as it can be drawn in this face: invisible format characters
+    /// and controls dropped, characters without a glyph as `?` (PDF/A forbids
+    /// `.notdef`).
     pub(super) fn clean(&self, text: &str) -> String {
         // Tabs are expanded before text gets here (`crate::tabs`, ADR-0030):
         // a column-less rule here would disagree with the other views.
         debug_assert!(!text.contains('\t'), "unexpanded tab in PDF text: {text:?}");
         text.chars()
-            .flat_map(|c| match c {
-                '\u{200B}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}' => Vec::new(),
-                c if c.is_control() => Vec::new(),
-                c if self.charmap.map(c).is_some() => vec![c],
-                _ => vec!['?'],
+            .filter_map(|c| match c {
+                // Zero-width space and joiner, text/emoji variation selectors.
+                '\u{200B}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}' => None,
+                c if c.is_control() => None,
+                c if self.charmap.map(c).is_some() => Some(c),
+                _ => Some('?'),
             })
             .collect()
     }
@@ -88,10 +93,12 @@ impl Fonts {
         })
     }
 
+    /// The monochrome theme (not the monospace face).
     pub(super) fn mono_theme(&self) -> bool {
         self.theme == Theme::Mono
     }
 
+    /// The face text of `style` is set in.
     pub(super) fn face(&self, style: Style) -> &Face {
         if style.code {
             &self.mono

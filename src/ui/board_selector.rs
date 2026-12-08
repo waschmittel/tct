@@ -7,6 +7,11 @@ use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 use crate::app::{App, AppMode};
 use crate::insert::InsertSurface;
 
+use super::widgets::text_field;
+
+/// Width of the board-name input popup.
+const INPUT_POPUP_WIDTH: u16 = 40;
+
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     let chunks = Layout::vertical([
         Constraint::Length(3),
@@ -43,18 +48,12 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                let board_color = b.accent_color.to_ratatui_color();
-                let style = if i == app.selected_board_idx {
-                    Style::default()
-                        .fg(board_color)
-                        .add_modifier(Modifier::BOLD)
+                let selected = i == app.selected_board_idx;
+                let style = Style::default().fg(b.accent_color.to_ratatui_color());
+                let (style, prefix) = if selected {
+                    (style.add_modifier(Modifier::BOLD), ">")
                 } else {
-                    Style::default().fg(board_color)
-                };
-                let prefix = if i == app.selected_board_idx {
-                    ">"
-                } else {
-                    " "
+                    (style, " ")
                 };
                 ListItem::new(Line::from(Span::styled(
                     format!("{prefix} {}", b.name),
@@ -78,43 +77,17 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         && handler.surface() == InsertSurface::BoardSelector
         && let (Some(buf), Some(cursor)) = (handler.line_buffer(), handler.line_cursor())
     {
-        render_input_dialog(frame, area, handler.title(), buf, cursor);
+        let width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
+        text_field::render_popup(
+            frame,
+            area,
+            width,
+            handler.title(),
+            buf,
+            cursor,
+            Color::Cyan,
+        );
     }
 
     super::status_bar::render(frame, chunks[2], app);
-}
-
-fn render_input_dialog(frame: &mut Frame, area: Rect, title: &str, input: &str, cursor: usize) {
-    let width = 40u16.min(area.width.saturating_sub(4));
-    let height = 3u16;
-    let x = (area.width.saturating_sub(width)) / 2 + area.x;
-    let y = (area.height.saturating_sub(height)) / 2 + area.y;
-    let dialog_area = Rect::new(x, y, width, height);
-
-    frame.render_widget(ratatui::widgets::Clear, dialog_area);
-
-    let block = Block::default()
-        .title(format!(" {title} "))
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan));
-    let inner = block.inner(dialog_area);
-    frame.render_widget(block, dialog_area);
-
-    let visible_w = inner.width as usize;
-    let cursor_char_idx = input[..cursor].chars().count();
-    let scroll = if cursor_char_idx >= visible_w {
-        cursor_char_idx - visible_w + 1
-    } else {
-        0
-    };
-
-    let visible: String = input.chars().skip(scroll).take(visible_w).collect();
-    let text = Paragraph::new(Line::from(Span::raw(visible)));
-    frame.render_widget(text, inner);
-
-    let cx = inner.x + (cursor_char_idx - scroll) as u16;
-    let cy = inner.y;
-    if cx < inner.x + inner.width {
-        frame.set_cursor_position((cx, cy));
-    }
 }

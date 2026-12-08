@@ -78,3 +78,11 @@ fn renumbering_is_idempotent() {
     renumber_all(&mut e.input.textarea);
     assert_eq!(editor_lines(&e), once);
 }
+
+#[test]
+fn renumbering_after_a_multibyte_indent_rewrites_only_the_number() {
+    // U+00A0 is one char (cursor column) but two bytes.
+    let mut e = make_editor("\u{a0}\u{a0}1. a\n\u{a0}\u{a0}5. b");
+    renumber_all(&mut e.input.textarea);
+    assert_eq!(editor_lines(&e), ["\u{a0}\u{a0}1. a", "\u{a0}\u{a0}2. b"]);
+}

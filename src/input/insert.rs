@@ -6,115 +6,43 @@
 
 use crossterm::event::KeyEvent;
 
-use crate::app::App;
+use crate::app::{App, AppMode};
+use crate::board_directory;
+use crate::command::Command;
 use crate::insert::{InsertOutcome, InsertSideEffect};
 use crate::model::id::CardId;
 
-/// Title of a card on the loaded board, for status messages.
-fn card_title(app: &App, card_id: &CardId) -> String {
-    app.board()
-        .and_then(|b| b.cards.get(card_id))
-        .map(|c| c.title.clone())
-        .unwrap_or_else(|| "card".into())
-}
-
 pub fn handle_paste(app: &mut App, text: &str) -> anyhow::Result<()> {
-    let mut handler = match app.insert.take() {
-        Some(h) => h,
-        None => return Ok(()),
+    let Some(mut handler) = app.insert.take() else {
+        return Ok(());
     };
-    let outcome = handler.handle_paste(text);
+    handler.handle_paste(text);
     app.insert = Some(handler);
-    if let InsertOutcome::Stay = outcome {}
     Ok(())
 }
 
 pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
-    // Move the handler out so it can be `&mut` while we borrow `board`.
-    let mut handler = match app.insert.take() {
-        Some(h) => h,
-        None => return Ok(()),
+    // Move the handler out so it can be borrowed mutably alongside the board.
+    let Some(mut handler) = app.insert.take() else {
+        return Ok(());
     };
     let outcome = handler.handle_key(key, app.board());
     app.insert = Some(handler);
 
     match outcome {
         InsertOutcome::Stay => {}
-        InsertOutcome::StayWithStatus(status) => match status {
-            Some(msg) => app.set_status(msg),
-            None => app.status_message = None,
-        },
-        InsertOutcome::Cancel => {
-            app.cancel_insert();
-        }
-        InsertOutcome::CancelWithStatus(msg) => {
-            app.set_status(msg);
-        }
-        InsertOutcome::Save(cmd) => {
-            let status = match &cmd {
-                crate::command::Command::EditCardDescription { card_id, .. } => Some(format!(
-                    "Saved description of '{}'",
-                    card_title(app, card_id)
-                )),
-                _ => None,
-            };
-            app.apply(cmd)?;
-            if let Some(s) = status {
-                app.set_status(s);
-            }
-        }
+        InsertOutcome::StayWithStatus(Some(msg)) => app.set_status(msg),
+        InsertOutcome::StayWithStatus(None) => app.status_message = None,
+        InsertOutcome::Cancel => app.cancel_insert(),
+        InsertOutcome::Save(cmd) => apply_and_report(app, cmd)?,
         InsertOutcome::Confirm(cmd) => {
-            // Card title changes need a status update for the user.
-            let status = match &cmd {
-                crate::command::Command::AddCard { title, .. } => {
-                    Some(format!("Added card '{title}'"))
-                }
-                crate::command::Command::AddList { name } => Some(format!("Added list '{name}'")),
-                crate::command::Command::RenameList { name, .. } => {
-                    Some(format!("Renamed list to '{name}'"))
-                }
-                crate::command::Command::EditCardTitle { title, .. } => {
-                    Some(format!("Renamed card to '{title}'"))
-                }
-                crate::command::Command::SetDueDate { card_id, date } => Some(format!(
-                    "Due date of '{}' set to {date}",
-                    card_title(app, card_id)
-                )),
-                crate::command::Command::ClearDueDate { card_id } => Some(format!(
-                    "Cleared due date of '{}'",
-                    card_title(app, card_id)
-                )),
-                crate::command::Command::EditCardDescription { card_id, .. } => Some(format!(
-                    "Saved description of '{}'",
-                    card_title(app, card_id)
-                )),
-                crate::command::Command::AddChecklistItem { text, .. } => {
-                    Some(format!("Added item '{text}'"))
-                }
-                crate::command::Command::EditChecklistItem { text, .. } => {
-                    Some(format!("Saved item '{text}'"))
-                }
-                _ => None,
-            };
             // Selection-follow for Add* commands happens inside
             // BoardEditor::apply.
-            app.apply(cmd)?;
-            if let Some(s) = status {
-                app.set_status(s);
-            }
+            apply_and_report(app, cmd)?;
             app.cancel_insert();
         }
         InsertOutcome::ConfirmAndOpenDialog(cmd, dialog) => {
-            let status = match &cmd {
-                crate::command::Command::DefineLabel { name, .. } => {
-                    Some(format!("Created label '{name}'"))
-                }
-                _ => None,
-            };
-            app.apply(cmd)?;
-            if let Some(s) = status {
-                app.set_status(s);
-            }
+            apply_and_report(app, cmd)?;
             app.insert = None;
             app.open_dialog(dialog);
         }
@@ -122,31 +50,69 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
             app.insert = None;
             app.open_dialog(dialog);
         }
-        InsertOutcome::OpenDialogOverInsert(dialog) => {
-            app.open_dialog_over_insert(dialog);
-        }
-        InsertOutcome::ConfirmSideEffect(eff) => {
-            apply_side_effect(app, *eff)?;
+        InsertOutcome::OpenDialogOverInsert(dialog) => app.open_dialog_over_insert(dialog),
+        InsertOutcome::ConfirmSideEffect(effect) => {
+            apply_side_effect(app, *effect)?;
             app.cancel_insert();
         }
-        InsertOutcome::Help => {
-            // Handler stays alive on `app.insert`; Help-Esc returns to it.
-            app.mode = crate::app::AppMode::Help;
-        }
+        // The handler stays alive on `app.insert`; Help-Esc returns to it.
+        InsertOutcome::Help => app.mode = AppMode::Help,
     }
     Ok(())
 }
 
-fn apply_side_effect(app: &mut App, eff: InsertSideEffect) -> anyhow::Result<()> {
-    match eff {
+/// Applies an insert's command and toasts what it did.
+fn apply_and_report(app: &mut App, cmd: Command) -> anyhow::Result<()> {
+    let status = status_for(app, &cmd);
+    app.apply(cmd)?;
+    if let Some(status) = status {
+        app.set_status(status);
+    }
+    Ok(())
+}
+
+/// The toast for a command an insert handler confirmed; `None` for commands
+/// without one.
+fn status_for(app: &App, cmd: &Command) -> Option<String> {
+    let status = match cmd {
+        Command::AddCard { title, .. } => format!("Added card '{title}'"),
+        Command::EditCardTitle { title, .. } => format!("Renamed card to '{title}'"),
+        Command::EditCardDescription { card_id, .. } => {
+            format!("Saved description of '{}'", card_title(app, card_id))
+        }
+        Command::SetDueDate { card_id, date } => {
+            format!("Due date of '{}' set to {date}", card_title(app, card_id))
+        }
+        Command::ClearDueDate { card_id } => {
+            format!("Cleared due date of '{}'", card_title(app, card_id))
+        }
+        Command::AddChecklistItem { text, .. } => format!("Added item '{text}'"),
+        Command::EditChecklistItem { text, .. } => format!("Saved item '{text}'"),
+        Command::AddList { name } => format!("Added list '{name}'"),
+        Command::RenameList { name, .. } => format!("Renamed list to '{name}'"),
+        Command::DefineLabel { name, .. } => format!("Created label '{name}'"),
+        _ => return None,
+    };
+    Some(status)
+}
+
+/// Title of a card on the loaded board, for status messages.
+fn card_title(app: &App, card_id: &CardId) -> String {
+    app.board()
+        .and_then(|b| b.cards.get(card_id))
+        .map_or_else(|| "card".into(), |c| c.title.clone())
+}
+
+fn apply_side_effect(app: &mut App, effect: InsertSideEffect) -> anyhow::Result<()> {
+    match effect {
         InsertSideEffect::CreateBoard { name } => {
-            let meta = crate::board_directory::create(name)?;
+            let meta = board_directory::create(name)?;
             app.reload_boards()?;
             app.set_status(format!("Created board '{}'", meta.name));
         }
         InsertSideEffect::RenameSelectedBoard { new_name } => {
-            if let Some(board) = app.boards.get_mut(app.selected_board_idx) {
-                board.name = crate::board_directory::rename(&board.id, new_name)?;
+            if let Some(board) = app.selected_board_mut() {
+                board.name = board_directory::rename(&board.id, new_name)?;
                 let status = format!("Renamed board to '{}'", board.name);
                 app.set_status(status);
             }

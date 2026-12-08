@@ -300,6 +300,18 @@ fn fenced_code_is_not_normalized_on_save() {
 }
 
 #[test]
+fn tilde_and_indented_fences_are_text_on_save_as_in_the_read_view() {
+    // Only a line starting with ``` fences code (`code_fence`); the read view
+    // shows these as text, so the editor normalizes them as text too.
+    let mut e = make_editor("~~~\n5. a\n9. b\n~~~\n  ```\n3. c\n7. d\n  ```");
+    cursor_at(&mut e, 7, 5);
+    plain(&mut e, 'x');
+    let body = save_text(&mut e);
+    assert!(body.contains("5. a\n6. b"), "{body}");
+    assert!(body.contains("3. c\n4. d"), "{body}");
+}
+
+#[test]
 fn untouched_text_is_not_normalized_or_saved() {
     let mut e = make_editor("5. a\n9. b");
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Stay));

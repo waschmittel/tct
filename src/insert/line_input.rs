@@ -49,11 +49,9 @@ impl LineInput {
             KeyCode::Esc => LineKey::Cancel,
             KeyCode::Enter => LineKey::Confirm,
             KeyCode::Backspace => {
-                if self.cursor > 0
-                    && let Some((idx, _)) = self.buffer[..self.cursor].char_indices().last()
-                {
-                    self.buffer.remove(idx);
-                    self.cursor = idx;
+                if let Some(prev) = self.prev_char_start() {
+                    self.buffer.remove(prev);
+                    self.cursor = prev;
                 }
                 LineKey::Edited
             }
@@ -62,17 +60,13 @@ impl LineInput {
                 LineKey::Edited
             }
             KeyCode::Left => {
-                if self.cursor > 0
-                    && let Some((idx, _)) = self.buffer[..self.cursor].char_indices().last()
-                {
-                    self.cursor = idx;
+                if let Some(prev) = self.prev_char_start() {
+                    self.cursor = prev;
                 }
                 LineKey::Edited
             }
             KeyCode::Right => {
-                if self.cursor < self.buffer.len()
-                    && let Some(c) = self.buffer[self.cursor..].chars().next()
-                {
+                if let Some(c) = self.buffer[self.cursor..].chars().next() {
                     self.cursor += c.len_utf8();
                 }
                 LineKey::Edited
@@ -110,6 +104,14 @@ impl LineInput {
     pub fn trimmed(&self) -> String {
         self.buffer.trim().to_string()
     }
+
+    /// Byte offset of the char before the cursor, if any.
+    fn prev_char_start(&self) -> Option<usize> {
+        self.buffer[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(idx, _)| idx)
+    }
 }
 
 /// Returns true if either Ctrl or macOS Cmd (Super) is held.
@@ -120,7 +122,6 @@ pub fn has_ctrl_or_cmd(modifiers: KeyModifiers) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn k(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::empty())

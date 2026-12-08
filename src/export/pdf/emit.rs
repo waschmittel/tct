@@ -12,6 +12,8 @@ use super::*;
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 
+/// The laid-out `pages` as a PDF/A-2b document, with each page's header and
+/// footer, and the card's metadata (`labels` become its keywords).
 pub(super) fn emit(
     pages: &[Vec<Op>],
     fonts: &Fonts,
@@ -30,15 +32,9 @@ pub(super) fn emit(
         configuration,
         ..SerializeSettings::default()
     });
+    let location = format!("{} › {}", board.name, list);
     let mut metadata = Metadata::new()
-        .creation_date(
-            krilla::metadata::DateTime::new(now.year() as u16)
-                .month(now.month() as u8)
-                .day(now.day() as u8)
-                .hour(now.hour() as u8)
-                .minute(now.minute() as u8)
-                .second(now.second() as u8),
-        )
+        .creation_date(pdf_date(now))
         .title(card.title.clone())
         .creator("tct".to_string())
         .producer(format!("tct {version}"))
@@ -49,18 +45,14 @@ pub(super) fn emit(
     document.set_metadata(metadata);
 
     let total = pages.len();
-    let created = format!("{} {}", Lang::of(card).label(Label::Status), stamp(now));
-    let location = format!("{} › {}", board.name, list);
+    let status = format!("{} {}", Lang::of(card).label(Label::Status), stamp(now));
     for (n, ops) in pages.iter().enumerate() {
         let mut page = document.start_page_with(
             PageSettings::from_wh(PAGE_W, PAGE_H).ok_or_else(|| anyhow!("invalid page size"))?,
         );
         let mut surface = page.surface();
-        for op in ops {
-            draw_op(&mut surface, fonts, op)?;
-        }
-        let chrome = page_chrome(fonts, card, &location, &created, n, total);
-        for op in &chrome {
+        let chrome = page_chrome(fonts, card, &location, &status, n, total);
+        for op in ops.iter().chain(&chrome) {
             draw_op(&mut surface, fonts, op)?;
         }
         surface.finish();
@@ -71,15 +63,36 @@ pub(super) fn emit(
         .map_err(|e| anyhow!("PDF generation failed: {e:?}"))
 }
 
-pub(super) fn paint((r, g, b): Rgb) -> krilla::paint::Paint {
-    krilla::color::rgb::Color::new(r, g, b).into()
+fn pdf_date(t: chrono::DateTime<chrono::Utc>) -> krilla::metadata::DateTime {
+    krilla::metadata::DateTime::new(t.year() as u16)
+        .month(t.month() as u8)
+        .day(t.day() as u8)
+        .hour(t.hour() as u8)
+        .minute(t.minute() as u8)
+        .second(t.second() as u8)
 }
 
-pub(super) fn draw_op(
-    surface: &mut krilla::surface::Surface,
-    fonts: &Fonts,
-    op: &Op,
-) -> anyhow::Result<()> {
+/// Line width of rectangle outlines (mono label chips, checkboxes).
+const OUTLINE_WIDTH: f32 = 0.6;
+/// Octicons are drawn on a 16 × 16 grid.
+const OCTICON_GRID: f64 = 16.0;
+
+fn fill((r, g, b): Rgb) -> Fill {
+    Fill {
+        paint: krilla::color::rgb::Color::new(r, g, b).into(),
+        ..Fill::default()
+    }
+}
+
+fn stroke((r, g, b): Rgb, width: f32) -> Stroke {
+    Stroke {
+        paint: krilla::color::rgb::Color::new(r, g, b).into(),
+        width,
+        ..Stroke::default()
+    }
+}
+
+fn draw_op(surface: &mut krilla::surface::Surface, fonts: &Fonts, op: &Op) -> anyhow::Result<()> {
     match op {
         Op::Text {
             x,
@@ -90,10 +103,7 @@ pub(super) fn draw_op(
             color,
         } => {
             surface.set_stroke(None);
-            surface.set_fill(Some(Fill {
-                paint: paint(*color),
-                ..Fill::default()
-            }));
+            surface.set_fill(Some(fill(*color)));
             surface.draw_text(
                 Point::from_xy(*x, *y),
                 fonts.face(*style).pdf.clone(),
@@ -108,8 +118,8 @@ pub(super) fn draw_op(
             y,
             w,
             h,
-            fill,
-            stroke,
+            fill: fill_color,
+            stroke: stroke_color,
         } => {
             let rect =
                 Rect::from_xywh(*x, *y, *w, *h).ok_or_else(|| anyhow!("degenerate rectangle"))?;
@@ -118,15 +128,8 @@ pub(super) fn draw_op(
             let path = path
                 .finish()
                 .ok_or_else(|| anyhow!("degenerate rectangle"))?;
-            surface.set_fill(fill.map(|c| Fill {
-                paint: paint(c),
-                ..Fill::default()
-            }));
-            surface.set_stroke(stroke.map(|c| Stroke {
-                paint: paint(c),
-                width: 0.6,
-                ..Stroke::default()
-            }));
+            surface.set_fill(fill_color.map(fill));
+            surface.set_stroke(stroke_color.map(|c| stroke(c, OUTLINE_WIDTH)));
             surface.draw_path(&path);
         }
         Op::Icon {
@@ -136,29 +139,9 @@ pub(super) fn draw_op(
             size,
             color,
         } => {
-            let svg = kurbo::BezPath::from_svg(kind.octicon_path())
-                .context("bundled icon is unusable")?;
-            let k = f64::from(*size) / 16.0;
-            let (ox, oy) = (f64::from(*x), f64::from(*y));
-            let p = |pt: kurbo::Point| ((ox + pt.x * k) as f32, (oy + pt.y * k) as f32);
-            let mut path = PathBuilder::new();
-            for el in svg.elements() {
-                match *el {
-                    kurbo::PathEl::MoveTo(a) => path.move_to(p(a).0, p(a).1),
-                    kurbo::PathEl::LineTo(a) => path.line_to(p(a).0, p(a).1),
-                    kurbo::PathEl::QuadTo(a, b) => path.quad_to(p(a).0, p(a).1, p(b).0, p(b).1),
-                    kurbo::PathEl::CurveTo(a, b, c) => {
-                        path.cubic_to(p(a).0, p(a).1, p(b).0, p(b).1, p(c).0, p(c).1)
-                    }
-                    kurbo::PathEl::ClosePath => path.close(),
-                }
-            }
-            let path = path.finish().ok_or_else(|| anyhow!("degenerate icon"))?;
+            let path = icon_path(*kind, *x, *y, *size)?;
             surface.set_stroke(None);
-            surface.set_fill(Some(Fill {
-                paint: paint(*color),
-                ..Fill::default()
-            }));
+            surface.set_fill(Some(fill(*color)));
             surface.draw_path(&path);
         }
         Op::Line {
@@ -174,13 +157,40 @@ pub(super) fn draw_op(
             path.line_to(*x2, *y2);
             let path = path.finish().ok_or_else(|| anyhow!("degenerate line"))?;
             surface.set_fill(None);
-            surface.set_stroke(Some(Stroke {
-                paint: paint(*color),
-                width: *width,
-                ..Stroke::default()
-            }));
+            surface.set_stroke(Some(stroke(*color, *width)));
             surface.draw_path(&path);
         }
     }
     Ok(())
+}
+
+/// The Octicon of `kind`, scaled into the `size` square at (`x`, `y`).
+fn icon_path(kind: Alert, x: f32, y: f32, size: f32) -> anyhow::Result<krilla::geom::Path> {
+    let svg = kurbo::BezPath::from_svg(kind.octicon_path()).context("bundled icon is unusable")?;
+    let scale = f64::from(size) / OCTICON_GRID;
+    let (ox, oy) = (f64::from(x), f64::from(y));
+    let place = |pt: kurbo::Point| ((ox + pt.x * scale) as f32, (oy + pt.y * scale) as f32);
+    let mut path = PathBuilder::new();
+    for el in svg.elements() {
+        match *el {
+            kurbo::PathEl::MoveTo(a) => {
+                let (ax, ay) = place(a);
+                path.move_to(ax, ay);
+            }
+            kurbo::PathEl::LineTo(a) => {
+                let (ax, ay) = place(a);
+                path.line_to(ax, ay);
+            }
+            kurbo::PathEl::QuadTo(a, b) => {
+                let ((ax, ay), (bx, by)) = (place(a), place(b));
+                path.quad_to(ax, ay, bx, by);
+            }
+            kurbo::PathEl::CurveTo(a, b, c) => {
+                let ((ax, ay), (bx, by), (cx, cy)) = (place(a), place(b), place(c));
+                path.cubic_to(ax, ay, bx, by, cx, cy);
+            }
+            kurbo::PathEl::ClosePath => path.close(),
+        }
+    }
+    path.finish().ok_or_else(|| anyhow!("degenerate icon"))
 }

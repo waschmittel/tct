@@ -83,17 +83,17 @@ pub fn split_cells(line: &str) -> Vec<RawCell> {
     };
     let mut cells = Vec::new();
     let mut start = i;
-    let mut j = i;
-    while j < chars.len() {
-        match chars[j] {
-            '\\' => j += 1,
+    while i < chars.len() {
+        match chars[i] {
+            // An escaped char (`\|`) never splits.
+            '\\' => i += 1,
             '|' => {
-                cells.push(cell(start, j));
-                start = j + 1;
+                cells.push(cell(start, i));
+                start = i + 1;
             }
             _ => {}
         }
-        j += 1;
+        i += 1;
     }
     if chars[start.min(chars.len())..]
         .iter()
@@ -258,46 +258,41 @@ impl Table {
                     .max(MIN_WIDTH)
             })
             .collect();
-        let mut lines = Vec::new();
-        let mut text_starts = Vec::new();
+        let mut rendered = Rendered {
+            lines: Vec::new(),
+            text_starts: Vec::new(),
+        };
         for (r, row) in self.rows.iter().enumerate() {
-            let mut line = format!("{}|", self.indent);
-            let mut starts = Vec::new();
-            for (c, text) in row.iter().enumerate() {
-                let gap = widths[c] - UnicodeWidthStr::width(text.as_str());
-                let align = if r == 0 {
-                    Align::Center
-                } else {
-                    self.aligns[c]
-                };
-                let (left, right) = match align {
-                    Align::Right => (gap, 0),
-                    Align::Center => (gap / 2, gap - gap / 2),
-                    _ => (0, gap),
-                };
-                line.push(' ');
-                line.push_str(&" ".repeat(left));
-                starts.push(line.chars().count());
-                line.push_str(text);
-                line.push_str(&" ".repeat(right));
-                line.push_str(" |");
-            }
-            lines.push(line);
-            text_starts.push(starts);
+            // Header cells are always centered.
+            let aligns = self
+                .aligns
+                .iter()
+                .map(|&a| if r == 0 { Align::Center } else { a });
+            let cells = row
+                .iter()
+                .zip(aligns)
+                .zip(&widths)
+                .map(|((text, align), &width)| {
+                    let gap = width - UnicodeWidthStr::width(text.as_str());
+                    let (left, right) = match align {
+                        Align::Right => (gap, 0),
+                        Align::Center => (gap / 2, gap - gap / 2),
+                        Align::Left | Align::None => (0, gap),
+                    };
+                    (left, text.as_str(), right)
+                });
+            rendered.push_line(&self.indent, cells);
             if r == 0 {
-                let mut line = format!("{}|", self.indent);
-                let mut starts = Vec::new();
-                for (align, width) in self.aligns.iter().zip(&widths) {
-                    line.push(' ');
-                    starts.push(line.chars().count());
-                    line.push_str(&delimiter_cell(*align, *width));
-                    line.push_str(" |");
-                }
-                lines.push(line);
-                text_starts.push(starts);
+                let delimiters: Vec<String> = self
+                    .aligns
+                    .iter()
+                    .zip(&widths)
+                    .map(|(&a, &w)| delimiter_cell(a, w))
+                    .collect();
+                rendered.push_line(&self.indent, delimiters.iter().map(|d| (0, d.as_str(), 0)));
             }
         }
-        Rendered { lines, text_starts }
+        rendered
     }
 
     /// Insert an empty body row next to `row`. Nothing goes above the header.
@@ -390,6 +385,29 @@ impl Table {
     }
 }
 
+impl Rendered {
+    /// Append `indent| cell | cell |`, each cell given as (left padding, text,
+    /// right padding), and where each cell's text starts.
+    fn push_line<'a>(
+        &mut self,
+        indent: &str,
+        cells: impl Iterator<Item = (usize, &'a str, usize)>,
+    ) {
+        let mut line = format!("{indent}|");
+        let mut starts = Vec::new();
+        for (left, text, right) in cells {
+            line.push(' ');
+            line.push_str(&" ".repeat(left));
+            starts.push(line.chars().count());
+            line.push_str(text);
+            line.push_str(&" ".repeat(right));
+            line.push_str(" |");
+        }
+        self.lines.push(line);
+        self.text_starts.push(starts);
+    }
+}
+
 fn delimiter_cell(align: Align, width: usize) -> String {
     match align {
         Align::None => "-".repeat(width),
@@ -403,20 +421,18 @@ fn delimiter_cell(align: Align, width: usize) -> String {
 mod tests {
     use super::*;
 
+    fn parse(s: &[&str]) -> Table {
+        Table::parse(&lines(s)).unwrap()
+    }
+
     #[test]
     fn empty_top_left_cell_makes_a_matrix() {
-        let parse = |l: &[&str]| {
-            Table::parse(&l.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
-        };
         assert!(parse(&["|  | a |", "|---|---|", "| r | 1 |"]).is_matrix());
         assert!(!parse(&["| h | a |", "|---|---|", "| r | 1 |"]).is_matrix());
     }
 
     #[test]
     fn transpose_swaps_rows_and_columns_of_a_matrix_only() {
-        let parse = |l: &[&str]| {
-            Table::parse(&l.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
-        };
         let mut t = parse(&["|  | a | b |", "|:-|--:|---|", "| x | 1 | 2 |"]);
         assert_eq!(t.transpose(), Edit::Place(0));
         assert_eq!(t.rows, [["", "x"], ["a", "1"], ["b", "2"]]);
@@ -443,7 +459,7 @@ mod tests {
     }
 
     fn render(s: &[&str]) -> Vec<String> {
-        Table::parse(&lines(s)).unwrap().render().lines
+        parse(s).render().lines
     }
 
     #[test]

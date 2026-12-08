@@ -1,14 +1,13 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::{App, AppMode};
 use crate::command::Command;
-use crate::dialog::{
-    card_history::CardHistory, confirm_clear_due_date::ConfirmClearDueDate,
-    label_manager::LabelManager, label_picker::LabelPicker,
-};
-use crate::insert::{InsertSurface, date_picker::DatePicker, line_editor};
+use crate::export::Theme;
+use crate::insert::{InsertSurface, line_editor};
+use crate::model::id::CardId;
 
 use super::keymap::{self, Binding};
+use super::shared_actions;
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -275,12 +274,14 @@ pub static KEYMAP: &[Binding<Action>] = &[
 ];
 
 pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
-    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    let Some(action) = keymap::lookup(KEYMAP, key.code, shift) else {
-        return Ok(());
-    };
-    run(app, action)
+    match keymap::action_for(KEYMAP, key) {
+        Some(action) => run(app, action),
+        None => Ok(()),
+    }
 }
+
+/// PgUp/PgDn and ←/→ move the description by a single line.
+const SCROLL_LINES: usize = 1;
 
 fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
     match action {
@@ -300,196 +301,144 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
                 editor.detail_item_up();
             }
         }
-        Action::ScrollDown => scroll_description(app, 1, true),
-        Action::ScrollUp => scroll_description(app, 1, false),
+        Action::ScrollDown => scroll_description(app, true),
+        Action::ScrollUp => scroll_description(app, false),
         Action::ReorderItemDown => {
-            if let Some(board) = app.board()
-                && let Some(card_id) = board.current_card_id().cloned()
-                && let Some(card) = board.cards.get(&card_id)
+            if let Some(item) = selected_item(app)
+                && item.idx + 1 < item.count
             {
-                let ii = board.detail_item_idx;
-                if ii + 1 < card.checklist.len() {
-                    app.apply(Command::ReorderChecklistItem {
-                        card_id,
-                        from: ii,
-                        to: ii + 1,
-                    })?;
-                }
+                app.apply(Command::ReorderChecklistItem {
+                    card_id: item.card_id,
+                    from: item.idx,
+                    to: item.idx + 1,
+                })?;
             }
         }
         Action::ReorderItemUp => {
-            if let Some(board) = app.board()
-                && let Some(card_id) = board.current_card_id().cloned()
+            if let Some(item) = selected_item(app)
+                && item.idx > 0
             {
-                let ii = board.detail_item_idx;
-                if ii > 0 {
-                    app.apply(Command::ReorderChecklistItem {
-                        card_id,
-                        from: ii,
-                        to: ii - 1,
-                    })?;
-                }
+                app.apply(Command::ReorderChecklistItem {
+                    card_id: item.card_id,
+                    from: item.idx,
+                    to: item.idx - 1,
+                })?;
             }
         }
         Action::ToggleItem => {
-            if let Some(board) = app.board()
-                && let Some(card_id) = board.current_card_id().cloned()
-                && let Some(card) = board.cards.get(&card_id)
+            if let Some(item) = selected_item(app)
+                && item.exists()
             {
-                let ii = board.detail_item_idx;
-                if ii < card.checklist.len() {
-                    app.apply(Command::ToggleChecklistItem {
-                        card_id,
-                        item_idx: ii,
-                    })?;
-                }
+                app.apply(Command::ToggleChecklistItem {
+                    card_id: item.card_id,
+                    item_idx: item.idx,
+                })?;
             }
         }
         Action::AddItem => {
-            if let Some(card_id) = app.board().and_then(|b| b.current_card_id().cloned()) {
+            if let Some(card_id) = app.board().and_then(|b| b.current_card_id()).cloned() {
                 app.start_insert(Box::new(line_editor::NewChecklistItem::new(card_id)));
             }
         }
         Action::DeleteItem => {
-            if let Some(board) = app.board()
-                && let Some(card_id) = board.current_card_id().cloned()
-                && let Some(card) = board.cards.get(&card_id)
+            if let Some(item) = selected_item(app)
+                && item.exists()
             {
-                let ii = board.detail_item_idx;
-                if ii < card.checklist.len() {
-                    app.apply(Command::RemoveChecklistItem {
-                        card_id,
-                        item_idx: ii,
-                    })?;
-                }
+                app.apply(Command::RemoveChecklistItem {
+                    card_id: item.card_id,
+                    item_idx: item.idx,
+                })?;
             }
         }
         Action::EditItem => {
             if let Some(board) = app.board()
-                && let Some(card_id) = board.current_card_id().cloned()
-                && let Some(card) = board.cards.get(&card_id)
-            {
-                let ii = board.detail_item_idx;
-                if let Some(item) = card.checklist.get(ii) {
-                    let text = item.text.clone();
-                    app.start_insert(Box::new(line_editor::EditChecklistItem::new(
-                        card_id, ii, &text,
-                    )));
-                }
-            }
-        }
-        Action::EditDescription => {
-            if let Some(board) = app.board()
                 && let Some(card) = board.current_card()
+                && let Some(item) = card.checklist.get(board.detail_item_idx)
             {
-                let card = card.clone();
-                app.edit_description(&card);
+                let handler = line_editor::EditChecklistItem::new(
+                    card.id.clone(),
+                    board.detail_item_idx,
+                    &item.text,
+                );
+                app.start_insert(Box::new(handler));
             }
         }
-        Action::EditTitle => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let title = card.title.clone();
-                let card_id = card.id.clone();
-                app.start_insert(Box::new(line_editor::EditCardTitle::new(
-                    card_id, &title, false,
-                )));
-            }
-        }
+        Action::EditDescription => shared_actions::edit_description(app),
+        Action::EditTitle => shared_actions::edit_title(app, InsertSurface::CardDetail),
         Action::CopyDescription => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let desc = card.description.clone();
+            if let Some(card) = app.board().and_then(|b| b.current_card()) {
+                let description = card.description.clone();
                 let what = format!("description of '{}'", card.title);
-                app.copy_to_clipboard(desc, &what);
+                app.copy_to_clipboard(description, &what);
             }
         }
         Action::CopyChecklist => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                if card.checklist.is_empty() {
-                    app.set_status("Checklist is empty".into());
-                } else {
-                    let md = card.checklist_as_markdown();
-                    let what = format!("checklist of '{}'", card.title);
-                    app.copy_to_clipboard(md, &what);
-                }
+            let Some(card) = app.board().and_then(|b| b.current_card()) else {
+                return Ok(());
+            };
+            if card.checklist.is_empty() {
+                app.set_status("Checklist is empty".into());
+            } else {
+                let markdown = card.checklist_as_markdown();
+                let what = format!("checklist of '{}'", card.title);
+                app.copy_to_clipboard(markdown, &what);
             }
         }
-        Action::AssignLabels => {
-            if let Some(board) = app.board()
-                && board.current_card_id().is_some()
-            {
-                app.open_dialog(Box::new(LabelPicker { selected_idx: 0 }));
-            }
-        }
-        Action::ManageLabels => {
-            app.open_dialog(Box::new(LabelManager {
-                selected_idx: 0,
-                from_picker: false,
-            }));
-        }
-        Action::SetDueDate => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let date_str = card
-                    .due_date
-                    .map(|d| d.format("%Y-%m-%d").to_string())
-                    .unwrap_or_default();
-                let card_id = card.id.clone();
-                app.start_insert(Box::new(DatePicker::new(
-                    card_id,
-                    &date_str,
-                    InsertSurface::CardDetail,
-                )));
-            }
-        }
-        Action::ToggleCreatedDate => super::normal::toggle_created_date(app)?,
-        Action::ToggleUpdatedDate => super::normal::toggle_updated_date(app)?,
-        Action::ClearDueDate => {
-            if let Some(board) = app.board()
-                && board.current_card().is_some_and(|c| c.due_date.is_some())
-            {
-                app.open_dialog(Box::new(ConfirmClearDueDate));
-            }
-        }
-        Action::HistoryDialog => {
-            if let Some(board) = app.board()
-                && board.current_card_id().is_some()
-            {
-                app.open_dialog(Box::new(CardHistory::new()));
-            }
-        }
-        Action::ExportPdf => app.open_export_dialog(crate::export::Theme::Mono),
-        Action::ExportPdfColor => app.open_export_dialog(crate::export::Theme::Color),
-        Action::Help => {
-            app.remember_return_mode();
-            app.mode = AppMode::Help;
-        }
-        Action::Quit => {
-            app.should_quit = true;
-        }
+        Action::AssignLabels => shared_actions::open_label_picker(app),
+        Action::ManageLabels => shared_actions::open_label_manager(app),
+        Action::SetDueDate => shared_actions::set_due_date(app, InsertSurface::CardDetail),
+        Action::ClearDueDate => shared_actions::confirm_clear_due_date(app),
+        Action::ToggleCreatedDate => shared_actions::toggle_created_date(app)?,
+        Action::ToggleUpdatedDate => shared_actions::toggle_updated_date(app)?,
+        Action::HistoryDialog => shared_actions::open_card_history(app),
+        Action::ExportPdf => app.open_export_dialog(Theme::Mono),
+        Action::ExportPdfColor => app.open_export_dialog(Theme::Color),
+        Action::Help => shared_actions::open_help(app),
+        Action::Quit => app.should_quit = true,
     }
     Ok(())
 }
 
-fn scroll_description(app: &mut App, step: usize, down: bool) {
-    let max_scroll = app.board().map(|b| b.detail_max_scroll.get()).unwrap_or(0);
+/// The checklist cursor of the open card.
+struct SelectedItem {
+    card_id: CardId,
+    idx: usize,
+    /// Number of items on the card's checklist.
+    count: usize,
+}
+
+impl SelectedItem {
+    /// False on an empty checklist, where the cursor rests on nothing.
+    fn exists(&self) -> bool {
+        self.idx < self.count
+    }
+}
+
+fn selected_item(app: &App) -> Option<SelectedItem> {
+    let board = app.board()?;
+    let card = board.current_card()?;
+    Some(SelectedItem {
+        card_id: card.id.clone(),
+        idx: board.detail_item_idx,
+        count: card.checklist.len(),
+    })
+}
+
+fn scroll_description(app: &mut App, down: bool) {
+    // Only the renderer knows the description's height; it records the
+    // resulting limit for us.
+    let max_scroll = app.board().map_or(0, |b| b.detail_max_scroll.get());
     if let Some(editor) = &mut app.editor {
-        editor.scroll_detail(step, down, max_scroll);
+        editor.scroll_detail(SCROLL_LINES, down, max_scroll);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::app::{App, AppMode};
-    use crate::model::card::{Card, ChecklistItem};
+    use crossterm::event::KeyModifiers;
 
+    use super::*;
+    use crate::model::card::{Card, ChecklistItem};
     use crate::storage::board_store;
     use crate::test_support::with_temp_dir;
 
@@ -497,20 +446,12 @@ mod tests {
         let mut meta = board_store::create_board("Test".into()).unwrap();
         let list = crate::test_support::add_list(&mut meta, "To Do");
         let mut card = Card::new("Card".into());
-        card.checklist = vec![
-            ChecklistItem {
-                text: "a".into(),
+        card.checklist = ["a", "b", "c"]
+            .map(|text| ChecklistItem {
+                text: text.into(),
                 completed: false,
-            },
-            ChecklistItem {
-                text: "b".into(),
-                completed: false,
-            },
-            ChecklistItem {
-                text: "c".into(),
-                completed: false,
-            },
-        ];
+            })
+            .into();
         card.due_date = Some(chrono::NaiveDate::from_ymd_opt(2099, 1, 1).unwrap());
         crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
 
@@ -525,6 +466,12 @@ mod tests {
 
     fn press_shift(app: &mut App, code: KeyCode) {
         handle(app, KeyEvent::new(code, KeyModifiers::SHIFT)).unwrap();
+    }
+
+    /// Through the top-level dispatcher, for keys that reach dialogs.
+    fn dispatch(app: &mut App, c: char) {
+        crate::input::handle_input(app, KeyEvent::new(KeyCode::Char(c), KeyModifiers::empty()))
+            .unwrap();
     }
 
     #[test]
@@ -623,11 +570,7 @@ mod tests {
                     .due_date
                     .is_some()
             );
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Char('y'), KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, 'y');
             let card = app.board().unwrap().current_card().unwrap();
             assert!(card.due_date.is_none());
             // Card history should include "Cleared due date"
@@ -640,11 +583,7 @@ mod tests {
         with_temp_dir(|| {
             let mut app = setup_card_detail();
             press_shift(&mut app, KeyCode::Char('U'));
-            crate::input::handle_input(
-                &mut app,
-                KeyEvent::new(KeyCode::Char('n'), KeyModifiers::empty()),
-            )
-            .unwrap();
+            dispatch(&mut app, 'n');
             assert!(matches!(app.mode, AppMode::CardDetail));
             assert!(
                 app.board()
@@ -710,21 +649,14 @@ mod tests {
         with_temp_dir(|| {
             let mut app = setup_card_detail();
             press_shift(&mut app, KeyCode::Char('U'));
-            let send = |app: &mut App, c| {
-                crate::input::handle_input(
-                    app,
-                    KeyEvent::new(KeyCode::Char(c), KeyModifiers::empty()),
-                )
-                .unwrap()
-            };
-            send(&mut app, 'y');
+            dispatch(&mut app, 'y');
             assert_eq!(
                 app.board().unwrap().current_card().unwrap().history.len(),
                 1
             );
-            send(&mut app, 'h');
-            send(&mut app, 'x');
-            send(&mut app, 'y');
+            dispatch(&mut app, 'h');
+            dispatch(&mut app, 'x');
+            dispatch(&mut app, 'y');
             assert!(matches!(app.mode, AppMode::Dialog));
             assert!(
                 app.board()

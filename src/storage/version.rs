@@ -50,11 +50,11 @@ fn read_version(path: &Path) -> Result<Option<u32>> {
         return Ok(None);
     }
     let raw = read_unlinked(path)?;
-    raw.trim()
-        .parse::<u32>()
+    let raw = raw.trim();
+    raw.parse::<u32>()
         .map(Some)
         .map_err(|_| StorageError::VersionUnreadable {
-            found: raw.trim().to_string(),
+            found: raw.to_string(),
         })
 }
 

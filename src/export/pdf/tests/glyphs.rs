@@ -42,7 +42,7 @@ fn code_of(text: &str) -> String {
     let mut code = String::new();
     let mut fenced = false;
     for line in text.lines() {
-        if line.trim_start().starts_with("```") {
+        if crate::code_fence::is_fence(line) {
             fenced = !fenced;
         } else if fenced {
             code += line;

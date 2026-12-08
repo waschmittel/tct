@@ -11,7 +11,7 @@ use std::time::Duration;
 use notify::RecommendedWatcher;
 use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
 
-/// Collapses the burst of events one save causes (`.tmp` write + rename).
+/// Collapses the burst of events one save causes (temp-file write + rename).
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// What the watcher has seen since the last [`Watcher::poll`].

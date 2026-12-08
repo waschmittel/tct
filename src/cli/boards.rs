@@ -7,15 +7,7 @@ use crate::outln;
 
 pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     if has_flag(args, "--archived") {
-        let boards = board_directory::list_archived()?;
-        if boards.is_empty() {
-            outln!("No archived boards.");
-        } else {
-            outln!("Archived boards ({}):", boards.len());
-            for board in &boards {
-                outln!("  [{}]  {}", board.id, board.name);
-            }
-        }
+        list_archived()?;
     } else if let Some(name) = flag_value(args, "--create") {
         let meta = board_directory::create(name.to_string())?;
         outln!("Created board '{}'.", meta.name);
@@ -32,23 +24,41 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         board_directory::delete(&board.id)?;
         outln!("Permanently deleted board '{}'.", board.name);
     } else {
-        // Default: list active boards
-        let boards = board_directory::list()?;
-        if boards.is_empty() {
-            outln!("No active boards.");
-        } else {
-            outln!("Active boards ({}):", boards.len());
-            for board in &boards {
-                let (lists, total_cards) = board_summary_counts(&board.id);
-                outln!(
-                    "  [{}]  {:<30} {} lists, {} active cards",
-                    board.id,
-                    board.name,
-                    lists,
-                    total_cards
-                );
-            }
-        }
+        list_active()?;
+    }
+    Ok(())
+}
+
+fn list_archived() -> anyhow::Result<()> {
+    let boards = board_directory::list_archived()?;
+    if boards.is_empty() {
+        outln!("No archived boards.");
+        return Ok(());
+    }
+    outln!("Archived boards ({}):", boards.len());
+    for board in &boards {
+        outln!("  [{}]  {}", board.id, board.name);
+    }
+    Ok(())
+}
+
+/// The default: active boards with their list and active card counts.
+fn list_active() -> anyhow::Result<()> {
+    let boards = board_directory::list()?;
+    if boards.is_empty() {
+        outln!("No active boards.");
+        return Ok(());
+    }
+    outln!("Active boards ({}):", boards.len());
+    for board in &boards {
+        let (lists, total_cards) = board_summary_counts(&board.id);
+        outln!(
+            "  [{}]  {:<30} {} lists, {} active cards",
+            board.id,
+            board.name,
+            lists,
+            total_cards
+        );
     }
     Ok(())
 }

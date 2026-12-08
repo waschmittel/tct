@@ -11,21 +11,31 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogBackground, DialogOutcome, DialogSideEffect};
-use crate::app::LoadedBoard;
+use super::label_manager::LabelManager;
+use super::{
+    Dialog, DialogBackground, DialogHelp, DialogOutcome, DialogSideEffect, Follow, common,
+};
+use crate::app::{AppMode, LoadedBoard};
 use crate::command::Command;
 use crate::model::board::NewCardPosition;
 use crate::model::id::LabelId;
 use crate::model::label::{self, LabelColor};
 
-#[allow(dead_code)]
-pub type BoardConfiguration = ColorPicker;
-
 const HUE_STEP: f64 = 5.0;
+/// Saturation / lightness step (both are fractions in `0.0..=1.0`).
 const SL_STEP: f64 = 0.02;
 const BAR_WIDTH: usize = 24;
+/// Width of the field names column.
+const NAME_WIDTH: usize = 11;
+
+/// Rows of the dialog, in order (`ColorPicker::field`).
+const HUE: usize = 0;
+const SATURATION: usize = 1;
+const LIGHTNESS: usize = 2;
+/// Board configuration only.
+const NEW_ITEMS: usize = 3;
 
 /// What the picked color is applied to.
 pub enum ColorTarget {
@@ -44,8 +54,10 @@ pub struct ColorPicker {
     h: f64,
     s: f64,
     l: f64,
+    /// Selected row: [`HUE`], [`SATURATION`], [`LIGHTNESS`] or [`NEW_ITEMS`].
     field: usize,
     target: ColorTarget,
+    /// `Some` for the board configuration, which adds the [`NEW_ITEMS`] row.
     new_card_position: Option<NewCardPosition>,
 }
 
@@ -61,7 +73,7 @@ impl ColorPicker {
             h,
             s,
             l,
-            field: 0,
+            field: HUE,
             target,
             new_card_position,
         }
@@ -88,15 +100,24 @@ impl ColorPicker {
         )
     }
 
-    /// The Label Manager to return to (label target only).
-    fn back_to_manager(&self) -> Option<Box<dyn Dialog>> {
+    fn last_field(&self) -> usize {
+        if self.new_card_position.is_some() {
+            NEW_ITEMS
+        } else {
+            LIGHTNESS
+        }
+    }
+
+    /// Where the dialog goes once applied or cancelled: back to the Board
+    /// Selector, or to the Label Manager it was opened from.
+    fn back(&self) -> Follow {
         match &self.target {
-            ColorTarget::BoardAccent => None,
+            ColorTarget::BoardAccent => Follow::CloseTo(AppMode::BoardSelector),
             ColorTarget::Label {
                 label_idx,
                 from_picker,
                 ..
-            } => Some(Box::new(super::label_manager::LabelManager {
+            } => Follow::Open(Box::new(LabelManager {
                 selected_idx: *label_idx,
                 from_picker: *from_picker,
             })),
@@ -108,226 +129,181 @@ impl ColorPicker {
         LabelColor::Custom { r, g, b }
     }
 
+    /// Applies the picked color (and board configuration) to the target.
+    fn confirm(&self) -> DialogOutcome {
+        let color = self.current_color();
+        match &self.target {
+            ColorTarget::BoardAccent => {
+                DialogOutcome::side_effect(DialogSideEffect::ConfigureSelectedBoard {
+                    color,
+                    new_card_position: self.new_card_position.unwrap_or_default(),
+                })
+                .with_status("Board configuration saved".to_string())
+            }
+            ColorTarget::Label { label_id, .. } => DialogOutcome::apply(Command::SetLabelColor {
+                label_id: label_id.clone(),
+                color,
+            })
+            .with_status(format!("Label color set to {}", color.display_name())),
+        }
+    }
+
+    /// Moves the selected color slider one step; `dir` is `1.0` or `-1.0`.
     fn adjust(&mut self, dir: f64) {
         match self.field {
-            0 => self.h = (self.h + dir * HUE_STEP).rem_euclid(360.0),
-            1 => self.s = (self.s + dir * SL_STEP).clamp(0.0, 1.0),
+            HUE => self.h = (self.h + dir * HUE_STEP).rem_euclid(360.0),
+            SATURATION => self.s = (self.s + dir * SL_STEP).clamp(0.0, 1.0),
             _ => self.l = (self.l + dir * SL_STEP).clamp(0.0, 1.0),
         }
     }
 
+    fn update_new_card_position(
+        &mut self,
+        update: impl FnOnce(NewCardPosition) -> NewCardPosition,
+    ) {
+        if let Some(pos) = &mut self.new_card_position {
+            *pos = update(*pos);
+        }
+    }
+
+    /// Left / right: the new items position on its row, else the slider.
+    fn step(&mut self, dir: f64, position: NewCardPosition) {
+        if self.field == NEW_ITEMS {
+            self.update_new_card_position(|_| position);
+        } else {
+            self.adjust(dir);
+        }
+    }
+
+    /// Marker and name column of row `field`.
+    fn field_name(&self, field: usize, name: &str, accent: Color) -> [Span<'static>; 2] {
+        let selected = field == self.field;
+        let style = if selected {
+            common::selected_style(accent)
+        } else {
+            Style::default().fg(Color::White)
+        };
+        [
+            Span::styled(common::row_marker(selected), style),
+            Span::styled(format!("{name:<NAME_WIDTH$}"), style),
+        ]
+    }
+
     fn slider_line(
         &self,
-        idx: usize,
-        label_text: &str,
+        field: usize,
+        name: &str,
         frac: f64,
         value: String,
         accent: Color,
     ) -> Line<'static> {
         let filled = ((frac * BAR_WIDTH as f64).round() as usize).min(BAR_WIDTH);
         let bar: String = "█".repeat(filled) + &"░".repeat(BAR_WIDTH - filled);
-        let selected = idx == self.field;
-        let marker = if selected { "» " } else { "  " };
-        let name_style = if selected {
-            Style::default().fg(accent).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::White)
-        };
+        let [marker, name] = self.field_name(field, name, accent);
         Line::from(vec![
-            Span::styled(marker.to_string(), name_style),
-            Span::styled(format!("{label_text:<11}"), name_style),
+            marker,
+            name,
             Span::styled(bar, Style::default().fg(accent)),
             Span::styled(format!("  {value}"), Style::default().fg(Color::DarkGray)),
         ])
     }
 
     fn new_items_line(&self, pos: NewCardPosition, accent: Color) -> Line<'static> {
-        let selected = self.field == 3;
-        let marker = if selected { "» " } else { "  " };
-        let name_style = if selected {
-            Style::default().fg(accent).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::White)
-        };
-
-        let active_style = if selected {
-            Style::default().fg(accent).add_modifier(Modifier::BOLD)
+        let active_style = if self.field == NEW_ITEMS {
+            common::selected_style(accent)
         } else {
             Style::default()
                 .fg(Color::White)
                 .add_modifier(Modifier::BOLD)
         };
         let inactive_style = Style::default().fg(Color::DarkGray);
-
-        let (top_symbol, top_style, bottom_symbol, bottom_style) = match pos {
+        let (top, top_style, bottom, bottom_style) = match pos {
             NewCardPosition::Top => ("● Top", active_style, "○ Bottom", inactive_style),
             NewCardPosition::Bottom => ("○ Top", inactive_style, "● Bottom", active_style),
         };
-
+        let [marker, name] = self.field_name(NEW_ITEMS, "New items", accent);
         Line::from(vec![
-            Span::styled(marker.to_string(), name_style),
-            Span::styled(format!("{:<11}", "New items"), name_style),
-            Span::styled(top_symbol, top_style),
+            marker,
+            name,
+            Span::styled(top, top_style),
             Span::raw("    "),
-            Span::styled(bottom_symbol, bottom_style),
+            Span::styled(bottom, bottom_style),
         ])
     }
 }
 
+fn percent(fraction: f64) -> String {
+    format!("{:>3}%", (fraction * 100.0).round() as i32)
+}
+
 impl Dialog for ColorPicker {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, accent: Color) {
-        let is_board = self.new_card_position.is_some();
-        let height = if is_board { 10u16 } else { 9u16 };
+        let height = if self.new_card_position.is_some() {
+            10
+        } else {
+            9
+        };
         let width = 48u16.min(area.width.saturating_sub(4));
-        let x = (area.width.saturating_sub(width)) / 2;
-        let y = (area.height.saturating_sub(height)) / 2;
-        let popup = Rect::new(x, y, width, height);
-
-        frame.render_widget(Clear, popup);
-
         let title = match self.target {
             ColorTarget::BoardAccent => " Board Configuration ",
             ColorTarget::Label { .. } => " Label Color ",
         };
-        let block = Block::default()
+        let block = Block::bordered()
             .title(title)
-            .borders(Borders::ALL)
             .border_style(Style::default().fg(accent));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
 
         let (r, g, b) = label::hsl_to_rgb(self.h, self.s, self.l);
-        let swatch_bg = Color::Rgb(r, g, b);
-
+        let hue = format!("{:>3}°", self.h.round() as i32);
         let mut lines = vec![
-            self.slider_line(
-                0,
-                "Hue",
-                self.h / 360.0,
-                format!("{:>3}°", self.h.round() as i32),
-                accent,
-            ),
-            self.slider_line(
-                1,
-                "Saturation",
-                self.s,
-                format!("{:>3}%", (self.s * 100.0).round() as i32),
-                accent,
-            ),
-            self.slider_line(
-                2,
-                "Lightness",
-                self.l,
-                format!("{:>3}%", (self.l * 100.0).round() as i32),
-                accent,
-            ),
+            self.slider_line(HUE, "Hue", self.h / 360.0, hue, accent),
+            self.slider_line(SATURATION, "Saturation", self.s, percent(self.s), accent),
+            self.slider_line(LIGHTNESS, "Lightness", self.l, percent(self.l), accent),
             Line::raw(""),
             Line::from(vec![
                 Span::styled("  Preview   ", Style::default().fg(Color::White)),
-                Span::styled(" ".repeat(BAR_WIDTH), Style::default().bg(swatch_bg)),
+                Span::styled(
+                    " ".repeat(BAR_WIDTH),
+                    Style::default().bg(Color::Rgb(r, g, b)),
+                ),
                 Span::styled(
                     format!("  #{r:02X}{g:02X}{b:02X}"),
                     Style::default().fg(Color::DarkGray),
                 ),
             ]),
         ];
-
         if let Some(pos) = self.new_card_position {
             lines.push(Line::raw(""));
             lines.push(self.new_items_line(pos, accent));
         }
-
         frame.render_widget(Paragraph::new(lines), inner);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
-        let max_field = if self.new_card_position.is_some() {
-            3
-        } else {
-            2
-        };
+        let on_new_items = self.field == NEW_ITEMS;
         match key.code {
-            KeyCode::Up if self.field > 0 => {
-                self.field -= 1;
-                DialogOutcome::stay()
+            KeyCode::Up if self.field > HUE => self.field -= 1,
+            KeyCode::Down if self.field < self.last_field() => self.field += 1,
+            KeyCode::Left => self.step(-1.0, NewCardPosition::Top),
+            KeyCode::Right => self.step(1.0, NewCardPosition::Bottom),
+            KeyCode::Char(' ') if on_new_items => self.update_new_card_position(|p| p.toggle()),
+            KeyCode::Char('t' | 'T') if on_new_items => {
+                self.update_new_card_position(|_| NewCardPosition::Top)
             }
-            KeyCode::Down if self.field < max_field => {
-                self.field += 1;
-                DialogOutcome::stay()
+            KeyCode::Char('b' | 'B') if on_new_items => {
+                self.update_new_card_position(|_| NewCardPosition::Bottom)
             }
-            KeyCode::Left => {
-                if self.field == 3 {
-                    if let Some(pos) = &mut self.new_card_position {
-                        *pos = NewCardPosition::Top;
-                    }
-                } else {
-                    self.adjust(-1.0);
-                }
-                DialogOutcome::stay()
-            }
-            KeyCode::Right => {
-                if self.field == 3 {
-                    if let Some(pos) = &mut self.new_card_position {
-                        *pos = NewCardPosition::Bottom;
-                    }
-                } else {
-                    self.adjust(1.0);
-                }
-                DialogOutcome::stay()
-            }
-            KeyCode::Char(' ') if self.field == 3 => {
-                if let Some(pos) = &mut self.new_card_position {
-                    *pos = pos.toggle();
-                }
-                DialogOutcome::stay()
-            }
-            KeyCode::Char('t') | KeyCode::Char('T') if self.field == 3 => {
-                if let Some(pos) = &mut self.new_card_position {
-                    *pos = NewCardPosition::Top;
-                }
-                DialogOutcome::stay()
-            }
-            KeyCode::Char('b') | KeyCode::Char('B') if self.field == 3 => {
-                if let Some(pos) = &mut self.new_card_position {
-                    *pos = NewCardPosition::Bottom;
-                }
-                DialogOutcome::stay()
-            }
-            KeyCode::Enter => match &self.target {
-                ColorTarget::BoardAccent => {
-                    let new_card_position = self.new_card_position.unwrap_or_default();
-                    DialogOutcome::side_effect(DialogSideEffect::ConfigureSelectedBoard {
-                        color: self.current_color(),
-                        new_card_position,
-                    })
-                    .with_close_to(crate::app::AppMode::BoardSelector)
-                    .with_status("Board configuration saved".to_string())
-                }
-                ColorTarget::Label { label_id, .. } => {
-                    let mut out = DialogOutcome::apply(Command::SetLabelColor {
-                        label_id: label_id.clone(),
-                        color: self.current_color(),
-                    })
-                    .with_status(format!(
-                        "Label color set to {}",
-                        self.current_color().display_name()
-                    ));
-                    out.follow = super::Follow::Open(self.back_to_manager().unwrap());
-                    out
-                }
-            },
-            KeyCode::Char('?') => DialogOutcome::help(),
-            KeyCode::Esc => match self.back_to_manager() {
-                Some(manager) => DialogOutcome::open(manager),
-                None => DialogOutcome::close_to(crate::app::AppMode::BoardSelector),
-            },
-            _ => DialogOutcome::stay(),
+            KeyCode::Enter => return self.confirm().with_follow(self.back()),
+            KeyCode::Char('?') => return DialogOutcome::help(),
+            KeyCode::Esc => return self.back().into(),
+            _ => {}
         }
+        DialogOutcome::stay()
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
+    fn help(&self) -> Option<DialogHelp> {
         match self.target {
-            ColorTarget::BoardAccent => Some(super::DialogHelp {
+            ColorTarget::BoardAccent => Some(DialogHelp {
                 title: " Help — Board Configuration ",
                 rows: vec![
                     (
@@ -340,7 +316,7 @@ impl Dialog for ColorPicker {
                     ("esc", "cancel"),
                 ],
             }),
-            ColorTarget::Label { .. } => Some(super::DialogHelp {
+            ColorTarget::Label { .. } => Some(DialogHelp {
                 title: " Help — Color Picker ",
                 rows: vec![
                     ("↑ / ↓", "select field (hue, saturation, lightness)"),

@@ -4,24 +4,19 @@ use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::storage::{board_store, card_store};
 use crate::test_support::with_temp_dir;
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent {
-        code,
-        modifiers: KeyModifiers::NONE,
-        kind: KeyEventKind::Press,
-        state: KeyEventState::NONE,
-    }
+    KeyEvent::new(code, KeyModifiers::NONE)
 }
 
 fn shift_key(code: KeyCode) -> KeyEvent {
-    KeyEvent {
-        code,
-        modifiers: KeyModifiers::SHIFT,
-        kind: KeyEventKind::Press,
-        state: KeyEventState::NONE,
-    }
+    KeyEvent::new(code, KeyModifiers::SHIFT)
+}
+
+/// Through the top-level dispatcher, for keys that reach dialogs.
+fn dispatch(app: &mut App, code: KeyCode) {
+    crate::input::handle_input(app, key(code)).unwrap();
 }
 
 /// Three boards in display order, with the first one open.
@@ -423,16 +418,15 @@ fn shift_f_clears_filters() {
 fn c_and_d_toggle_the_date_stamps_independently_and_persist() {
     with_temp_dir(|| {
         let (mut app, meta, _, _) = fixture();
-        let plain = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::empty());
-        handle(&mut app, plain('c')).unwrap();
+        handle(&mut app, key(KeyCode::Char('c'))).unwrap();
         let m = &app.board().unwrap().meta;
         assert!(m.show_created_date && !m.show_updated_date);
-        handle(&mut app, plain('d')).unwrap();
+        handle(&mut app, key(KeyCode::Char('d'))).unwrap();
         let m = &app.board().unwrap().meta;
         assert!(m.show_created_date && m.show_updated_date);
         let on_disk = board_store::load_board(&meta.id).unwrap();
         assert!(on_disk.show_created_date && on_disk.show_updated_date);
-        handle(&mut app, plain('c')).unwrap();
+        handle(&mut app, key(KeyCode::Char('c'))).unwrap();
         assert!(!app.board().unwrap().meta.show_created_date);
         assert!(app.board().unwrap().meta.show_updated_date);
     });
@@ -460,11 +454,7 @@ fn shift_u_clears_due_date() {
                 .due_date
                 .is_some()
         );
-        crate::input::handle_input(
-            &mut app,
-            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::empty()),
-        )
-        .unwrap();
+        dispatch(&mut app, KeyCode::Char('y'));
         let board = app.board().unwrap();
         assert!(board.cards.get(&cid).unwrap().due_date.is_none());
         // Verify persisted
@@ -868,7 +858,7 @@ fn unarchive_card_requires_dialog_confirmation() {
         // Archive the first card: 'a' opens ConfirmArchiveCard, 'y' confirms
         handle(&mut app, key(KeyCode::Char('a'))).unwrap();
         assert!(app.dialog.is_some());
-        crate::input::handle_input(&mut app, key(KeyCode::Char('y'))).unwrap();
+        dispatch(&mut app, KeyCode::Char('y'));
         assert_eq!(app.mode, AppMode::Normal);
         assert!(app.board().unwrap().cards.get(&card_id).unwrap().archived);
 
@@ -877,16 +867,16 @@ fn unarchive_card_requires_dialog_confirmation() {
         assert_eq!(app.mode, AppMode::Dialog);
 
         // Press Enter to restore: should open confirmation dialog instead of restoring immediately
-        crate::input::handle_input(&mut app, key(KeyCode::Enter)).unwrap();
+        dispatch(&mut app, KeyCode::Enter);
         assert_eq!(app.mode, AppMode::Dialog);
         // Cancel with 'n'
-        crate::input::handle_input(&mut app, key(KeyCode::Char('n'))).unwrap();
+        dispatch(&mut app, KeyCode::Char('n'));
         assert_eq!(app.mode, AppMode::Dialog);
         assert!(app.board().unwrap().cards.get(&card_id).unwrap().archived);
 
         // Press Enter then 'y' to confirm restore
-        crate::input::handle_input(&mut app, key(KeyCode::Enter)).unwrap();
-        crate::input::handle_input(&mut app, key(KeyCode::Char('y'))).unwrap();
+        dispatch(&mut app, KeyCode::Enter);
+        dispatch(&mut app, KeyCode::Char('y'));
         assert_eq!(app.mode, AppMode::Normal);
         assert!(!app.board().unwrap().cards.get(&card_id).unwrap().archived);
     });
@@ -901,7 +891,7 @@ fn unarchive_list_requires_dialog_confirmation() {
         // Archive the first list: 'A' opens ConfirmArchiveList, 'y' confirms
         handle(&mut app, key(KeyCode::Char('A'))).unwrap();
         assert!(app.dialog.is_some());
-        crate::input::handle_input(&mut app, key(KeyCode::Char('y'))).unwrap();
+        dispatch(&mut app, KeyCode::Char('y'));
         assert_eq!(app.mode, AppMode::Normal);
         assert!(app.board().unwrap().lists.iter().all(|l| l.id != list_id));
 
@@ -910,16 +900,16 @@ fn unarchive_list_requires_dialog_confirmation() {
         assert_eq!(app.mode, AppMode::Dialog);
 
         // Press Enter to restore: should open confirmation dialog instead of restoring immediately
-        crate::input::handle_input(&mut app, key(KeyCode::Enter)).unwrap();
+        dispatch(&mut app, KeyCode::Enter);
         assert_eq!(app.mode, AppMode::Dialog);
         // Cancel with 'n'
-        crate::input::handle_input(&mut app, key(KeyCode::Char('n'))).unwrap();
+        dispatch(&mut app, KeyCode::Char('n'));
         assert_eq!(app.mode, AppMode::Dialog);
         assert!(app.board().unwrap().lists.iter().all(|l| l.id != list_id));
 
         // Press Enter then 'y' to confirm restore
-        crate::input::handle_input(&mut app, key(KeyCode::Enter)).unwrap();
-        crate::input::handle_input(&mut app, key(KeyCode::Char('y'))).unwrap();
+        dispatch(&mut app, KeyCode::Enter);
+        dispatch(&mut app, KeyCode::Char('y'));
         assert_eq!(app.mode, AppMode::Normal);
         assert!(app.board().unwrap().lists.iter().any(|l| l.id == list_id));
     });

@@ -6,15 +6,30 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogBackground, DialogOutcome};
-use crate::app::LoadedBoard;
+use super::common::{self, row_marker};
+use super::confirm_delete_board::ConfirmDeleteBoard;
+use super::confirm_restore_board::ConfirmRestoreBoard;
+use super::{Dialog, DialogBackground, DialogHelp, DialogOutcome, Follow};
+use crate::app::{AppMode, LoadedBoard};
 use crate::model::board::BoardMeta;
 
 pub struct ArchivedBoards {
     pub boards: Vec<BoardMeta>,
     pub selected: usize,
+}
+
+impl ArchivedBoards {
+    /// Back to this listing after a confirmation, unless nothing is left in
+    /// it — then back to the Board Selector it was opened from.
+    pub(super) fn reopen_or_close(boards: Vec<BoardMeta>, selected: usize) -> Follow {
+        if boards.is_empty() {
+            Follow::CloseTo(AppMode::BoardSelector)
+        } else {
+            Follow::Open(Box::new(Self { boards, selected }))
+        }
+    }
 }
 
 impl Dialog for ArchivedBoards {
@@ -23,54 +38,40 @@ impl Dialog for ArchivedBoards {
             .min(area.height.saturating_sub(4))
             .max(6);
         let width = 54u16.min(area.width.saturating_sub(4));
-        let x = (area.width.saturating_sub(width)) / 2;
-        let y = (area.height.saturating_sub(height)) / 2;
-        let popup = Rect::new(x, y, width, height);
-
-        frame.render_widget(Clear, popup);
-
-        let block = Block::default()
+        let block = Block::bordered()
             .title(" Archived Boards ")
-            .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Yellow));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
 
         if self.boards.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "No archived boards",
-                    Style::default().fg(Color::DarkGray),
-                )),
-                inner,
-            );
+            common::render_empty(frame, inner, "No archived boards");
             return;
         }
 
-        let mut lines = Vec::new();
-        for (i, board) in self.boards.iter().enumerate() {
-            let is_selected = i == self.selected;
-            let prefix = if is_selected { "» " } else { "  " };
-            let board_color = board.accent_color.to_ratatui_color();
-            let style = if is_selected {
-                Style::default()
-                    .fg(board_color)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(board_color)
-            };
-            lines.push(Line::from(Span::styled(
-                format!("{prefix}{}", board.name),
-                style,
-            )));
-        }
-
+        // Each board shows in its own accent color, not the open board's.
+        let lines: Vec<Line> = self
+            .boards
+            .iter()
+            .enumerate()
+            .map(|(i, board)| {
+                let selected = i == self.selected;
+                let mut style = Style::default().fg(board.accent_color.to_ratatui_color());
+                if selected {
+                    style = style.add_modifier(Modifier::BOLD);
+                }
+                Line::from(Span::styled(
+                    format!("{}{}", row_marker(selected), board.name),
+                    style,
+                ))
+            })
+            .collect();
         frame.render_widget(Paragraph::new(lines), inner);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
+        let has_selection = self.selected < self.boards.len();
         match key.code {
-            KeyCode::Down if self.selected < self.boards.len().saturating_sub(1) => {
+            KeyCode::Down if self.selected + 1 < self.boards.len() => {
                 self.selected += 1;
                 DialogOutcome::stay()
             }
@@ -78,26 +79,20 @@ impl Dialog for ArchivedBoards {
                 self.selected -= 1;
                 DialogOutcome::stay()
             }
-            KeyCode::Enter if self.selected < self.boards.len() => {
-                let board = self.boards[self.selected].clone();
-                DialogOutcome::open(Box::new(
-                    super::confirm_restore_board::ConfirmRestoreBoard {
-                        board,
-                        boards: self.boards.clone(),
-                        selected: self.selected,
-                    },
-                ))
-            }
-            KeyCode::Char('x') if self.selected < self.boards.len() => {
-                let board = self.boards[self.selected].clone();
-                DialogOutcome::open(Box::new(super::confirm_delete_board::ConfirmDeleteBoard {
-                    board,
+            KeyCode::Enter if has_selection => DialogOutcome::open(Box::new(ConfirmRestoreBoard {
+                board: self.boards[self.selected].clone(),
+                boards: self.boards.clone(),
+                selected: self.selected,
+            })),
+            KeyCode::Char('x') if has_selection => {
+                DialogOutcome::open(Box::new(ConfirmDeleteBoard {
+                    board: self.boards[self.selected].clone(),
                     boards: self.boards.clone(),
                     selected: self.selected,
                 }))
             }
             KeyCode::Char('?') => DialogOutcome::help(),
-            KeyCode::Esc => DialogOutcome::close_to(crate::app::AppMode::BoardSelector),
+            KeyCode::Esc => DialogOutcome::close_to(AppMode::BoardSelector),
             _ => DialogOutcome::stay(),
         }
     }
@@ -106,8 +101,8 @@ impl Dialog for ArchivedBoards {
         DialogBackground::BoardSelector
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
+    fn help(&self) -> Option<DialogHelp> {
+        Some(DialogHelp {
             title: " Help — Archived Boards ",
             rows: vec![
                 ("↑ / ↓", "select board"),

@@ -1,10 +1,11 @@
 //! Every path under the data directory is built here, and every id-bearing
-//! component takes a [`ShortId`] rather than a `&str`. Ids come from JSON the
-//! process does not control, so this signature is the guarantee that a board or
-//! card file cannot be made to resolve outside the data directory — the
-//! charset that would be needed (`/`, `..`) cannot exist in a `ShortId`.
+//! component takes a [`BoardId`] or [`CardId`] rather than a `&str`. Ids come
+//! from JSON the process does not control, so this signature is the guarantee
+//! that a board or card file cannot be made to resolve outside the data
+//! directory — the charset that would be needed (`/`, `..`) cannot exist in an
+//! id.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::model::id::{BoardId, CardId};
 
@@ -67,10 +68,10 @@ fn resolve() -> (PathBuf, bool) {
 /// `.tct`, found by walking up from the cwd, or `~/.tct`): anything outside
 /// the system temp dir panics. Use `test_support::with_temp_dir`.
 #[cfg(test)]
-fn forbid_real_data_dir(dir: &std::path::Path) {
+fn forbid_real_data_dir(dir: &Path) {
     // `dir` may not exist yet: resolve its deepest existing ancestor (macOS
     // /var → /private/var) and put the rest back.
-    let mut rest = std::path::PathBuf::new();
+    let mut rest = PathBuf::new();
     let mut base = dir;
     let mut real = loop {
         if let Ok(p) = base.canonicalize() {
@@ -78,7 +79,7 @@ fn forbid_real_data_dir(dir: &std::path::Path) {
         }
         match (base.parent(), base.file_name()) {
             (Some(parent), Some(name)) => {
-                rest = std::path::Path::new(name).join(&rest);
+                rest = Path::new(name).join(&rest);
                 base = parent;
             }
             _ => break dir.to_path_buf(),
@@ -97,18 +98,13 @@ fn resolve_unchecked() -> (PathBuf, bool) {
     if let Ok(dir) = std::env::var("TCT_DATA_DIR") {
         return (PathBuf::from(dir), false);
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut dir = cwd.as_path();
-        loop {
-            let candidate = dir.join(".tct");
-            if is_real_dir(&candidate) {
-                return (candidate, false);
-            }
-            match dir.parent() {
-                Some(parent) => dir = parent,
-                None => break,
-            }
-        }
+    if let Ok(cwd) = std::env::current_dir()
+        && let Some(found) = cwd
+            .ancestors()
+            .map(|dir| dir.join(".tct"))
+            .find(|candidate| is_real_dir(candidate))
+    {
+        return (found, false);
     }
     let home = dirs::home_dir()
         .expect("Cannot determine home directory")
@@ -117,7 +113,7 @@ fn resolve_unchecked() -> (PathBuf, bool) {
 }
 
 /// A directory that is not a symlink (`symlink_metadata` does not follow).
-fn is_real_dir(path: &std::path::Path) -> bool {
+fn is_real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
@@ -129,7 +125,7 @@ pub fn display_base_dir() -> String {
     shorten_home(&base_dir(), dirs::home_dir().as_deref())
 }
 
-fn shorten_home(dir: &std::path::Path, home: Option<&std::path::Path>) -> String {
+fn shorten_home(dir: &Path, home: Option<&Path>) -> String {
     if let Some(home) = home
         && let Ok(rest) = dir.strip_prefix(home)
     {
@@ -163,8 +159,21 @@ pub fn board_meta_path(board_id: &BoardId) -> PathBuf {
     board_dir(board_id).join("board.json")
 }
 
+const CARD_FILE_PREFIX: &str = "card-";
+const CARD_FILE_SUFFIX: &str = ".json";
+
 pub fn card_path(board_id: &BoardId, card_id: &CardId) -> PathBuf {
-    board_dir(board_id).join(format!("card-{card_id}.json"))
+    board_dir(board_id).join(format!("{CARD_FILE_PREFIX}{card_id}{CARD_FILE_SUFFIX}"))
+}
+
+/// The Card id a `card-<id>.json` file name carries. `None` for any other
+/// name, including one whose id part is not a valid [`CardId`] — such a file
+/// was not written by tct and is not a Card.
+pub fn card_id_from_file_name(name: &str) -> Option<CardId> {
+    let id = name
+        .strip_prefix(CARD_FILE_PREFIX)?
+        .strip_suffix(CARD_FILE_SUFFIX)?;
+    CardId::parse(id).ok()
 }
 
 #[cfg(test)]
@@ -180,9 +189,27 @@ mod tests {
         });
     }
 
+    /// Run `f` with the cwd at `dir` and `TCT_DATA_DIR` unset, as discovery
+    /// sees a shell started there; both are restored afterwards.
+    #[cfg(unix)]
+    fn in_cwd_without_data_dir_env<R>(dir: &Path, f: impl FnOnce() -> R) -> R {
+        let restore = std::env::current_dir().unwrap();
+        let data_dir = std::env::var("TCT_DATA_DIR").ok();
+        // SAFETY: tests run single-threaded (`--test-threads=1`).
+        unsafe { std::env::remove_var("TCT_DATA_DIR") };
+        std::env::set_current_dir(dir).unwrap();
+
+        let result = f();
+
+        std::env::set_current_dir(restore).unwrap();
+        if let Some(dir) = data_dir {
+            unsafe { std::env::set_var("TCT_DATA_DIR", dir) };
+        }
+        result
+    }
+
     #[test]
     fn shorten_home_replaces_only_a_home_prefix() {
-        use std::path::Path;
         let home = Path::new("/home/me");
         assert_eq!(
             shorten_home(Path::new("/home/me/.tct"), Some(home)),
@@ -228,6 +255,25 @@ mod tests {
     }
 
     #[test]
+    fn card_id_from_file_name_reads_back_card_path() {
+        with_temp_dir(|| {
+            let id: CardId = "crd1".into();
+            let path = card_path(&"brd1".into(), &id);
+            let name = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(card_id_from_file_name(name), Some(id));
+        });
+        for not_a_card in [
+            "board.json",
+            "card-.DS_Store.json",
+            "card-not an id.json",
+            "card-x.json.tmp",
+            "xcard-x.json",
+        ] {
+            assert_eq!(card_id_from_file_name(not_a_card), None, "{not_a_card}");
+        }
+    }
+
+    #[test]
     fn board_meta_path_format() {
         with_temp_dir(|| {
             assert!(board_meta_path(&"brd1".into()).ends_with("board.json"));
@@ -235,8 +281,8 @@ mod tests {
     }
 
     /// Both builders interpolate an id into a path, so an id able to carry a
-    /// path separator would add components and escape. No id that `ShortId`
-    /// admits can — including the awkward ones.
+    /// path separator would add components and escape. No id the id types
+    /// admit can — including the awkward ones.
     #[test]
     fn no_constructible_id_adds_a_path_component() {
         with_temp_dir(|| {
@@ -265,18 +311,9 @@ mod tests {
         let repo_path = std::fs::canonicalize(repo.path()).unwrap();
         std::os::unix::fs::symlink(outside.path(), repo_path.join(".tct")).unwrap();
 
-        let restore = std::env::current_dir().unwrap();
-        let data_dir = std::env::var("TCT_DATA_DIR").ok();
-        unsafe { std::env::remove_var("TCT_DATA_DIR") };
-        std::env::set_current_dir(&repo_path).unwrap();
-
         // Unchecked: this only inspects which path discovery picks.
-        let adopted = resolve_unchecked().0;
+        let adopted = in_cwd_without_data_dir_env(&repo_path, || resolve_unchecked().0);
 
-        std::env::set_current_dir(restore).unwrap();
-        if let Some(dir) = data_dir {
-            unsafe { std::env::set_var("TCT_DATA_DIR", dir) };
-        }
         assert!(
             !adopted.starts_with(&repo_path),
             "adopted the repo's symlinked .tct: {adopted:?}"
@@ -307,23 +344,15 @@ mod tests {
         std::fs::create_dir_all(repo_path.join(".tct")).unwrap();
         std::fs::create_dir_all(repo_path.join("sub/dir")).unwrap();
 
-        let restore = std::env::current_dir().unwrap();
-        let data_dir = std::env::var("TCT_DATA_DIR").ok();
-        unsafe { std::env::remove_var("TCT_DATA_DIR") };
-        std::env::set_current_dir(repo_path.join("sub/dir")).unwrap();
+        let (adopted, foreign) = in_cwd_without_data_dir_env(&repo_path.join("sub/dir"), || {
+            (resolve_unchecked(), foreign_owner())
+        });
 
-        let adopted = resolve_unchecked();
-        let foreign = foreign_owner();
-
-        std::env::set_current_dir(restore).unwrap();
-        if let Some(dir) = data_dir {
-            unsafe { std::env::set_var("TCT_DATA_DIR", dir) };
-        }
         assert_eq!(adopted, (repo_path.join(".tct"), false));
         assert_eq!(foreign, None);
     }
 
-    /// The empty id is the one `ShortId` admits that is not a path component:
+    /// The empty id is the one the id types admit that is not a path component:
     /// it names the boards directory rather than a board inside it.
     #[test]
     fn the_empty_id_does_not_name_a_board_directory() {

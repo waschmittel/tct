@@ -4,9 +4,7 @@ use crate::insert::markdown_editor::MarkdownEditor;
 
 fn editor(text: &str, row: usize, col: usize) -> MarkdownEditor {
     let mut e = MarkdownEditor::new("card1".into(), text, ratatui::style::Color::Cyan);
-    e.input
-        .textarea
-        .move_cursor(CursorMove::Jump(row as u16, col as u16));
+    jump(&mut e.input.textarea, row, col);
     e
 }
 

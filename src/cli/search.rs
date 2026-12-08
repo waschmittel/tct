@@ -4,7 +4,9 @@ use anyhow::{Context, bail};
 use regex::Regex;
 
 use super::lookup::name_query;
-use super::util::{flag_value, flag_values_all, has_flag, lists_and_cards, print_card_line};
+use super::util::{
+    flag_value, flag_values_all, has_flag, lists_and_cards, print_card_line, required_arg,
+};
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::label::Label;
@@ -12,14 +14,11 @@ use crate::outln;
 use crate::storage::board_store;
 
 pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
-    let query = args
-        .first()
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "Usage: tct search <query> [--board <name>] [--list <name>] [--regex] [--archived]"
-            )
-        })?
-        .as_str();
+    let text = required_arg(
+        args,
+        0,
+        "Usage: tct search <query> [--board <name>] [--list <name>] [--regex] [--archived]",
+    )?;
 
     let use_regex = has_flag(args, "--regex");
     let include_archived = has_flag(args, "--archived");
@@ -29,72 +28,62 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
         .collect();
     let list_filter = flag_value(args, "--list").map(name_query);
 
-    let compiled_regex = if use_regex {
-        Some(Regex::new(query).context("Invalid regular expression")?)
+    let regex = if use_regex {
+        Some(Regex::new(text).context("Invalid regular expression")?)
     } else {
         None
     };
 
-    let all_boards = board_store::list_boards()?;
-    let boards_to_search: Vec<BoardMeta> = if board_filters.is_empty() {
-        all_boards
-    } else {
-        all_boards
-            .into_iter()
-            .filter(|b| {
-                let name = b.name.to_lowercase();
-                board_filters.iter().any(|f| name.contains(f.as_str()))
-            })
-            .collect()
-    };
-
-    if boards_to_search.is_empty() && !board_filters.is_empty() {
-        bail!("No boards match the --board filter.");
+    let mut boards = board_store::list_boards()?;
+    if !board_filters.is_empty() {
+        boards.retain(|b| {
+            let name = b.name.to_lowercase();
+            board_filters.iter().any(|f| name.contains(f.as_str()))
+        });
+        if boards.is_empty() {
+            bail!("No boards match the --board filter.");
+        }
     }
 
     let mode = if use_regex { "regex" } else { "substring" };
-    let board_count = boards_to_search.len();
-    outln!("Searching {board_count} board(s) for {query:?} ({mode}):");
+    outln!("Searching {} board(s) for {text:?} ({mode}):", boards.len());
+
+    let matches = |card: &Card, board: &BoardMeta| {
+        (include_archived || !card.archived)
+            && match &regex {
+                Some(re) => card_matches_regex(card, re, &board.labels),
+                None => card.matches_search(text, &board.labels),
+            }
+    };
 
     let mut total = 0usize;
-
-    for board in &boards_to_search {
+    for board in &boards {
         let (lists, all_cards) = lists_and_cards(board);
-
-        for list in &lists {
-            if let Some(lf) = &list_filter
-                && !list.name.to_lowercase().contains(lf.as_str())
-            {
-                continue;
-            }
-
+        let filtered_lists = lists.iter().filter(|list| {
+            list_filter
+                .as_ref()
+                .is_none_or(|f| list.name.to_lowercase().contains(f.as_str()))
+        });
+        for list in filtered_lists {
             let matching: Vec<&Card> = list
                 .card_ids
                 .iter()
                 .filter_map(|id| all_cards.get(id))
-                .filter(|card| {
-                    if !include_archived && card.archived {
-                        return false;
-                    }
-                    match &compiled_regex {
-                        Some(re) => card_matches_regex(card, re, &board.labels),
-                        None => card.matches_search(query, &board.labels),
-                    }
-                })
+                .filter(|card| matches(card, board))
                 .collect();
-
-            if !matching.is_empty() {
-                outln!(
-                    "\n  Board: {} [{}]  List: {} [{}]",
-                    board.name,
-                    board.id,
-                    list.name,
-                    list.id
-                );
-                for card in &matching {
-                    total += 1;
-                    print_card_line(total, card, &board.labels);
-                }
+            if matching.is_empty() {
+                continue;
+            }
+            outln!(
+                "\n  Board: {} [{}]  List: {} [{}]",
+                board.name,
+                board.id,
+                list.name,
+                list.id
+            );
+            for card in matching {
+                total += 1;
+                print_card_line(total, card, &board.labels);
             }
         }
     }

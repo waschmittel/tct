@@ -1,11 +1,11 @@
 //! Command-line interface — dispatch (help text lives in [`help`]).
 //!
 //! When `tct` is invoked with a subcommand (`boards`, `lists`, `cards`,
-//! `checklist`, `labels`, `search`, `commit`), [`run`] strips the leading
-//! `--by-id` flag and dispatches to the matching submodule. The
-//! `--board <name>` flag (handled by [`resolve_board_flag`]) is the
-//! single exception — it opens the TUI on a board rather than running a
-//! headless command.
+//! `checklist`, `labels`, `search`, `commit`), [`run`] strips the `--by-id`
+//! flag (wherever it is) and dispatches to the matching submodule; `init`
+//! runs before the data directory exists. The `--board <name>` flag
+//! (handled by [`resolve_board_flag`]) is the single exception — it opens
+//! the TUI on a board rather than running a headless command.
 
 mod boards;
 mod cards;
@@ -19,28 +19,21 @@ mod search;
 mod util;
 
 #[cfg(test)]
-pub(crate) use search::card_matches_regex as card_matches_regex_pub;
+pub(crate) use search::card_matches_regex;
 
 use anyhow::bail;
 
 use crate::model::id::BoardId;
 
-/// Resolve `--board <name>` flag from args, returning the matching board's ID.
+/// Resolve the `--board <name>` flag, returning the matching board's ID.
 pub fn resolve_board_flag(args: &[String]) -> anyhow::Result<Option<BoardId>> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == "--board" {
-            if i + 1 < args.len() {
-                let partial = &args[i + 1];
-                let board = lookup::find_board(partial, false)?;
-                return Ok(Some(board.id));
-            } else {
-                bail!("--board requires a board name argument");
-            }
-        }
-        i += 1;
-    }
-    Ok(None)
+    let Some(flag_at) = args.iter().position(|a| a == "--board") else {
+        return Ok(None);
+    };
+    let Some(name) = args.get(flag_at + 1) else {
+        bail!("--board requires a board name argument");
+    };
+    Ok(Some(lookup::find_board(name, false)?.id))
 }
 
 /// `tct init`: create the data directory under the working directory.

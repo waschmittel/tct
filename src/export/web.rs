@@ -19,10 +19,11 @@ use anyhow::bail;
 
 use crate::app::base64_encode;
 
-pub const OSC_CODE: u16 = 7733;
+const OSC_CODE: u16 = 7733;
 /// A multiple of three so only the final chunk carries base64 padding.
 const CHUNK_BYTES: usize = 24 * 1024;
-pub const MAX_PDF_BYTES: usize = 25 * 1024 * 1024;
+/// Same limit as `tct-pwa.js`, which drops larger transfers.
+const MAX_PDF_BYTES: usize = 25 * 1024 * 1024;
 
 pub fn send(out: &mut dyn Write, file_name: &str, pdf: &[u8]) -> anyhow::Result<()> {
     if pdf.is_empty() {
@@ -35,7 +36,7 @@ pub fn send(out: &mut dyn Write, file_name: &str, pdf: &[u8]) -> anyhow::Result<
         );
     }
     let name = base64_encode(file_name.as_bytes());
-    let total = pdf.len().div_ceil(CHUNK_BYTES).max(1);
+    let total = pdf.len().div_ceil(CHUNK_BYTES);
     for (index, chunk) in pdf.chunks(CHUNK_BYTES).enumerate() {
         write!(
             out,

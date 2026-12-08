@@ -2,8 +2,9 @@
 //! changing its kind, or back into a plain quote.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use tui_textarea::{CursorMove, TextArea};
+use tui_textarea::TextArea;
 
+use super::text_area_input::jump;
 use crate::alert::Alert;
 use crate::ui::markdown::{citation_marker_len, closes_quote, is_quote_fence, quote_alert};
 
@@ -39,7 +40,7 @@ enum Region {
 fn region(lines: &[String], row: usize) -> Option<Region> {
     let (mut in_code, mut open) = (false, None);
     for (i, line) in lines.iter().enumerate().take(row + 1) {
-        if line.starts_with("```") {
+        if crate::code_fence::is_fence(line) {
             in_code = !in_code;
         } else if !in_code && is_quote_fence(line) && (open.is_none() || closes_quote(line)) {
             match open {
@@ -65,7 +66,7 @@ pub fn in_quote(ta: &Area) -> bool {
 }
 
 fn replace_line(ta: &mut Area, row: usize, text: &str) {
-    ta.move_cursor(CursorMove::Jump(row as u16, 0));
+    jump(ta, row, 0);
     ta.delete_line_by_end();
     ta.insert_str(text);
 }
@@ -81,7 +82,8 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
     let mut target = row;
     match region {
         Region::Fence(open) => {
-            let lead = &lines[open][..lines[open].len() - lines[open].trim_start().len()];
+            let fence = &lines[open];
+            let lead = &fence[..fence.len() - fence.trim_start().len()];
             let text = match kind {
                 Some(k) => format!("{lead}>>> {}", k.tag()),
                 None => format!("{lead}>>>"),
@@ -93,11 +95,12 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
             match (kind, has_tag) {
                 (Some(k), true) => replace_line(ta, first, &format!("> {}", k.tag())),
                 (Some(k), false) => {
-                    ta.move_cursor(CursorMove::Jump(first as u16, 0));
+                    jump(ta, first, 0);
                     ta.insert_str(format!("> {}\n", k.tag()));
                     target += 1;
                 }
                 (None, true) => {
+                    // Drop the emptied title line with one of its line breaks.
                     replace_line(ta, first, "");
                     if first + 1 < lines.len() {
                         ta.delete_next_char();
@@ -112,17 +115,18 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
             }
         }
     }
-    ta.move_cursor(CursorMove::Jump(target as u16, col as u16));
+    jump(ta, target, col);
     None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossterm::event::KeyModifiers;
 
     fn area(text: &str, cursor: (usize, usize)) -> Area {
         let mut ta = TextArea::from(text.lines().map(str::to_string));
-        ta.move_cursor(CursorMove::Jump(cursor.0 as u16, cursor.1 as u16));
+        jump(&mut ta, cursor.0, cursor.1);
         ta
     }
 
@@ -187,7 +191,7 @@ mod tests {
 
     #[test]
     fn chord_keys() {
-        let k = |c| KeyEvent::new(KeyCode::Char(c), crossterm::event::KeyModifiers::empty());
+        let k = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::empty());
         assert_eq!(chord_kind(k('N')), Some(Some(Alert::Note)));
         assert_eq!(chord_kind(k('x')), Some(None));
         assert_eq!(chord_kind(k('z')), None);

@@ -11,18 +11,28 @@ use crate::storage::{board_store, card_store};
 
 /// Set `TCT_DATA_DIR` to a fresh `TempDir` for the duration of `f`.
 ///
-/// The temp dir is dropped (and cleaned up) when `f` returns. The env var
-/// is restored to unset afterwards. Because `TCT_DATA_DIR` is process-global,
-/// tests using this helper must run single-threaded (`--test-threads=1`,
-/// already required by the project).
+/// The temp dir is cleaned up and the env var unset when `f` returns — or
+/// panics, so a failing test cannot leave later ones pointing at a deleted
+/// dir. Because `TCT_DATA_DIR` is process-global, tests using this helper
+/// must run single-threaded (`--test-threads=1`, already required by the
+/// project).
 pub fn with_temp_dir<F: FnOnce()>(f: F) {
     let dir = tempfile::tempdir().unwrap();
     // SAFETY: tests are single-threaded; env mutation only races with
     // other tests we control.
     unsafe { env::set_var("TCT_DATA_DIR", dir.path()) };
+    let _unset = UnsetDataDirOnDrop;
     board_store::open_data_dir().unwrap();
     f();
-    unsafe { env::remove_var("TCT_DATA_DIR") };
+}
+
+struct UnsetDataDirOnDrop;
+
+impl Drop for UnsetDataDirOnDrop {
+    fn drop(&mut self) {
+        // SAFETY: as in `with_temp_dir`.
+        unsafe { env::remove_var("TCT_DATA_DIR") };
+    }
 }
 
 /// Append a List to `meta` and persist the Board. Returns the List's id.

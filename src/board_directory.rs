@@ -6,9 +6,10 @@
 
 use crate::board_editor::BoardEditor;
 use crate::command::Command;
-use crate::model::board::BoardMeta;
+use crate::model::board::{BoardMeta, NewCardPosition};
 use crate::model::id::BoardId;
 use crate::model::label::LabelColor;
+use crate::model::rank;
 use crate::storage::board_store;
 
 pub fn list() -> anyhow::Result<Vec<BoardMeta>> {
@@ -23,28 +24,37 @@ pub fn list_archived() -> anyhow::Result<Vec<BoardMeta>> {
 /// existing boards, persist it, and append it to the display order.
 pub fn create(name: String) -> anyhow::Result<BoardMeta> {
     let existing = board_store::list_boards()?;
+    let existing_accents: Vec<LabelColor> = existing.iter().map(|b| b.accent_color).collect();
     let mut meta = BoardMeta::new(name);
-    meta.accent_color =
-        LabelColor::generate_pastel(&existing.iter().map(|b| b.accent_color).collect::<Vec<_>>());
-    meta.position = crate::model::rank::after_last(existing.iter().map(|b| b.position));
+    meta.accent_color = LabelColor::generate_pastel(&existing_accents);
+    meta.position = rank::after_last(existing.iter().map(|b| b.position));
     board_store::save_board(&meta)?;
     Ok(meta)
 }
 
-pub fn archive(board_id: &BoardId) -> anyhow::Result<()> {
-    let mut editor = BoardEditor::load(board_id)?;
-    editor.apply(Command::ArchiveBoard {
-        board_id: board_id.clone(),
-    })?;
+/// Load the Board and apply `cmd` to it — Board changes go through the
+/// Board Editor like every other domain mutation.
+fn apply_to(board_id: &BoardId, cmd: Command) -> anyhow::Result<()> {
+    BoardEditor::load(board_id)?.apply(cmd)?;
     Ok(())
 }
 
+pub fn archive(board_id: &BoardId) -> anyhow::Result<()> {
+    apply_to(
+        board_id,
+        Command::ArchiveBoard {
+            board_id: board_id.clone(),
+        },
+    )
+}
+
 pub fn restore(board_id: &BoardId) -> anyhow::Result<()> {
-    let mut editor = BoardEditor::load(board_id)?;
-    editor.apply(Command::RestoreBoard {
-        board_id: board_id.clone(),
-    })?;
-    Ok(())
+    apply_to(
+        board_id,
+        Command::RestoreBoard {
+            board_id: board_id.clone(),
+        },
+    )
 }
 
 /// Rename the Board and persist; returns the name as stored (tabs expanded).
@@ -62,19 +72,11 @@ pub fn cycle_accent(board_id: &BoardId) -> anyhow::Result<LabelColor> {
     Ok(next)
 }
 
-/// Set the Board's Accent Color to an explicit value and persist.
-#[allow(dead_code)]
-pub fn set_accent(board_id: &BoardId, color: LabelColor) -> anyhow::Result<()> {
-    let mut editor = BoardEditor::load(board_id)?;
-    editor.apply(Command::SetAccentColor { color })?;
-    Ok(())
-}
-
 /// Set the Board's Accent Color and New Card Position and persist.
 pub fn configure_board(
     board_id: &BoardId,
     color: LabelColor,
-    new_card_position: crate::model::board::NewCardPosition,
+    new_card_position: NewCardPosition,
 ) -> anyhow::Result<()> {
     let mut editor = BoardEditor::load(board_id)?;
     editor.apply(Command::SetAccentColor { color })?;
@@ -162,18 +164,10 @@ mod tests {
     fn configure_board_changes_and_persists() {
         with_temp_dir(|| {
             let meta = create("Board".into()).unwrap();
-            configure_board(
-                &meta.id,
-                LabelColor::Purple,
-                crate::model::board::NewCardPosition::Top,
-            )
-            .unwrap();
+            configure_board(&meta.id, LabelColor::Purple, NewCardPosition::Top).unwrap();
             let reloaded = board_store::load_board(&meta.id).unwrap();
             assert_eq!(reloaded.accent_color, LabelColor::Purple);
-            assert_eq!(
-                reloaded.new_card_position,
-                crate::model::board::NewCardPosition::Top
-            );
+            assert_eq!(reloaded.new_card_position, NewCardPosition::Top);
         });
     }
 
@@ -212,7 +206,7 @@ mod tests {
     fn reorder_separates_boards_that_all_share_a_rank() {
         with_temp_dir(|| {
             for name in ["A", "B", "C"] {
-                let mut meta = crate::model::board::BoardMeta::new(name.into());
+                let mut meta = BoardMeta::new(name.into());
                 meta.position = 0.0;
                 board_store::save_board(&meta).unwrap();
             }

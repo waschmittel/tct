@@ -5,14 +5,11 @@ use crate::model::card::{Card, ChecklistItem};
 use crate::model::id::{CardId, ListId};
 use crate::model::label::{Label, LabelColor};
 use crate::storage::{board_store, card_store};
-use crate::test_support::with_temp_dir;
+use crate::test_support::{add_list, put_cards, with_temp_dir};
 
 mod editing;
 mod persistence;
 mod search;
-
-#[allow(unused_imports)]
-use regex::Regex;
 
 // ── CLI search tests ──────────────────────────────────────────────────────
 
@@ -21,11 +18,11 @@ fn run_search(args: &[&str]) -> anyhow::Result<()> {
     crate::cli::run(&args)
 }
 
-fn setup_search_fixture() -> (crate::model::board::BoardMeta, Card, Card) {
+fn setup_search_fixture() -> (BoardMeta, Card, Card) {
     let mut board = board_store::create_board("Alpha".into()).unwrap();
 
-    let todo = crate::test_support::add_list(&mut board, "To Do");
-    let done = crate::test_support::add_list(&mut board, "Done");
+    let todo = add_list(&mut board, "To Do");
+    let done = add_list(&mut board, "Done");
 
     let mut card1 = Card::new("Fix login bug".into());
     card1.description = "Auth token expires too early".into();
@@ -41,8 +38,8 @@ fn setup_search_fixture() -> (crate::model::board::BoardMeta, Card, Card) {
     let mut card2 = Card::new("Redesign dashboard".into());
     card2.description = "New layout with login metrics".into();
 
-    crate::test_support::put_cards(&board.id, &todo, std::slice::from_mut(&mut card1));
-    crate::test_support::put_cards(&board.id, &done, std::slice::from_mut(&mut card2));
+    put_cards(&board.id, &todo, std::slice::from_mut(&mut card1));
+    put_cards(&board.id, &done, std::slice::from_mut(&mut card2));
 
     (board, card1, card2)
 }

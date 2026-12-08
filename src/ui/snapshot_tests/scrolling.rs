@@ -194,9 +194,7 @@ fn scroll_thumb_uses_accent_on_the_selected_list_and_gray_on_others() {
         crate::test_support::put_cards(&meta.id, &other, &mut more);
 
         let app = App::new(Some(meta.id.clone())).unwrap();
-        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-        terminal.draw(|f| crate::ui::render(f, &app)).unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = render_to_buffer(&app);
         let thumb_fg = |x0: u16, x1: u16| {
             (0..HEIGHT)
                 .flat_map(|y| (x0..x1).map(move |x| (x, y)))

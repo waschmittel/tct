@@ -5,6 +5,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::app::{App, AppMode};
+use crate::insert::InsertHandler;
+use crate::insert::date_picker::DatePicker;
+use crate::insert::markdown_editor::MarkdownEditor;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     let mode_str = match &app.mode {
@@ -20,39 +23,12 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         AppMode::Help => "HELP",
     };
 
-    // The status bar carries contextual help hints (`?` for base modes and
-    // dialogs, chords for insert handlers that offer help). Handlers that
-    // consume plain text keys show their title plus their help chord (date
-    // picker has `?:help`, description editor has `F1 / Ctrl+H:help`);
-    // line editors show just their title.
-    let insert_hint = if matches!(app.mode, AppMode::Insert) {
-        app.insert.as_ref().map(|h| {
-            let title = h.title();
-            if h.as_any()
-                .downcast_ref::<crate::insert::date_picker::DatePicker>()
-                .is_some()
-            {
-                format!("{title}  ?:help")
-            } else if h
-                .as_any()
-                .downcast_ref::<crate::insert::markdown_editor::MarkdownEditor>()
-                .is_some()
-            {
-                format!("{title}  F1 / Ctrl+H:help")
-            } else {
-                title.to_string()
-            }
-        })
-    } else {
-        None
-    };
-
-    let hints: &str = match &app.mode {
+    let hints = match app.mode {
         AppMode::BoardSelector | AppMode::Normal | AppMode::CardDetail | AppMode::Dialog => {
-            "?:help"
+            "?:help".to_string()
         }
-        AppMode::Insert => insert_hint.as_deref().unwrap_or(""),
-        AppMode::Command | AppMode::Help => "",
+        AppMode::Insert => app.insert.as_deref().map(insert_hint).unwrap_or_default(),
+        AppMode::Command | AppMode::Help => String::new(),
     };
 
     // Single row: mode chip + key hints left, data dir right. Transient
@@ -64,12 +40,29 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(Color::Black).bg(app.accent_color()),
         ),
         Span::raw(" "),
-        Span::styled(hints, Style::default().fg(Color::DarkGray)),
+        Span::styled(hints.as_str(), Style::default().fg(Color::DarkGray)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 
+    // The chip is padded by a space on either side and followed by one.
     let used = mode_str.chars().count() + 3 + hints.chars().count();
     render_data_dir(frame, area, app, used);
+}
+
+/// The status-bar hint while an insert handler is active. Handlers that
+/// consume plain text keys show their title plus their help chord (the date
+/// picker `?:help`, the description editor `F1 / Ctrl+H:help`); line
+/// editors show just their title.
+fn insert_hint(handler: &dyn InsertHandler) -> String {
+    let title = handler.title();
+    let any = handler.as_any();
+    if any.is::<DatePicker>() {
+        format!("{title}  ?:help")
+    } else if any.is::<MarkdownEditor>() {
+        format!("{title}  F1 / Ctrl+H:help")
+    } else {
+        title.to_string()
+    }
 }
 
 /// Data dir, right-aligned on the status row. Yields to the left content:

@@ -3,7 +3,7 @@
 //! help overlay (`help_rows`) read the same table, so a binding is defined
 //! exactly once.
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub struct Binding<A: Copy> {
     pub code: KeyCode,
@@ -20,17 +20,26 @@ pub struct Binding<A: Copy> {
 
 pub fn lookup<A: Copy>(map: &[Binding<A>], code: KeyCode, shift: bool) -> Option<A> {
     map.iter()
-        .find(|b| b.code == code && b.shift.map(|s| s == shift).unwrap_or(true))
+        .find(|b| b.code == code && b.shift.is_none_or(|s| s == shift))
         .map(|b| b.action)
+}
+
+/// [`lookup`] for a key event. Modifiers other than Shift are ignored.
+pub fn action_for<A: Copy>(map: &[Binding<A>], key: KeyEvent) -> Option<A> {
+    lookup(map, key.code, key.modifiers.contains(KeyModifiers::SHIFT))
 }
 
 /// Help rows of one section, in table order, deduped (e.g. `"↑ / ↓"`
 /// appears once even though Up and Down are two bindings).
 pub fn help_rows<A: Copy>(map: &[Binding<A>], section: &str) -> Vec<(&'static str, &'static str)> {
-    let mut rows: Vec<(&'static str, &'static str)> = Vec::new();
-    for b in map.iter().filter(|b| b.section == section) {
-        if !b.help.is_empty() && !rows.iter().any(|(k, h)| *k == b.keys && *h == b.help) {
-            rows.push((b.keys, b.help));
+    let mut rows = Vec::new();
+    for b in map
+        .iter()
+        .filter(|b| b.section == section && !b.help.is_empty())
+    {
+        let row = (b.keys, b.help);
+        if !rows.contains(&row) {
+            rows.push(row);
         }
     }
     rows

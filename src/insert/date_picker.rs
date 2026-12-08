@@ -9,6 +9,9 @@ use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::id::CardId;
 
+/// How the text buffer spells a date.
+const DATE_FORMAT: &str = "%Y-%m-%d";
+
 pub struct DatePicker {
     pub card_id: CardId,
     pub buffer: String,
@@ -19,10 +22,8 @@ pub struct DatePicker {
 
 impl DatePicker {
     pub fn new(card_id: CardId, prefill: &str, surface: InsertSurface) -> Self {
-        let initial = NaiveDate::parse_from_str(prefill, "%Y-%m-%d")
-            .ok()
-            .unwrap_or_else(|| chrono::Local::now().date_naive());
-        let buf = initial.format("%Y-%m-%d").to_string();
+        let initial = NaiveDate::parse_from_str(prefill, DATE_FORMAT).unwrap_or_else(|_| today());
+        let buf = initial.format(DATE_FORMAT).to_string();
         Self {
             card_id,
             cursor: buf.len(),
@@ -38,91 +39,54 @@ impl InsertHandler for DatePicker {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
         match key.code {
-            KeyCode::Esc => InsertOutcome::Cancel,
-            KeyCode::Enter => self.confirm(),
-            KeyCode::Left => {
-                self.shift_days(-1);
-                InsertOutcome::Stay
-            }
-            KeyCode::Right => {
-                self.shift_days(1);
-                InsertOutcome::Stay
-            }
-            KeyCode::Up => {
-                self.shift_days(-7);
-                InsertOutcome::Stay
-            }
-            KeyCode::Down => {
-                self.shift_days(7);
-                InsertOutcome::Stay
-            }
-            KeyCode::PageUp => {
-                self.shift_months(if shift { -12 } else { -1 });
-                InsertOutcome::Stay
-            }
-            KeyCode::PageDown => {
-                self.shift_months(if shift { 12 } else { 1 });
-                InsertOutcome::Stay
-            }
+            KeyCode::Esc => return InsertOutcome::Cancel,
+            KeyCode::Enter => return self.confirm(),
+            // `?` is never date input, so the picker can offer help.
+            KeyCode::Char('?') => return InsertOutcome::Help,
+            KeyCode::Left => self.shift_days(-1),
+            KeyCode::Right => self.shift_days(1),
+            KeyCode::Up => self.shift_days(-DAYS_PER_WEEK),
+            KeyCode::Down => self.shift_days(DAYS_PER_WEEK),
+            KeyCode::PageUp => self.shift_months(if shift { -MONTHS_PER_YEAR } else { -1 }),
+            KeyCode::PageDown => self.shift_months(if shift { MONTHS_PER_YEAR } else { 1 }),
             // Year jump. Also reachable via Shift+PgUp/PgDn, but terminals
             // without modifier reporting (Linux console) need plain keys —
             // `,`/`.` are unshifted on every common layout (unlike `<`/`>`).
-            KeyCode::Char(',') => {
-                self.shift_months(-12);
-                InsertOutcome::Stay
-            }
-            KeyCode::Char('.') => {
-                self.shift_months(12);
-                InsertOutcome::Stay
-            }
-            KeyCode::Char('t') | KeyCode::Char('T') => {
-                let today = chrono::Local::now().date_naive();
-                self.set_date(today);
-                InsertOutcome::Stay
-            }
+            KeyCode::Char(',') => self.shift_months(-MONTHS_PER_YEAR),
+            KeyCode::Char('.') => self.shift_months(MONTHS_PER_YEAR),
+            KeyCode::Char('t' | 'T') => self.set_date(today()),
             KeyCode::Home => {
                 if let Some(d) = self.picker_date
-                    && let Some(first) = NaiveDate::from_ymd_opt(d.year(), d.month(), 1)
+                    && let Some(first) = d.with_day(1)
                 {
                     self.set_date(first);
                 }
-                InsertOutcome::Stay
             }
             KeyCode::End => {
-                if let Some(d) = self.picker_date {
-                    let next_month = if d.month() == 12 {
-                        NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
-                    } else {
-                        NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1)
-                    };
-                    if let Some(nm) = next_month {
-                        self.set_date(nm.pred_opt().unwrap_or(d));
-                    }
+                if let Some(d) = self.picker_date
+                    && let Some(next) = first_of_next_month(d.year(), d.month())
+                {
+                    self.set_date(next.pred_opt().unwrap_or(d));
                 }
-                InsertOutcome::Stay
             }
             KeyCode::Backspace if !self.buffer.is_empty() => {
                 self.buffer.pop();
                 self.cursor = self.buffer.len();
                 self.sync_from_buffer();
-                InsertOutcome::Stay
             }
             KeyCode::Char('u') if has_ctrl_or_cmd(key.modifiers) => {
                 self.buffer.clear();
                 self.cursor = 0;
                 self.picker_date = None;
-                InsertOutcome::Stay
             }
             KeyCode::Char(c) if c.is_ascii_digit() || c == '-' => {
                 self.buffer.push(c);
                 self.cursor = self.buffer.len();
                 self.sync_from_buffer();
-                InsertOutcome::Stay
             }
-            // `?` is never date input, so the picker can offer help.
-            KeyCode::Char('?') => InsertOutcome::Help,
-            _ => InsertOutcome::Stay,
+            _ => {}
         }
+        InsertOutcome::Stay
     }
 
     fn surface(&self) -> InsertSurface {
@@ -145,59 +109,75 @@ impl DatePicker {
 
         let parsed = self
             .picker_date
-            .or_else(|| NaiveDate::parse_from_str(&trimmed, "%Y-%m-%d").ok());
+            .or_else(|| NaiveDate::parse_from_str(&trimmed, DATE_FORMAT).ok());
 
         match parsed {
             Some(date) => InsertOutcome::Confirm(Command::SetDueDate {
                 card_id: self.card_id.clone(),
                 date,
             }),
-            None => InsertOutcome::CancelWithStatus("Invalid date format. Use YYYY-MM-DD".into()),
+            None => {
+                InsertOutcome::StayWithStatus(Some("Invalid date format. Use YYYY-MM-DD".into()))
+            }
         }
+    }
+
+    /// The date the arrow keys move from: the picked one, else today (the text
+    /// buffer may hold no valid date).
+    fn base_date(&self) -> NaiveDate {
+        self.picker_date.unwrap_or_else(today)
     }
 
     fn shift_days(&mut self, days: i64) {
-        let base = self
-            .picker_date
-            .unwrap_or_else(|| chrono::Local::now().date_naive());
-        let new = base + chrono::Duration::days(days);
-        self.set_date(new);
+        self.set_date(self.base_date() + chrono::Duration::days(days));
     }
 
+    /// Move by whole months, clamping the day to the target month's length
+    /// (Mar 31 − 1 month = Feb 28/29).
     fn shift_months(&mut self, delta_months: i32) {
-        let base = self
-            .picker_date
-            .unwrap_or_else(|| chrono::Local::now().date_naive());
-        let total = base.year() * 12 + base.month() as i32 - 1 + delta_months;
-        let new_year = total.div_euclid(12);
-        let new_month = (total.rem_euclid(12) + 1) as u32;
-        let max_day = days_in_month(new_year, new_month);
-        let day = base.day().min(max_day);
-        if let Some(new_date) = NaiveDate::from_ymd_opt(new_year, new_month, day) {
-            self.set_date(new_date);
+        let base = self.base_date();
+        let months = base.year() * MONTHS_PER_YEAR + base.month0() as i32 + delta_months;
+        let year = months.div_euclid(MONTHS_PER_YEAR);
+        let month = months.rem_euclid(MONTHS_PER_YEAR) as u32 + 1;
+        let day = base.day().min(days_in_month(year, month));
+        if let Some(date) = NaiveDate::from_ymd_opt(year, month, day) {
+            self.set_date(date);
         }
     }
 
+    /// Pick `date` and show it in the text buffer.
     fn set_date(&mut self, date: NaiveDate) {
         self.picker_date = Some(date);
-        self.buffer = date.format("%Y-%m-%d").to_string();
+        self.buffer = date.format(DATE_FORMAT).to_string();
         self.cursor = self.buffer.len();
     }
 
+    /// Typed text picks a date once it parses; until then the old pick stays.
     fn sync_from_buffer(&mut self) {
-        if let Ok(d) = NaiveDate::parse_from_str(&self.buffer, "%Y-%m-%d") {
+        if let Ok(d) = NaiveDate::parse_from_str(&self.buffer, DATE_FORMAT) {
             self.picker_date = Some(d);
         }
     }
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 {
-        (year + 1, 1)
+const DAYS_PER_WEEK: i64 = 7;
+const MONTHS_PER_YEAR: i32 = 12;
+
+fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// The 1st of the month after `year`-`month` (`None` past chrono's range).
+fn first_of_next_month(year: i32, month: u32) -> Option<NaiveDate> {
+    if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
     } else {
-        (year, month + 1)
-    };
-    let first_next = NaiveDate::from_ymd_opt(ny, nm, 1).unwrap();
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    }
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let first_next = first_of_next_month(year, month).unwrap();
     first_next.pred_opt().unwrap().day()
 }
 
@@ -321,12 +301,12 @@ mod tests {
     }
 
     #[test]
-    fn enter_with_invalid_buffer_returns_cancel_with_status() {
+    fn enter_with_invalid_buffer_stays_with_status() {
         let mut p = make_picker();
         p.buffer = "not-a-date".into();
         p.picker_date = None;
         let out = p.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::empty()), None);
-        assert!(matches!(out, InsertOutcome::CancelWithStatus(_)));
+        assert!(matches!(out, InsertOutcome::StayWithStatus(Some(_))));
     }
 
     #[test]

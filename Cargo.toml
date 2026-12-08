@@ -6,7 +6,9 @@ description = "Terminal Card Tracker - a keyboard-driven TUI Trello clone"
 license = "MIT"
 
 [dependencies]
-ratatui = "0.30"
+# `unstable-rendered-line-info`: `Paragraph::line_count`, the rows a wrapped
+# paragraph really takes (card history scroll limit).
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 crossterm = "0.29"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

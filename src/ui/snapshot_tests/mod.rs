@@ -177,12 +177,13 @@ fn render_to_string(app: &App) -> String {
 }
 
 fn render_to_string_sized(app: &App, width: u16, height: u16) -> String {
-    let backend = TestBackend::new(width, height);
-    let mut terminal = Terminal::new(backend).unwrap();
-    terminal
-        .draw(|frame| crate::ui::render(frame, app))
-        .unwrap();
-    buffer_to_string(terminal.backend().buffer())
+    buffer_to_string(&render_to_buffer_sized(app, width, height))
+}
+
+/// Matches the absolute timestamps the history dialog shows, so goldens can
+/// mask them.
+fn timestamp_re() -> regex::Regex {
+    regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap()
 }
 
 fn press(app: &mut App, code: KeyCode) {
@@ -283,6 +284,7 @@ fn set_long_checklist(app: &mut App) {
 
 const TABLE_DESCRIPTION: &str = "Plan:\n\n| Item | Qty | Note |\n|:-|-:|:-:|\n| Apples | 3 | fresh |\n| **Pears** | 12 | `ripe` |";
 
+/// Make the selected card's description `text`.
 fn set_description(app: &mut App, text: &str) {
     let board = app.board_mut().unwrap();
     let card_id = board.current_card_id().cloned().unwrap();

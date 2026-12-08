@@ -2,14 +2,17 @@
 //! Label Manager. On confirmation (or cancellation), reopens the
 //! Label Manager dialog.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogOutcome};
+use super::common::{self, Answer};
+use super::label_manager::LabelManager;
+use super::{Dialog, DialogHelp, DialogOutcome};
 use crate::app::LoadedBoard;
 use crate::command::Command;
+use crate::model::label::Label;
 
 pub struct ConfirmDeleteLabel {
     /// Index of the label in the board's label palette, used to look up
@@ -21,13 +24,23 @@ pub struct ConfirmDeleteLabel {
     pub from_picker: bool,
 }
 
+impl ConfirmDeleteLabel {
+    fn label<'a>(&self, board: Option<&'a LoadedBoard>) -> Option<&'a Label> {
+        board.and_then(|b| b.meta.labels.get(self.label_idx))
+    }
+
+    fn manager(&self) -> Box<LabelManager> {
+        Box::new(LabelManager {
+            selected_idx: self.label_idx,
+            from_picker: self.from_picker,
+        })
+    }
+}
+
 impl Dialog for ConfirmDeleteLabel {
     fn render(&self, frame: &mut Frame, area: Rect, board: Option<&LoadedBoard>, _accent: Color) {
-        let name = board
-            .and_then(|b| b.meta.labels.get(self.label_idx))
-            .map(|l| l.name.as_str())
-            .unwrap_or("this label");
-        super::common::render_confirm(
+        let name = self.label(board).map_or("this label", |l| l.name.as_str());
+        common::render_confirm(
             frame,
             area,
             "Delete Label",
@@ -36,45 +49,22 @@ impl Dialog for ConfirmDeleteLabel {
     }
 
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let target = board.and_then(|b| {
-                    b.meta
-                        .labels
-                        .get(self.label_idx)
-                        .map(|l| (l.id.clone(), l.name.clone()))
-                });
-                if let Some((label_id, name)) = target {
-                    let mut out = DialogOutcome::apply(Command::DeleteLabel { label_id })
-                        .with_status(format!("Deleted label '{name}'"));
-                    out.follow =
-                        super::Follow::Open(Box::new(super::label_manager::LabelManager {
-                            selected_idx: self.label_idx,
-                            from_picker: self.from_picker,
-                        }));
-                    out
-                } else {
-                    DialogOutcome::open(Box::new(super::label_manager::LabelManager {
-                        selected_idx: self.label_idx,
-                        from_picker: self.from_picker,
-                    }))
-                }
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                DialogOutcome::open(Box::new(super::label_manager::LabelManager {
-                    selected_idx: self.label_idx,
-                    from_picker: self.from_picker,
-                }))
-            }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+        match Answer::of(key) {
+            Answer::Yes => match self.label(board) {
+                Some(label) => DialogOutcome::apply(Command::DeleteLabel {
+                    label_id: label.id.clone(),
+                })
+                .with_status(format!("Deleted label '{}'", label.name))
+                .with_open(self.manager()),
+                None => DialogOutcome::open(self.manager()),
+            },
+            Answer::No => DialogOutcome::open(self.manager()),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Delete Label ",
-            rows: vec![("y", "delete label from all cards"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Delete Label ", "delete label from all cards")
     }
 }

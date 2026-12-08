@@ -7,7 +7,8 @@ use crate::git_sync::{self, Outcome};
 use crate::outln;
 use crate::storage::paths;
 
-/// `enable` → `Some(true)`, `disable` → `Some(false)`.
+/// The value after `--git` (`None`: it was the last argument): `enable` →
+/// `true`, `disable` → `false`.
 pub(super) fn parse_choice(value: Option<&str>) -> Result<bool> {
     match value {
         Some("enable") => Ok(true),
@@ -17,35 +18,25 @@ pub(super) fn parse_choice(value: Option<&str>) -> Result<bool> {
     }
 }
 
+fn state(on: bool) -> &'static str {
+    if on { "enabled" } else { "disabled" }
+}
+
 /// `tct --git [enable|disable]`: switch commit-on-quit, or show its state.
 pub(super) fn flag(rest: &[String]) -> Result<()> {
     match rest {
-        [] => {
-            let dir = paths::base_dir();
-            match git_sync::detect(&dir) {
-                Ok(()) => outln!(
-                    "Git integration: {}",
-                    if git_sync::is_enabled() {
-                        "enabled"
-                    } else {
-                        "disabled"
-                    }
-                ),
-                Err(why) => outln!("Git integration: disabled ({why})"),
-            }
-            Ok(())
-        }
+        [] => match git_sync::detect(&paths::base_dir()) {
+            Ok(()) => outln!("Git integration: {}", state(git_sync::is_enabled())),
+            Err(why) => outln!("Git integration: disabled ({why})"),
+        },
         [choice] => {
             let on = parse_choice(Some(choice))?;
             git_sync::set_enabled(on)?;
-            outln!(
-                "Git integration: {}",
-                if on { "enabled" } else { "disabled" }
-            );
-            Ok(())
+            outln!("Git integration: {}", state(on));
         }
         [_, extra, ..] => bail!("unexpected argument '{extra}' after --git"),
     }
+    Ok(())
 }
 
 /// The git step of `tct init`: an explicit `choice` wins, then an existing
@@ -62,10 +53,7 @@ pub(super) fn init_step(choice: Option<bool>) -> Result<()> {
         },
     };
     git_sync::set_enabled(on)?;
-    outln!(
-        "Git integration: {} ({why})",
-        if on { "enabled" } else { "disabled" }
-    );
+    outln!("Git integration: {} ({why})", state(on));
     Ok(())
 }
 

@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect};
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, common};
 use crate::app::LoadedBoard;
 use crate::export::Theme;
 use crate::export::path::{self, Entry};
@@ -20,6 +20,13 @@ use crate::model::id::CardId;
 
 const LISTING_ROWS: usize = 8;
 const WIDTH: u16 = 72;
+/// Popup rows besides the listing: two borders, the input, the divider
+/// and the notice.
+const CHROME_ROWS: u16 = 5;
+/// Popup columns the card title leaves to the rest of the popup title.
+const TITLE_RESERVED_COLUMNS: u16 = 18;
+/// The listing entry that goes up one folder.
+const PARENT_ENTRY: &str = "..";
 
 pub struct ExportPdf {
     card_id: CardId,
@@ -66,6 +73,7 @@ impl ExportPdf {
         dialog
     }
 
+    /// Re-lists the folder the input points into; any selection is stale.
     fn refresh(&mut self) {
         self.entries = path::suggestions(&self.input.buffer, &self.cwd);
         self.selected = None;
@@ -77,9 +85,14 @@ impl ExportPdf {
         self.refresh();
     }
 
+    fn selected_entry(&self) -> Option<Entry> {
+        self.selected.and_then(|i| self.entries.get(i)).cloned()
+    }
+
+    /// Puts `entry` into the input: a folder is entered, a file is named.
     fn take_entry(&mut self, entry: &Entry) {
         let (dir, _) = path::split_dir(&self.input.buffer);
-        let text = if entry.name == ".." {
+        let text = if entry.name == PARENT_ENTRY {
             path::parent_dir(dir)
         } else if entry.is_dir {
             format!("{dir}{}/", entry.name)
@@ -91,25 +104,25 @@ impl ExportPdf {
 
     /// Complete the name being typed as far as the listing agrees.
     fn complete(&mut self) {
-        let (dir, typed) = path::split_dir(&self.input.buffer);
-        let names: Vec<&Entry> = self.entries.iter().filter(|e| e.name != "..").collect();
-        let Some(first) = names.first() else { return };
-        let mut common: String = first.name.clone();
-        for entry in &names[1..] {
-            let shared = common
-                .chars()
-                .zip(entry.name.chars())
-                .take_while(|(a, b)| a == b)
-                .count();
-            common = common.chars().take(shared).collect();
-        }
-        let typed_len = typed.chars().count();
-        if names.len() == 1 {
-            let entry = (*first).clone();
-            self.take_entry(&entry);
-        } else if common.chars().count() > typed_len {
-            let text = format!("{dir}{common}");
-            self.set_input(text);
+        let names: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|e| e.name != PARENT_ENTRY)
+            .collect();
+        match names.as_slice() {
+            [] => {}
+            [only] => {
+                let entry = (*only).clone();
+                self.take_entry(&entry);
+            }
+            _ => {
+                let common = common_prefix(names.iter().map(|e| e.name.as_str()));
+                let (dir, typed) = path::split_dir(&self.input.buffer);
+                if common.chars().count() > typed.chars().count() {
+                    let text = format!("{dir}{common}");
+                    self.set_input(text);
+                }
+            }
         }
     }
 
@@ -136,6 +149,7 @@ impl ExportPdf {
         .with_close()
     }
 
+    /// Up from the first entry leaves the listing for the input.
     fn move_selection(&mut self, down: bool) {
         self.selected = match (self.selected, down) {
             (None, true) if !self.entries.is_empty() => Some(0),
@@ -146,78 +160,45 @@ impl ExportPdf {
         };
         self.overwrite_armed = false;
     }
-}
 
-impl Dialog for ExportPdf {
-    fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, accent: Color) {
-        let rows = self.entries.len().clamp(1, LISTING_ROWS);
-        let width = WIDTH.min(area.width.saturating_sub(4));
-        let height = (rows as u16 + 5).min(area.height);
-        let popup = Rect::new(
-            area.x + area.width.saturating_sub(width) / 2,
-            area.y + area.height.saturating_sub(height) / 2,
-            width,
-            height,
-        );
-        frame.render_widget(Clear, popup);
-
-        let title: String = self
-            .card_title
-            .chars()
-            .take(width.saturating_sub(18) as usize)
-            .collect();
-        let block = Block::default()
-            .title(format!(
-                " Export PDF{} — {title} ",
-                if self.theme == Theme::Mono {
-                    " (mono)"
-                } else {
-                    " (color)"
-                }
-            ))
-            .title_bottom(Line::from(format!(" Language: {} ", self.language)).right_aligned())
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(accent));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
-
-        let dim = Style::default().fg(Color::DarkGray);
+    /// The typed path (scrolled to keep the cursor in view), the default
+    /// file name as ghost text while none is typed, and the cursor.
+    fn render_input(&self, frame: &mut Frame, area: Rect) {
         let buffer = &self.input.buffer;
         let cursor_col = buffer[..self.input.cursor].chars().count();
-        let visible_w = inner.width as usize;
-        let scroll = (cursor_col + 1).saturating_sub(visible_w);
+        let scroll = (cursor_col + 1).saturating_sub(area.width as usize);
         let (_, typed_name) = path::split_dir(buffer);
         let ghost = if typed_name.is_empty() {
             self.file_name.as_str()
         } else {
             ""
         };
-        let mut input_line = vec![Span::raw(buffer.chars().skip(scroll).collect::<String>())];
-        input_line.push(Span::styled(ghost.to_string(), dim));
-        frame.render_widget(
-            Paragraph::new(Line::from(input_line)),
-            Rect::new(inner.x, inner.y, inner.width, 1),
-        );
-        frame.set_cursor_position((inner.x + (cursor_col - scroll) as u16, inner.y));
+        let line = Line::from(vec![
+            Span::raw(buffer.chars().skip(scroll).collect::<String>()),
+            Span::styled(ghost.to_string(), dim()),
+        ]);
+        frame.render_widget(Paragraph::new(line), area);
+        frame.set_cursor_position((area.x + (cursor_col - scroll) as u16, area.y));
+    }
 
-        let mut divider = "─".repeat(inner.width as usize);
-        if self.entries.len() > LISTING_ROWS {
+    /// A rule, with a `selected/total` counter when the listing scrolls.
+    fn render_divider(&self, frame: &mut Frame, area: Rect) {
+        let width = area.width as usize;
+        let divider = if self.entries.len() > LISTING_ROWS {
             let counter = format!(
                 " {}/{} ",
                 self.selected.map_or(0, |i| i + 1),
                 self.entries.len()
             );
-            let keep = divider
-                .chars()
-                .count()
-                .saturating_sub(counter.chars().count() + 1);
-            divider = format!("{}{counter}─", "─".repeat(keep));
-        }
-        frame.render_widget(
-            Paragraph::new(Span::styled(divider, dim)),
-            Rect::new(inner.x, inner.y + 1, inner.width, 1),
-        );
+            let keep = width.saturating_sub(counter.chars().count() + 1);
+            format!("{}{counter}─", "─".repeat(keep))
+        } else {
+            "─".repeat(width)
+        };
+        frame.render_widget(Paragraph::new(Span::styled(divider, dim())), area);
+    }
 
+    fn render_listing(&self, frame: &mut Frame, area: Rect, accent: Color) {
         let first = self
             .selected
             .map_or(0, |i| i.saturating_sub(LISTING_ROWS - 1));
@@ -228,46 +209,75 @@ impl Dialog for ExportPdf {
             .skip(first)
             .take(LISTING_ROWS)
             .map(|(i, entry)| {
-                let label = if entry.is_dir {
-                    format!("{}/", entry.name)
+                let (label, style) = if entry.is_dir {
+                    (format!("{}/", entry.name), Style::default().fg(accent))
                 } else {
-                    entry.name.clone()
+                    (entry.name.clone(), Style::default())
                 };
-                let style = if entry.is_dir {
-                    Style::default().fg(accent)
-                } else {
-                    Style::default()
-                };
-                if Some(i) == self.selected {
-                    Line::from(vec![
-                        Span::styled(
-                            "» ",
-                            Style::default()
-                                .fg(Color::White)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(label, style.add_modifier(Modifier::BOLD)),
-                    ])
-                } else {
-                    Line::from(Span::styled(format!("  {label}"), style))
-                }
+                common::marked_row(label, style, Some(i) == self.selected)
             })
             .collect();
         if lines.is_empty() {
-            lines.push(Line::from(Span::styled("  (nothing here)", dim)));
+            lines.push(Line::from(Span::styled("  (nothing here)", dim())));
         }
-        frame.render_widget(
-            Paragraph::new(lines),
-            Rect::new(inner.x, inner.y + 2, inner.width, rows as u16),
-        );
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+}
 
+/// The longest prefix (in chars) all `names` share.
+fn common_prefix<'a>(mut names: impl Iterator<Item = &'a str>) -> String {
+    let Some(first) = names.next() else {
+        return String::new();
+    };
+    let mut common = first.to_string();
+    for name in names {
+        let shared = common
+            .chars()
+            .zip(name.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        common = common.chars().take(shared).collect();
+    }
+    common
+}
+
+fn dim() -> Style {
+    Style::default().fg(Color::DarkGray)
+}
+
+impl Dialog for ExportPdf {
+    fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, accent: Color) {
+        let rows = self.entries.len().clamp(1, LISTING_ROWS) as u16;
+        let width = WIDTH.min(area.width.saturating_sub(4));
+        let height = (rows + CHROME_ROWS).min(area.height);
+
+        let title: String = self
+            .card_title
+            .chars()
+            .take(width.saturating_sub(TITLE_RESERVED_COLUMNS) as usize)
+            .collect();
+        let style_name = match self.theme {
+            Theme::Mono => "mono",
+            Theme::Color => "color",
+        };
+        let block = Block::bordered()
+            .title(format!(" Export PDF ({style_name}) — {title} "))
+            .title_bottom(Line::from(format!(" Language: {} ", self.language)).right_aligned())
+            .border_style(Style::default().fg(accent));
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
+
+        let row =
+            |offset: u16, height: u16| Rect::new(inner.x, inner.y + offset, inner.width, height);
+        self.render_input(frame, row(0, 1));
+        self.render_divider(frame, row(1, 1));
+        self.render_listing(frame, row(2, rows), accent);
         if let Some(notice) = &self.notice {
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     notice.clone(),
                     Style::default().fg(Color::Yellow),
                 )),
-                Rect::new(inner.x, inner.y + 2 + rows as u16, inner.width, 1),
+                row(2 + rows, 1),
             );
         }
     }
@@ -278,24 +288,19 @@ impl Dialog for ExportPdf {
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
+            // Not `?`, which is part of a path.
             KeyCode::F(1) => return DialogOutcome::help(),
-            KeyCode::Esc if self.selected.is_some() => {
-                self.selected = None;
-                return DialogOutcome::stay();
-            }
+            KeyCode::Esc if self.selected.is_some() => self.selected = None,
             KeyCode::Down if plain => self.move_selection(true),
             KeyCode::Up if plain => self.move_selection(false),
-            KeyCode::Tab => match self.selected.and_then(|i| self.entries.get(i)).cloned() {
+            KeyCode::Tab => match self.selected_entry() {
                 Some(entry) => self.take_entry(&entry),
                 None => self.complete(),
             },
-            KeyCode::Enter => {
-                if let Some(entry) = self.selected.and_then(|i| self.entries.get(i)).cloned() {
-                    self.take_entry(&entry);
-                } else {
-                    return self.save();
-                }
-            }
+            KeyCode::Enter => match self.selected_entry() {
+                Some(entry) => self.take_entry(&entry),
+                None => return self.save(),
+            },
             _ => match self.input.handle_key(key) {
                 LineKey::Cancel => return DialogOutcome::close(),
                 LineKey::Edited => self.refresh(),

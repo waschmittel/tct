@@ -1,12 +1,16 @@
 use super::*;
 use crate::export::blocks::{Run, Style};
 
+/// Line width of a strike-through.
+const STRIKE_WIDTH: f32 = 0.6;
+
 impl<'f> Flow<'f> {
+    /// `runs` as words and spaces, with the widths they are drawn at.
     pub(super) fn atoms(&self, runs: &[Run], size: f32) -> Vec<Atom> {
         let mut atoms = Vec::new();
         for run in runs {
             let face = self.fonts.face(run.style);
-            let size = eff(run.style, size);
+            let size = drawn_size(run.style, size);
             let text = face.clean(&run.text);
             let mut word = String::new();
             let flush = |word: &mut String, atoms: &mut Vec<Atom>| {
@@ -28,14 +32,18 @@ impl<'f> Flow<'f> {
         atoms
     }
 
+    /// Break `runs` into lines at most `width` wide. Spaces at a break are
+    /// dropped; a word wider than a whole line is broken per character.
     pub(super) fn wrap(&self, runs: &[Run], size: f32, width: f32) -> Vec<Vec<Seg>> {
         let mut lines: Vec<Vec<Seg>> = vec![Vec::new()];
         let mut x = 0.0_f32;
+        // Spaces after the last word: drawn only if another word follows on the line.
         let mut pending: Vec<(Style, f32)> = Vec::new();
 
         let place = |lines: &mut Vec<Vec<Seg>>, x: &mut f32, text: &str, style: Style, w: f32| {
             let line = lines.last_mut().expect("a line always exists");
             match line.last_mut() {
+                // Each reference stays a segment of its own: `refs` reads its marker.
                 Some(seg) if seg.style == style && !style.sup => {
                     seg.text.push_str(text);
                     seg.w += w;
@@ -73,7 +81,7 @@ impl<'f> Flow<'f> {
                     }
                     let face = self.fonts.face(style);
                     for c in word.chars() {
-                        let cw = face.advance(c, eff(style, size));
+                        let cw = face.advance(c, drawn_size(style, size));
                         if x > 0.0 && overflows(x + cw, width) {
                             lines.push(Vec::new());
                             x = 0.0;
@@ -86,6 +94,8 @@ impl<'f> Flow<'f> {
         lines
     }
 
+    /// Draw a laid-out line of text in `size` with its top at `top`, starting
+    /// at `x + shift`.
     pub(super) fn draw_line(
         &mut self,
         segs: &[Seg],
@@ -96,7 +106,7 @@ impl<'f> Flow<'f> {
         shift: f32,
     ) {
         let height = size * LEADING;
-        let baseline = top + size * 1.05;
+        let baseline = top + size * BASELINE;
         for seg in segs {
             let sx = x + shift + seg.x;
             if seg.style.code {
@@ -109,13 +119,13 @@ impl<'f> Flow<'f> {
                     stroke: None,
                 });
             }
-            let lift = if seg.style.sup { size * 0.35 } else { 0.0 };
+            let lift = if seg.style.sup { size * SUP_LIFT } else { 0.0 };
             self.push(Op::Text {
                 x: sx,
                 y: baseline - lift,
                 text: seg.text.clone(),
                 style: seg.style,
-                size: eff(seg.style, size),
+                size: drawn_size(seg.style, size),
                 color,
             });
             if seg.style.strike {
@@ -126,12 +136,33 @@ impl<'f> Flow<'f> {
                     x2: sx + seg.w,
                     y2: y,
                     color,
-                    width: 0.6,
+                    width: STRIKE_WIDTH,
                 });
             }
         }
     }
 
+    /// Draw `text` as a line of its own, unwrapped: list and note markers.
+    pub(super) fn draw_word(
+        &mut self,
+        text: &str,
+        style: Style,
+        x: f32,
+        top: f32,
+        size: f32,
+        color: Rgb,
+    ) {
+        let w = self.fonts.face(style).width(text, drawn_size(style, size));
+        let seg = Seg {
+            text: text.to_string(),
+            style,
+            x: 0.0,
+            w,
+        };
+        self.draw_line(&[seg], x, top, size, color, 0.0);
+    }
+
+    /// Wrapped text in `size`, every line placed with the notes it references.
     pub(super) fn paragraph(&mut self, runs: &[Run], size: f32, x: f32, width: f32, color: Rgb) {
         let height = size * LEADING;
         for line in self.wrap(runs, size, width) {
@@ -141,6 +172,7 @@ impl<'f> Flow<'f> {
         }
     }
 
+    /// A horizontal rule across the content width at the cursor.
     pub(super) fn rule(&mut self, color: Rgb, width: f32) {
         let y = self.y;
         self.push(Op::Line {
@@ -153,20 +185,20 @@ impl<'f> Flow<'f> {
         });
     }
 
+    /// A section title ("DESCRIPTION", "CHECKLIST") over a light rule.
     pub(super) fn section_title(&mut self, title: &str) {
+        const SIZE: f32 = 9.0;
+        const RULE_WIDTH: f32 = 0.6;
+        // Never alone at the bottom of a page: the title and a line or two below it.
         self.need(40.0);
         self.y += 14.0;
         let runs = [Run {
             text: title.to_uppercase(),
-            style: Style {
-                bold: true,
-                ..Style::default()
-            },
+            style: Style::BOLD,
         }];
-        let thickness = 0.6;
-        self.paragraph(&runs, 9.0, MARGIN, CONTENT_W, self.muted());
+        self.paragraph(&runs, SIZE, MARGIN, CONTENT_W, self.muted());
         self.y += 1.0;
-        self.rule(self.rule_color(), thickness);
+        self.rule(self.rule_color(), RULE_WIDTH);
         self.y += 8.0;
     }
 }

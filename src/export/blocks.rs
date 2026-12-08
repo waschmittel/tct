@@ -1,12 +1,16 @@
 //! Card-description markdown, parsed into the blocks the PDF layout draws.
 //!
-//! Mirrors the dialect the TUI preview understands (`ui/markdown.rs`): `#`
-//! headings, `-`/`*`/`1.` list items, `>` citations, fenced code, pipe
-//! tables, and `**bold**`, `*italic*`, `***both***`, `~~strike~~` and `` `code` `` inline.
+//! Mirrors the dialect the TUI preview understands (`ui/markdown/`): `#`
+//! headings, `-`/`*`/`1.` list items, `>` citations and `>>>` multiline
+//! quotes (both possibly alerts), fenced code, pipe tables, footnotes, and
+//! `**bold**`, `*italic*`, `***both***`, `~~strike~~` and `` `code` `` inline.
 //! Like the preview, every source line stays its own visual line.
+
+use unicode_width::UnicodeWidthStr;
 
 use super::lang::Lang;
 use crate::alert::Alert;
+use crate::code_fence;
 use crate::footnote;
 use crate::inline_markup::{Mark, span_at};
 use crate::insert::table::{Table, is_table_line};
@@ -24,10 +28,40 @@ pub struct Style {
     pub sup: bool,
 }
 
+impl Style {
+    pub const BOLD: Style = Style {
+        bold: true,
+        italic: false,
+        strike: false,
+        code: false,
+        sup: false,
+    };
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Run {
     pub text: String,
     pub style: Style,
+}
+
+impl Run {
+    pub fn plain(text: impl Into<String>) -> Run {
+        Run {
+            text: text.into(),
+            style: Style::default(),
+        }
+    }
+
+    /// The same text, in bold.
+    pub fn bold(&self) -> Run {
+        Run {
+            text: self.text.clone(),
+            style: Style {
+                bold: true,
+                ..self.style
+            },
+        }
+    }
 }
 
 /// A line of an alert box: the title line (the kind in capitals) or a body line.
@@ -56,6 +90,19 @@ pub enum Block {
     Table(Table),
 }
 
+impl Block {
+    /// A line that is neither a list item nor quoted.
+    fn text(alert: Option<InAlert>, runs: Vec<Run>) -> Block {
+        Block::Text {
+            level: 0,
+            marker: None,
+            quote_depth: 0,
+            alert,
+            runs,
+        }
+    }
+}
+
 /// A footnote: the marker printed for it (its name, or a running number) and
 /// one run list per source line.
 pub struct Note {
@@ -76,6 +123,8 @@ pub fn parse_doc(markdown: &str, lang: Lang) -> Doc {
     let extracted = footnote::extract(&markdown);
     let lines: Vec<&str> = extracted.body.iter().map(String::as_str).collect();
     let mut blocks = parse_lines(&lines, lang);
+    // Definitions usually close the text: the blank lines that set them
+    // apart must not leave a gap at its end.
     if extracted.removed {
         while blocks.last() == Some(&Block::Blank) {
             blocks.pop();
@@ -104,101 +153,101 @@ pub fn parse(markdown: &str) -> Vec<Block> {
 fn parse_lines(lines: &[&str], lang: Lang) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut idx = 0;
-    let mut in_quote = false;
+    // Between `>>>` fences.
+    let mut in_fenced_quote = false;
+    // The alert the current quote (fenced or of `>` lines) is.
     let mut alert: Option<Alert> = None;
+    // The previous line was a `>` line, so this one continues its quote.
     let mut prev_cite = false;
     while idx < lines.len() {
         let line = lines[idx];
-        let code = line.starts_with("```");
-        if !code && is_quote_fence(line) && (!in_quote || closes_quote(line)) {
-            in_quote = !in_quote;
-            alert = if in_quote { fence_alert(line) } else { None };
-            blocks.extend(alert.filter(|_| in_quote).map(|kind| title(kind, lang)));
-            prev_cite = false;
-            idx += 1;
-            continue;
-        }
-        if in_quote && !code {
-            let mut block = parse_line(line, lang);
-            match alert {
-                Some(kind) => block = in_alert(block, kind),
-                None => {
-                    if let Block::Text { quote_depth, .. } = &mut block {
-                        *quote_depth += 1;
-                    }
-                }
-            }
-            blocks.push(block);
-            idx += 1;
-            continue;
-        }
-        if code {
-            prev_cite = false;
+        if code_fence::is_fence(line) {
             let body: Vec<String> = lines[idx + 1..]
                 .iter()
-                .take_while(|l| !l.starts_with("```"))
+                .take_while(|l| !code_fence::is_fence(l))
                 .map(|l| l.to_string())
                 .collect();
             idx += body.len() + 2;
             blocks.push(Block::Code(body));
+            prev_cite = false;
             continue;
         }
-        if is_table_line(line)
-            && let Some(len) = table_block_len(&lines[idx..])
-        {
-            let owned: Vec<String> = lines[idx..idx + len]
-                .iter()
-                .map(|l| l.to_string())
-                .collect();
-            if let Some(table) = Table::parse(&owned) {
-                blocks.push(Block::Table(table));
-                prev_cite = false;
-                idx += len;
-                continue;
-            }
+        if is_quote_fence(line) && (!in_fenced_quote || closes_quote(line)) {
+            in_fenced_quote = !in_fenced_quote;
+            alert = if in_fenced_quote {
+                fence_alert(line)
+            } else {
+                None
+            };
+            blocks.extend(alert.map(|kind| title(kind, lang)));
+            prev_cite = false;
+            idx += 1;
+            continue;
+        }
+        if in_fenced_quote {
+            let block = parse_line(line, lang);
+            blocks.push(match alert {
+                Some(kind) => in_alert(block, kind),
+                None => quoted_once_more(block),
+            });
+            idx += 1;
+            continue;
+        }
+        if let Some((table, len)) = table_at(&lines[idx..]) {
+            blocks.push(Block::Table(table));
+            prev_cite = false;
+            idx += len;
+            continue;
         }
         let trimmed = line.trim_start();
-        if let Some(marker) = citation_marker_len(trimmed) {
+        let block = if let Some(marker) = citation_marker_len(trimmed) {
+            // An alert tag only counts on the first line of a quote.
             let first = !prev_cite;
             if first {
                 alert = quote_alert(line);
             }
             prev_cite = true;
-            if let Some(kind) = alert {
-                blocks.push(if first {
-                    title(kind, lang)
-                } else {
-                    in_alert(parse_line(&trimmed[marker..], lang), kind)
-                });
-                idx += 1;
-                continue;
+            match alert {
+                Some(kind) if first => title(kind, lang),
+                Some(kind) => in_alert(parse_line(&trimmed[marker..], lang), kind),
+                None => parse_line(line, lang),
             }
         } else {
             prev_cite = false;
             alert = None;
-        }
-        blocks.push(parse_line(line, lang));
+            parse_line(line, lang)
+        };
+        blocks.push(block);
         idx += 1;
     }
     blocks
 }
 
+/// The pipe table starting at `lines[0]` and how many lines it takes.
+fn table_at(lines: &[&str]) -> Option<(Table, usize)> {
+    if !is_table_line(lines[0]) {
+        return None;
+    }
+    let len = table_block_len(lines)?;
+    let rows: Vec<String> = lines[..len].iter().map(|l| l.to_string()).collect();
+    Table::parse(&rows).map(|table| (table, len))
+}
+
+/// A line inside a plain `>>>` quote: one level deeper than it reads alone.
+fn quoted_once_more(mut block: Block) -> Block {
+    if let Block::Text { quote_depth, .. } = &mut block {
+        *quote_depth += 1;
+    }
+    block
+}
+
 /// The title line of an alert box.
 fn title(kind: Alert, lang: Lang) -> Block {
-    let style = Style {
-        bold: true,
-        ..Style::default()
-    };
-    Block::Text {
-        level: 0,
-        marker: None,
-        quote_depth: 0,
-        alert: Some(InAlert { kind, title: true }),
-        runs: vec![Run {
-            text: lang.alert_title_upper(kind),
-            style,
-        }],
-    }
+    let runs = vec![Run {
+        text: lang.alert_title_upper(kind),
+        style: Style::BOLD,
+    }];
+    Block::text(Some(InAlert { kind, title: true }), runs)
 }
 
 /// A body line of an alert box; blank and heading lines stay inside the box.
@@ -218,32 +267,8 @@ fn in_alert(block: Block, kind: Alert) -> Block {
             alert,
             runs,
         },
-        Block::Heading { runs, .. } => {
-            let runs = runs
-                .into_iter()
-                .map(|r| Run {
-                    style: Style {
-                        bold: true,
-                        ..r.style
-                    },
-                    ..r
-                })
-                .collect();
-            Block::Text {
-                level: 0,
-                marker: None,
-                quote_depth: 0,
-                alert,
-                runs,
-            }
-        }
-        _ => Block::Text {
-            level: 0,
-            marker: None,
-            quote_depth: 0,
-            alert,
-            runs: Vec::new(),
-        },
+        Block::Heading { runs, .. } => Block::text(alert, runs.iter().map(Run::bold).collect()),
+        _ => Block::text(alert, Vec::new()),
     }
 }
 
@@ -259,7 +284,9 @@ fn parse_line(line: &str, lang: Lang) -> Block {
     }
 
     let trimmed = line.trim_start();
-    let indent = line.len() - trimmed.len();
+    // In columns, as the editor and the read view show it (U+00A0 is two
+    // bytes but one column).
+    let indent = line[..line.len() - trimmed.len()].width();
 
     if let Some(marker_len) = citation_marker_len(trimmed) {
         let quote_depth = trimmed[..marker_len].matches('>').count();
@@ -288,13 +315,7 @@ fn parse_line(line: &str, lang: Lang) -> Block {
             lang,
         );
     }
-    Block::Text {
-        level: 0,
-        marker: None,
-        quote_depth: 0,
-        alert: None,
-        runs: inline(line, Style::default(), lang),
-    }
+    Block::text(None, inline(line, Style::default(), lang))
 }
 
 fn list_item(indent: usize, marker: String, text: &str, lang: Lang) -> Block {
@@ -317,6 +338,11 @@ fn heading(line: &str) -> Option<(u8, &str)> {
         .map(|rest| (hashes as u8, rest))
 }
 
+/// How a footnote reference is printed, in the text and in front of its note.
+pub fn note_marker(label: &str) -> String {
+    format!("[{label}]")
+}
+
 /// Split `text` into styled runs; `base` is the style of unmarked text.
 pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
     let chars: Vec<char> = text.chars().collect();
@@ -335,20 +361,21 @@ pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
     };
 
     while i < chars.len() {
+        // `footnote::extract` wrapped the marker of each resolved reference.
         if chars[i] == footnote::OPEN
             && let Some(len) = chars[i + 1..].iter().position(|&c| c == footnote::CLOSE)
         {
             flush(start, i, &mut runs);
+            let label: String = chars[i + 1..i + 1 + len].iter().collect();
             runs.push(Run {
-                // Raised and in brackets, like `[1]`.
-                text: format!("[{}]", chars[i + 1..i + 1 + len].iter().collect::<String>()),
+                text: note_marker(&label),
                 style: Style { sup: true, ..base },
             });
             i += len + 2;
             start = i;
             continue;
         }
-        // Same spans as the terminal read view (`crate::inline_markup`, ADR-0029).
+        // Same spans as the terminal read view (ADR-0029).
         if let Some(span) = span_at(&chars, i) {
             flush(start, i, &mut runs);
             let content = span.content();
@@ -411,7 +438,7 @@ fn typeset(chars: &[char], from: usize, to: usize, lang: Lang) -> String {
                 i += 3;
                 continue;
             }
-            '-' if let Some(len) = hyphen_run_dash(chars, i, from, to) => {
+            '-' if let Some(len) = hyphen_run_dash(chars, i, to) => {
                 out.push(if len == 2 { '\u{2013}' } else { '\u{2014}' });
                 i += len;
                 continue;
@@ -443,10 +470,7 @@ fn spaced_hyphen(chars: &[char], at: usize, to: usize) -> bool {
 /// A run of exactly two or three hyphens at `chars[at]` that is a dash and not
 /// a flag (`--verbose`), an arrow (`-->`), part of a table rule (`|--:|`), a
 /// URL, a path or an address; its length. Whole-line `---` never gets here.
-fn hyphen_run_dash(chars: &[char], at: usize, from: usize, to: usize) -> Option<usize> {
-    if at > from && chars[at - 1] == '-' {
-        return None;
-    }
+fn hyphen_run_dash(chars: &[char], at: usize, to: usize) -> Option<usize> {
     let len = chars[at..to].iter().take_while(|&&c| c == '-').count();
     if !(2..=3).contains(&len) {
         return None;
@@ -725,6 +749,14 @@ mod tests {
     }
 
     #[test]
+    fn list_nesting_counts_indent_columns_not_bytes() {
+        // U+00A0: two bytes, one column; U+3000: three bytes, two columns.
+        let blocks = parse("\u{a0}- one\n\u{3000}- two");
+        assert!(matches!(&blocks[0], Block::Text { level: 0, marker: Some(m), .. } if m == "•"));
+        assert!(matches!(&blocks[1], Block::Text { level: 1, marker: Some(m), .. } if m == "◦"));
+    }
+
+    #[test]
     fn multiline_quote_fences_quote_the_lines_between() {
         let blocks = parse("a\n>>>\none\n\ntwo\n>>>\nb");
         assert!(matches!(&blocks[0], Block::Text { quote_depth: 0, .. }));
@@ -765,6 +797,14 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn code_between_quotes_ends_the_first_so_the_second_can_be_an_alert() {
+        // As in the read view (`ui::markdown::classify`).
+        let blocks = parse("> a\n```\ncode\n```\n> [!note]\n> body");
+        let alerts: Vec<_> = blocks.iter().filter_map(alert_of).collect();
+        assert_eq!(alerts, [(Alert::Note, true), (Alert::Note, false)]);
     }
 
     #[test]

@@ -1,16 +1,27 @@
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use arboard::Clipboard;
 use ratatui::style::Color;
 
 use crate::board_editor::BoardEditor;
+use crate::command::Command;
+use crate::dialog::Dialog;
+use crate::export::Theme;
+use crate::insert::InsertHandler;
 use crate::insert::markdown_editor::MarkdownEditor;
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::id::{BoardId, CardId, LabelId};
 use crate::model::list::CardList;
 use crate::storage::board_store;
+use crate::term_caps::TermCaps;
+
+mod clipboard;
+
+pub(crate) use clipboard::base64_encode;
+pub use clipboard::{copy_to_system_clipboard, get_from_system_clipboard};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppMode {
@@ -39,6 +50,10 @@ impl AppMode {
     }
 }
 
+/// How long a status toast stays up.
+const STATUS_TTL: Duration = Duration::from_secs(6);
+/// Reload poll interval when no watcher reports changes (ADR-0021).
+const POLL_RELOAD_INTERVAL: Duration = Duration::from_secs(15);
 /// Safety-net poll interval while a watcher delivers the real changes.
 const WATCHED_RELOAD_INTERVAL: Duration = Duration::from_secs(300);
 
@@ -56,7 +71,7 @@ pub struct LoadedBoard {
     /// Per-list viewport scroll offset (index of the topmost visible card),
     /// computed and updated by `list_widget::render` each frame based on list
     /// layout and selection. Interior-mutable because rendering takes `&App`.
-    pub scroll_offset: Vec<std::cell::Cell<usize>>,
+    pub scroll_offset: Vec<Cell<usize>>,
     pub detail_item_idx: usize,
     pub detail_scroll: usize,
     /// Effective max scroll of the description pane, reported by the
@@ -64,7 +79,7 @@ pub struct LoadedBoard {
     /// renderer knows). Interior-mutable because rendering takes `&App`.
     /// Input clamps `detail_scroll` against this so scrolling up responds
     /// immediately even if the stored value ran past the rendered max.
-    pub detail_max_scroll: std::cell::Cell<usize>,
+    pub detail_max_scroll: Cell<usize>,
     /// Label filter: only cards carrying this label are visible. Applies
     /// together with the search (see `App::search`); survives reloads.
     pub label_filter: Option<LabelId>,
@@ -73,11 +88,8 @@ pub struct LoadedBoard {
 impl LoadedBoard {
     pub fn current_card_id(&self) -> Option<&CardId> {
         let list = self.lists.get(self.selected_list)?;
-        // `selected_card` is an ordinal into the *visible* (non-archived) cards,
-        // not a raw `card_ids` index — archived cards stay in `card_ids` but are
-        // never selectable (ADR-0006). Map the ordinal back to a raw index.
-        let ord = *self.selected_card.get(self.selected_list)?;
-        let raw = *self.visible_cards(self.selected_list, None).get(ord)?;
+        let ordinal = *self.selected_card.get(self.selected_list)?;
+        let raw = *self.visible_cards(self.selected_list, None).get(ordinal)?;
         list.card_ids.get(raw)
     }
 
@@ -87,32 +99,29 @@ impl LoadedBoard {
     }
 
     /// Indices (into `list.card_ids`) of the visible Cards of a List.
-    /// Archived Cards are always hidden; with an active search, non-matching
-    /// Cards are hidden too. This is the single source of truth for
-    /// visibility — navigation, clamping, and rendering all consume it.
+    /// Archived Cards are always hidden; with an active filter (`search`,
+    /// see `App::search` — a label filter alone passes `""`), Cards outside
+    /// the label filter or not matching the query are hidden too. This is
+    /// the single source of truth for visibility — navigation, clamping,
+    /// and rendering all consume it.
     pub fn visible_cards(&self, list_idx: usize, search: Option<&str>) -> Vec<usize> {
         let Some(list) = self.lists.get(list_idx) else {
             return vec![];
         };
+        let is_visible = |card: &Card| {
+            if card.archived {
+                return false;
+            }
+            let Some(query) = search else { return true };
+            self.label_filter
+                .as_ref()
+                .is_none_or(|label| card.label_ids.contains(label))
+                && card.matches_search(query, &self.meta.labels)
+        };
         list.card_ids
             .iter()
             .enumerate()
-            .filter(|(_, id)| {
-                self.cards
-                    .get(*id)
-                    .map(|c| {
-                        !c.archived
-                            && (search.is_none()
-                                || self
-                                    .label_filter
-                                    .as_ref()
-                                    .is_none_or(|l| c.label_ids.contains(l)))
-                            && search
-                                .map(|q| c.matches_search(q, &self.meta.labels))
-                                .unwrap_or(true)
-                    })
-                    .unwrap_or(false)
-            })
+            .filter(|(_, id)| self.cards.get(*id).is_some_and(is_visible))
             .map(|(i, _)| i)
             .collect()
     }
@@ -123,12 +132,8 @@ impl LoadedBoard {
 
     pub fn clamp_selection(&mut self) {
         for i in 0..self.lists.len() {
-            let count = self.visible_card_count(i);
-            if count == 0 {
-                self.selected_card[i] = 0;
-            } else if self.selected_card[i] >= count {
-                self.selected_card[i] = count - 1;
-            }
+            let last = self.visible_card_count(i).saturating_sub(1);
+            self.selected_card[i] = self.selected_card[i].min(last);
         }
     }
 }
@@ -137,7 +142,7 @@ pub struct App {
     pub mode: AppMode,
     pub previous_mode: Option<AppMode>,
     /// Folder of the last PDF export this session; the next export dialog starts there.
-    pub export_dir: Option<std::path::PathBuf>,
+    pub export_dir: Option<PathBuf>,
     /// Set in a browser session (`TCT_WEB`, the Docker image): files written on
     /// the server are out of the user's reach, so exports go through this
     /// terminal stream to the page instead of a file dialog.
@@ -159,9 +164,9 @@ pub struct App {
     /// while editing or in a dialog, where reloading is deferred).
     pub reload_pending: bool,
     /// Active modal **Dialog Kind** — present iff `mode == AppMode::Dialog`.
-    pub dialog: Option<Box<dyn crate::dialog::Dialog>>,
+    pub dialog: Option<Box<dyn Dialog>>,
     /// Active **Insert Handler** — present iff `mode == AppMode::Insert`.
-    pub insert: Option<Box<dyn crate::insert::InsertHandler>>,
+    pub insert: Option<Box<dyn InsertHandler>>,
     /// Build-stamped version string, shown in the help overlay. Defaults to
     /// the compile-time [`crate::VERSION`]; tests pin it for stable goldens.
     pub version: &'static str,
@@ -172,11 +177,12 @@ pub struct App {
     /// Terminal capabilities the renderer degrades to (colors, glyphs).
     /// Defaults to full so tests are environment-independent; `main` sets
     /// the detected value before the first frame.
-    pub caps: crate::term_caps::TermCaps,
+    pub caps: TermCaps,
     /// Grab state in the board view (`m`): while set, plain arrow keys
     /// move the selected card and all other keys are swallowed — the
     /// shift-free move path for terminals that don't report Shift+arrows
-    /// (Linux console). Only `input/normal.rs` reads or clears it.
+    /// (Linux console). Only the board view's input (`input/normal/`) sets
+    /// or clears it.
     pub grab_active: bool,
     /// Remembers the focused card for each board across board switches in the current session.
     pub focused_cards: HashMap<BoardId, CardId>,
@@ -197,44 +203,19 @@ fn data_dir_display() -> String {
     "~/.tct".into()
 }
 
-use std::sync::Mutex;
-
-static INTERNAL_CLIPBOARD: Mutex<Option<String>> = Mutex::new(None);
-
-/// Store text in the internal application clipboard (in-memory fallback).
-pub fn set_internal_clipboard(text: String) {
-    if let Ok(mut lock) = INTERNAL_CLIPBOARD.lock() {
-        *lock = Some(text);
-    }
-}
-
-/// Retrieve text from the internal application clipboard.
-pub fn get_internal_clipboard() -> Option<String> {
-    INTERNAL_CLIPBOARD.lock().ok().and_then(|lock| lock.clone())
-}
-
-/// Write text to the system clipboard via `arboard`, and always save in the internal application clipboard.
-pub fn copy_to_system_clipboard(text: &str) {
-    set_internal_clipboard(text.to_string());
-    if let Ok(mut cb) = Clipboard::new() {
-        let _ = cb.set_text(text);
-    }
-}
-
-/// Read text from the system clipboard via `arboard`, falling back to the internal application clipboard.
-pub fn get_from_system_clipboard() -> Option<String> {
-    let system = Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok());
-    match system {
-        Some(s) if !s.is_empty() => Some(s),
-        _ => get_internal_clipboard(),
-    }
-}
-
 impl App {
     pub fn new(open_board_id: Option<BoardId>) -> anyhow::Result<Self> {
         board_store::open_data_dir()?;
-        let boards = board_store::list_boards()?;
-        let mut app = Self {
+        let mut app = Self::with_boards(board_store::list_boards()?);
+        if let Some(board_id) = open_board_id {
+            app.load_board(&board_id)?;
+        }
+        Ok(app)
+    }
+
+    /// The Board Selector over `boards`, nothing open, touching no disk.
+    fn with_boards(boards: Vec<BoardMeta>) -> Self {
+        Self {
             mode: AppMode::BoardSelector,
             previous_mode: None,
             export_dir: None,
@@ -247,22 +228,27 @@ impl App {
             search_query: String::new(),
             search_active: false,
             last_reload: Instant::now(),
-            reload_interval: Duration::from_secs(15),
+            reload_interval: POLL_RELOAD_INTERVAL,
             watcher: None,
             reload_pending: false,
             dialog: None,
             insert: None,
             version: crate::VERSION,
             data_dir_display: data_dir_display(),
-            caps: crate::term_caps::TermCaps::full(),
+            caps: TermCaps::full(),
             grab_active: false,
             focused_cards: HashMap::new(),
             scroll_offsets: HashMap::new(),
-        };
-        if let Some(board_id) = open_board_id {
-            app.load_board(&board_id)?;
         }
-        Ok(app)
+    }
+
+    /// The board highlighted in the board selector, if any.
+    pub fn selected_board(&self) -> Option<&BoardMeta> {
+        self.boards.get(self.selected_board_idx)
+    }
+
+    pub fn selected_board_mut(&mut self) -> Option<&mut BoardMeta> {
+        self.boards.get_mut(self.selected_board_idx)
     }
 
     /// Read-only view of the currently loaded board, if any.
@@ -286,9 +272,30 @@ impl App {
         self.editor.as_mut().map(|e| e.board_mut())
     }
 
+    pub fn accent_color(&self) -> Color {
+        self.board()
+            .map(|b| b.meta.accent_color.to_ratatui_color())
+            .unwrap_or(Color::Cyan)
+    }
+
+    /// Route a Command through the Board Editor. The result is the id of a
+    /// card created by `AddCard`, if any.
+    pub fn apply(&mut self, cmd: Command) -> anyhow::Result<Option<CardId>> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("no board loaded"))?;
+        editor.apply(cmd)?;
+        Ok(editor.last_added_card_id().cloned())
+    }
+
+    pub fn set_status(&mut self, msg: String) {
+        self.status_message = Some((msg, Instant::now()));
+    }
+
     pub fn on_tick(&mut self) {
-        if let Some((_, instant)) = &self.status_message
-            && instant.elapsed() > Duration::from_secs(6)
+        if let Some((_, shown_at)) = &self.status_message
+            && shown_at.elapsed() > STATUS_TTL
         {
             self.status_message = None;
         }
@@ -299,7 +306,8 @@ impl App {
         } else {
             self.reload_interval
         };
-        if (self.reload_pending || self.last_reload.elapsed() >= interval) && self.should_reload() {
+        let due = self.reload_pending || self.last_reload.elapsed() >= interval;
+        if due && self.should_reload() {
             self.reload_pending = false;
             self.last_reload = Instant::now();
             self.try_reload_board();
@@ -320,6 +328,8 @@ impl App {
         }
     }
 
+    /// Reloading replaces the board under the user's feet, so it waits
+    /// while an edit, a dialog or a card move (grab) is in flight.
     fn should_reload(&self) -> bool {
         self.editor.is_some()
             && matches!(
@@ -342,65 +352,15 @@ impl App {
         }
     }
 
-    pub fn set_status(&mut self, msg: String) {
-        self.status_message = Some((msg, Instant::now()));
-    }
-
-    /// `what` names the copied content in the status message, e.g.
-    /// "title 'Fix login flow'" or "description of 'Fix login flow'".
-    ///
-    /// Tries the native system clipboard (`arboard`) first. When unavailable
-    /// (e.g. inside a headless Docker container or remote SSH/ttyd session),
-    /// falls back to emitting an OSC 52 terminal escape sequence so browser
-    /// and remote terminals (`xterm.js`, iTerm2, kitty, WezTerm, Alacritty)
-    /// can copy directly to the client clipboard.
-    pub fn copy_to_clipboard(&mut self, text: String, what: &str) {
-        set_internal_clipboard(text.clone());
-        let native_res = Clipboard::new()
-            .and_then(|mut cb| cb.set_text(&text))
-            .map_err(|e| e.to_string());
-        self.copy_to_clipboard_with(&text, what, native_res, &mut std::io::stdout().lock());
-    }
-
-    fn copy_to_clipboard_with(
-        &mut self,
-        text: &str,
-        what: &str,
-        native_result: Result<(), String>,
-        osc52_out: &mut dyn std::io::Write,
-    ) {
-        match native_result {
-            Ok(()) => {
-                self.set_status(format!("Copied {what} to clipboard"));
-            }
-            Err(e) => {
-                if self.caps.rich_glyphs && write_osc52_to(text, osc52_out).is_ok() {
-                    self.set_status(format!("Copied {what} to clipboard using terminal"));
-                } else {
-                    self.set_status(format!("Clipboard not available: {}", e));
-                }
-            }
-        }
-    }
-
     fn remember_current_board_focus(&mut self) {
-        let Some((board_id, card_id, offsets)) = self.board().map(|b| {
-            (
-                b.meta.id.clone(),
-                b.current_card_id().cloned(),
-                b.scroll_offset
-                    .iter()
-                    .map(|c| c.get())
-                    .collect::<Vec<usize>>(),
-            )
-        }) else {
-            return;
+        let Some(board) = self.board() else { return };
+        let board_id = board.meta.id.clone();
+        let card_id = board.current_card_id().cloned();
+        let offsets: Vec<usize> = board.scroll_offset.iter().map(Cell::get).collect();
+        match card_id {
+            Some(card_id) => self.focused_cards.insert(board_id.clone(), card_id),
+            None => self.focused_cards.remove(&board_id),
         };
-        if let Some(card_id) = card_id {
-            self.focused_cards.insert(board_id.clone(), card_id);
-        } else {
-            self.focused_cards.remove(&board_id);
-        }
         self.scroll_offsets.insert(board_id, offsets);
     }
 
@@ -411,10 +371,8 @@ impl App {
             editor.focus_card(card_id, self.search());
         }
         if let Some(offsets) = self.scroll_offsets.get(board_id) {
-            for (i, &offset) in offsets.iter().enumerate() {
-                if let Some(cell) = editor.board().scroll_offset.get(i) {
-                    cell.set(offset);
-                }
+            for (cell, &offset) in editor.board().scroll_offset.iter().zip(offsets) {
+                cell.set(offset);
             }
         }
         let repaired = editor.diagnostics.len();
@@ -459,14 +417,10 @@ impl App {
     /// anything else falls back to `Normal` (board loaded) or
     /// `BoardSelector`.
     pub fn take_return_mode(&mut self) -> AppMode {
-        let fallback = if self.editor.is_some() {
-            AppMode::Normal
-        } else {
-            AppMode::BoardSelector
-        };
         match self.previous_mode.take() {
-            Some(m) if m.is_base() => m,
-            _ => fallback,
+            Some(mode) if mode.is_base() => mode,
+            _ if self.editor.is_some() => AppMode::Normal,
+            _ => AppMode::BoardSelector,
         }
     }
 
@@ -500,16 +454,16 @@ impl App {
 
     /// Ask where to save the PDF of the selected card — or, in a browser
     /// session, send it to the browser straight away.
-    pub fn open_export_dialog(&mut self, theme: crate::export::Theme) {
+    pub fn open_export_dialog(&mut self, theme: Theme) {
         let Some(card) = self.board().and_then(|b| b.current_card()) else {
             return;
         };
+        let card_id = card.id.clone();
         if self.web_sink.is_some() {
-            let card_id = card.id.clone();
             self.export_to_browser(&card_id, theme);
             return;
         }
-        let (card_id, title) = (card.id.clone(), card.title.clone());
+        let title = card.title.clone();
         let language = crate::export::lang::Lang::describe(card);
         let cwd = std::env::current_dir().unwrap_or_default();
         let start = self.export_dir.clone().unwrap_or_else(|| cwd.clone());
@@ -520,11 +474,7 @@ impl App {
 
     /// Render the card and hand the PDF to the page over the terminal stream.
     /// Failures toast; nothing is written on the server.
-    fn export_to_browser(
-        &mut self,
-        card_id: &crate::model::id::CardId,
-        theme: crate::export::Theme,
-    ) {
+    fn export_to_browser(&mut self, card_id: &CardId, theme: Theme) {
         let Some(board) = self.board() else { return };
         let Some(card) = board.cards.get(card_id) else {
             return;
@@ -545,18 +495,18 @@ impl App {
         }
     }
 
-    pub fn open_dialog(&mut self, dialog: Box<dyn crate::dialog::Dialog>) {
+    pub fn open_dialog(&mut self, dialog: Box<dyn Dialog>) {
         self.remember_return_mode();
         self.dialog = Some(dialog);
         self.mode = AppMode::Dialog;
     }
 
     /// Open a modal **Dialog** while the **Insert** handler stays alive on
-    /// `self.insert`. Unlike [`open_dialog`], this does *not* overwrite
+    /// `self.insert`. Unlike [`Self::open_dialog`], this does *not* overwrite
     /// `previous_mode` (which still points at the mode the editor was
     /// opened from), so the dialog can either resume editing (back to
     /// Insert) or discard and return to the originating mode.
-    pub fn open_dialog_over_insert(&mut self, dialog: Box<dyn crate::dialog::Dialog>) {
+    pub fn open_dialog_over_insert(&mut self, dialog: Box<dyn Dialog>) {
         self.dialog = Some(dialog);
         self.mode = AppMode::Dialog;
     }
@@ -575,8 +525,6 @@ impl App {
         self.mode = target;
     }
 
-    /// Enter **Insert** mode with the given handler, remembering the
-    /// current mode for cancel-return.
     /// Open the description editor on `card`, where its last save left the cursor.
     pub fn edit_description(&mut self, card: &Card) {
         let mut editor =
@@ -587,7 +535,9 @@ impl App {
         self.start_insert(Box::new(editor));
     }
 
-    pub fn start_insert(&mut self, handler: Box<dyn crate::insert::InsertHandler>) {
+    /// Enter **Insert** mode with the given handler, remembering the
+    /// current mode for cancel-return.
+    pub fn start_insert(&mut self, handler: Box<dyn InsertHandler>) {
         self.remember_return_mode();
         self.insert = Some(handler);
         self.mode = AppMode::Insert;
@@ -598,62 +548,6 @@ impl App {
         self.insert = None;
         self.mode = self.take_return_mode();
     }
-}
-
-impl App {
-    pub fn accent_color(&self) -> Color {
-        self.board()
-            .map(|b| b.meta.accent_color.to_ratatui_color())
-            .unwrap_or(Color::Cyan)
-    }
-
-    /// Route a Command through the Board Editor. The result is the id of a
-    /// card created by `AddCard`, if any.
-    pub fn apply(&mut self, cmd: crate::command::Command) -> anyhow::Result<Option<CardId>> {
-        let editor = self
-            .editor
-            .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("no board loaded"))?;
-        editor.apply(cmd)?;
-        Ok(editor.last_added_card_id().cloned())
-    }
-}
-
-/// Format an OSC 52 clipboard escape sequence (`ESC ] 52 ; c ; <base64> BEL`).
-fn osc52_sequence(text: &str) -> String {
-    let encoded = base64_encode(text.as_bytes());
-    format!("\x1b]52;c;{encoded}\x07")
-}
-
-fn write_osc52_to(text: &str, out: &mut dyn std::io::Write) -> std::io::Result<()> {
-    let seq = osc52_sequence(text);
-    out.write_all(seq.as_bytes())?;
-    out.flush()
-}
-
-/// Standard RFC 4648 Base64 encoding for OSC 52 payloads.
-pub(crate) fn base64_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
 }
 
 #[cfg(test)]

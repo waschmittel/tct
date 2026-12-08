@@ -1,13 +1,14 @@
 //! Confirmation dialog before renaming a label onto another label's name,
 //! which merges the two. Reopens the Label Manager either way.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
+use super::common::{self, Answer};
 use super::label_manager::LabelManager;
-use super::{Dialog, DialogOutcome, Follow};
+use super::{Dialog, DialogHelp, DialogOutcome};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::id::LabelId;
@@ -28,6 +29,19 @@ impl ConfirmMergeLabel {
             from_picker: self.from_picker,
         })
     }
+
+    /// The surviving label's index once the renamed one is merged away: it
+    /// moves up by one if it sat below the removed label.
+    fn survivor_idx_after_merge(&self, board: Option<&LoadedBoard>) -> usize {
+        board
+            .and_then(|b| {
+                b.meta
+                    .labels
+                    .iter()
+                    .position(|l| l.id != self.label_id && l.name == self.name)
+            })
+            .map_or(0, |i| if i > self.label_idx { i - 1 } else { i })
+    }
 }
 
 impl Dialog for ConfirmMergeLabel {
@@ -35,7 +49,7 @@ impl Dialog for ConfirmMergeLabel {
         let old = board
             .and_then(|b| b.meta.labels.iter().find(|l| l.id == self.label_id))
             .map_or("this label", |l| l.name.as_str());
-        super::common::render_confirm(
+        common::render_confirm(
             frame,
             area,
             "Merge Labels",
@@ -44,37 +58,20 @@ impl Dialog for ConfirmMergeLabel {
     }
 
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                // Select the survivor, whose index shifts if it sat below the removed label.
-                let survivor = board
-                    .and_then(|b| {
-                        b.meta
-                            .labels
-                            .iter()
-                            .position(|l| l.id != self.label_id && l.name == self.name)
-                    })
-                    .map_or(0, |i| if i > self.label_idx { i - 1 } else { i });
-                let mut out = DialogOutcome::apply(Command::RenameLabel {
-                    label_id: self.label_id.clone(),
-                    name: self.name.clone(),
-                })
-                .with_status(format!("Merged into label '{}'", self.name));
-                out.follow = Follow::Open(self.manager(survivor));
-                out
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                DialogOutcome::open(self.manager(self.label_idx))
-            }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+        match Answer::of(key) {
+            Answer::Yes => DialogOutcome::apply(Command::RenameLabel {
+                label_id: self.label_id.clone(),
+                name: self.name.clone(),
+            })
+            .with_status(format!("Merged into label '{}'", self.name))
+            .with_open(self.manager(self.survivor_idx_after_merge(board))),
+            Answer::No => DialogOutcome::open(self.manager(self.label_idx)),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Merge Labels ",
-            rows: vec![("y", "merge the labels"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Merge Labels ", "merge the labels")
     }
 }

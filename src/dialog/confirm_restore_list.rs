@@ -1,15 +1,18 @@
 //! Confirmation dialog before restoring an archived list.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogOutcome};
+use super::archived_lists::ArchivedLists;
+use super::common::{self, Answer};
+use super::{Dialog, DialogHelp, DialogOutcome};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::list::CardList;
 
+/// Carries the Archived Lists listing it was opened from, to return to it.
 pub struct ConfirmRestoreList {
     pub list: CardList,
     pub lists: Vec<CardList>,
@@ -18,69 +21,35 @@ pub struct ConfirmRestoreList {
 
 impl Dialog for ConfirmRestoreList {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, _accent: Color) {
-        let name = self.list.name.as_str();
-        super::common::render_confirm(
-            frame,
-            area,
-            "Restore List",
-            &format!("Restore list '{name}'?"),
-        );
+        let message = format!("Restore list '{}'?", self.list.name);
+        common::render_confirm(frame, area, "Restore List", &message);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let list_id = self.list.id.clone();
-                let name = self.list.name.clone();
-                let mut lists = self.lists.clone();
-                if self.selected < lists.len() {
-                    lists.remove(self.selected);
-                }
-                let selected = if self.selected > 0 && self.selected >= lists.len() {
-                    lists.len().saturating_sub(1)
-                } else {
-                    self.selected
-                };
-                let mut out = DialogOutcome::apply(Command::RestoreList { list_id })
-                    .with_status(format!("Restored list '{name}'"));
-                if lists.is_empty() {
-                    out = out.with_close();
-                } else {
-                    out.follow =
-                        super::Follow::Open(Box::new(super::archived_lists::ArchivedLists {
-                            lists,
-                            selected,
-                        }));
-                }
-                out
+        match Answer::of(key) {
+            Answer::Yes => {
+                let (lists, selected) = common::without_selected(&self.lists, self.selected);
+                DialogOutcome::apply(Command::RestoreList {
+                    list_id: self.list.id.clone(),
+                })
+                .with_status(format!("Restored list '{}'", self.list.name))
+                .with_follow(ArchivedLists::reopen_or_close(lists, selected))
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                if self.lists.is_empty() {
-                    DialogOutcome::close()
-                } else {
-                    DialogOutcome::open(Box::new(super::archived_lists::ArchivedLists {
-                        lists: self.lists.clone(),
-                        selected: self.selected,
-                    }))
-                }
-            }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+            Answer::No => ArchivedLists::reopen_or_close(self.lists.clone(), self.selected).into(),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Restore List ",
-            rows: vec![("y", "restore list"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Restore List ", "restore list")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())

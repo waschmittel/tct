@@ -1,14 +1,17 @@
 //! Confirmation dialog before restoring an archived card.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogOutcome, DialogSideEffect};
+use super::archived_cards::ArchivedCards;
+use super::common::{self, Answer};
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect};
 use crate::app::LoadedBoard;
 use crate::model::card::Card;
 
+/// Carries the Archived Cards listing it was opened from, to return to it.
 pub struct ConfirmRestoreCard {
     pub card: Card,
     pub cards: Vec<Card>,
@@ -17,65 +20,35 @@ pub struct ConfirmRestoreCard {
 
 impl Dialog for ConfirmRestoreCard {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, _accent: Color) {
-        let name = self.card.title.as_str();
-        super::common::render_confirm(frame, area, "Restore Card", &format!("Restore '{name}'?"));
+        let message = format!("Restore '{}'?", self.card.title);
+        common::render_confirm(frame, area, "Restore Card", &message);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let card = self.card.clone();
-                let title = card.title.clone();
-                let mut cards = self.cards.clone();
-                if self.selected < cards.len() {
-                    cards.remove(self.selected);
-                }
-                let selected = if self.selected > 0 && self.selected >= cards.len() {
-                    cards.len().saturating_sub(1)
-                } else {
-                    self.selected
-                };
-                let mut out =
-                    DialogOutcome::side_effect(DialogSideEffect::StageAndRestoreCard { card })
-                        .with_status(format!("Restored card '{title}'"));
-                if cards.is_empty() {
-                    out = out.with_close();
-                } else {
-                    out.follow =
-                        super::Follow::Open(Box::new(super::archived_cards::ArchivedCards {
-                            cards,
-                            selected,
-                        }));
-                }
-                out
+        match Answer::of(key) {
+            Answer::Yes => {
+                let (cards, selected) = common::without_selected(&self.cards, self.selected);
+                DialogOutcome::side_effect(DialogSideEffect::StageAndRestoreCard {
+                    card: self.card.clone(),
+                })
+                .with_status(format!("Restored card '{}'", self.card.title))
+                .with_follow(ArchivedCards::reopen_or_close(cards, selected))
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                if self.cards.is_empty() {
-                    DialogOutcome::close()
-                } else {
-                    DialogOutcome::open(Box::new(super::archived_cards::ArchivedCards {
-                        cards: self.cards.clone(),
-                        selected: self.selected,
-                    }))
-                }
-            }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+            Answer::No => ArchivedCards::reopen_or_close(self.cards.clone(), self.selected).into(),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Restore Card ",
-            rows: vec![("y", "restore card"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Restore Card ", "restore card")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())

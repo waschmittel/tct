@@ -108,10 +108,7 @@ fn read_all_boards() -> Result<Vec<BoardMeta>> {
 /// The only place a `BoardMeta` is deserialized: `board_id` comes from the
 /// directory name and is stamped onto the result, because a Board's directory
 /// *is* its id (ADR-0007). Whatever an `"id"` key in the file says is ignored.
-///
-/// Bypasses [`load_board`] — the migration reads `board.json` too, and going
-/// through `load_board` would recurse back into it.
-pub(super) fn read_board_at(board_id: &BoardId) -> Result<BoardMeta> {
+fn read_board_at(board_id: &BoardId) -> Result<BoardMeta> {
     let path = paths::board_meta_path(board_id);
     let data = super::read_unlinked(&path)?;
     parse_board(board_id, &data).map_err(|e| super::corrupt(&path, e))
@@ -198,13 +195,14 @@ pub fn delete_board(board_id: &BoardId) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::with_temp_dir;
 
     /// A `board.json` edited outside tct may hold tabs: board, list and label
     /// names are loaded with them expanded (`crate::tabs`), and loading writes
     /// nothing.
     #[test]
     fn loading_expands_tabs_in_board_list_and_label_names_but_not_the_file() {
-        crate::test_support::with_temp_dir(|| {
+        with_temp_dir(|| {
             let mut meta = BoardMeta::new("placeholder".into());
             meta.name = "Pro\tj".into(); // as a hand-edited file would have it
             meta.lists.push(crate::model::board::ListMeta {
@@ -298,7 +296,6 @@ mod tests {
             assert_eq!(fs::read_to_string(&readme).unwrap(), "mine");
         });
     }
-    use crate::test_support::with_temp_dir;
 
     #[test]
     fn load_missing_board_returns_not_found() {
@@ -311,7 +308,7 @@ mod tests {
     #[test]
     fn list_boards_excludes_archived() {
         with_temp_dir(|| {
-            let mut a = create_board("Active".into()).unwrap();
+            create_board("Active".into()).unwrap();
             let mut b = create_board("Archived".into()).unwrap();
             b.archived = true;
             save_board(&b).unwrap();
@@ -323,8 +320,6 @@ mod tests {
             let archived = list_archived_boards().unwrap();
             assert_eq!(archived.len(), 1);
             assert_eq!(archived[0].name, "Archived");
-            // touch a to silence unused mut warning
-            a.name = a.name.clone();
         });
     }
 

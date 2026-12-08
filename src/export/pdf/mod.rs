@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use super::Theme;
-use super::blocks::{Note, Style};
+use super::blocks::{Note, Style, note_marker};
 use super::lang::{Label, Lang};
 use crate::alert::Alert;
 use crate::insert::table::Align;
@@ -32,14 +32,18 @@ mod table;
 mod tests;
 mod text;
 
+/// A4 in points; y grows downwards from the top edge.
 const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
 const MARGIN: f32 = 54.0;
 const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
+/// Where content (including the footnote area) ends, a little above the footer.
 const BOTTOM: f32 = PAGE_H - MARGIN - 6.0;
 const FOOTER_BASELINE: f32 = PAGE_H - MARGIN + 12.0;
 const HEADER_BASELINE: f32 = MARGIN - 14.0;
 
+/// Paragraphs, code blocks and tables up to half a page are kept whole;
+/// longer ones split rather than leave a large gap.
 const KEEP_MAX: f32 = (BOTTOM - MARGIN) / 2.0;
 /// Tolerance (pt) for "does it fit?" comparisons, orders of magnitude below
 /// anything visible but above f32 error at page scale (~1e-4 at 800 pt).
@@ -53,23 +57,35 @@ fn overflows(used: f32, room: f32) -> bool {
     used > room + EPS
 }
 
+/// Text sizes (pt) of body text and code.
 const BODY: f32 = 10.0;
-/// Footnote text size, gap between the longest marker and the text, gap above
-/// the footnote area, and the most a page's footnote area may take before the
-/// rest of a long note continues on the next page.
+const CODE: f32 = 9.0;
+/// Line height as a multiple of the text size.
+const LEADING: f32 = 1.4;
+/// Baseline below the top of a line, as a multiple of the text size.
+const BASELINE: f32 = 1.05;
+
+/// Footnote text size.
 const NOTE: f32 = 8.5;
+/// Gap between the longest marker of a footnote area and the note text.
 const NOTE_MARKER_GAP: f32 = 6.0;
-/// Line height of footnote text and the extra space between two notes.
+/// Line height of footnote text.
 const NOTE_LINE: f32 = NOTE * 1.5;
+/// Extra space between two notes.
 const NOTE_BETWEEN: f32 = 2.5;
+/// Gap between the body and the footnote area.
 const NOTE_GAP: f32 = 8.0;
+/// The most a page's footnote area may take; the rest of a long note
+/// continues on the next page.
 const NOTE_BUDGET: f32 = KEEP_MAX;
-/// Footnote references are set at this fraction of the text size, raised.
+/// Note text never indents by more than this, however long a marker is.
+const MAX_NOTE_INDENT: f32 = CONTENT_W / 3.0;
+/// Footnote references are set at this fraction of the text size, and
+/// raised by `SUP_LIFT` times the text size.
 const SUP_SCALE: f32 = 0.7;
+const SUP_LIFT: f32 = 0.35;
 /// Room taken by an alert's icon before its title.
 const ICON_SLOT: f32 = 15.0;
-const CODE: f32 = 9.0;
-const LEADING: f32 = 1.4;
 
 type Rgb = (u8, u8, u8);
 const INK: Rgb = (33, 37, 41);
@@ -115,6 +131,7 @@ enum Op {
     },
 }
 
+/// A piece of a laid-out line in one style: `x` from the line start, `w` wide.
 struct Seg {
     text: String,
     style: Style,
@@ -122,6 +139,8 @@ struct Seg {
     w: f32,
 }
 
+/// What line breaking works on: words (with their width) and the spaces
+/// between them, each in the style of its run.
 enum Atom {
     Word(String, Style, f32),
     Space(Style, f32),
@@ -131,8 +150,11 @@ struct TableLayout<'a> {
     widths: &'a [f32],
     aligns: &'a [Align],
     left: f32,
+    /// Sum of `widths`.
+    width: f32,
     size: f32,
-    pad: (f32, f32),
+    pad_x: f32,
+    pad_y: f32,
     /// Thin vertical lines between columns and at both edges.
     col_lines: bool,
     /// Thin rules between body rows (matrices only).
@@ -143,7 +165,7 @@ struct TableLayout<'a> {
 }
 
 impl TableLayout<'_> {
-    /// A matrix has no top and bottom border at all, only row separators.
+    /// A matrix has no top and bottom border, with or without row separators.
     fn open_ends(&self) -> bool {
         self.matrix
     }
@@ -157,16 +179,39 @@ struct NoteItem {
     cont: bool,
 }
 
-/// Size a run is drawn at: footnote references are small.
-fn eff(style: Style, size: f32) -> f32 {
+/// Size a run of `style` is drawn at in text of `size`: footnote references are small.
+fn drawn_size(style: Style, size: f32) -> f32 {
     if style.sup { size * SUP_SCALE } else { size }
 }
 
+/// Footnote markers, in the text and in front of the notes.
+const MARKER_STYLE: Style = Style {
+    sup: true,
+    bold: false,
+    italic: false,
+    strike: false,
+    code: false,
+};
+
+/// Indent of note text behind the longest of the markers of `labels`.
+fn note_indent<'a>(fonts: &Fonts, labels: impl Iterator<Item = &'a str>) -> f32 {
+    let longest = labels
+        .map(|label| {
+            let marker = note_marker(label);
+            fonts.sans.width(&marker, drawn_size(MARKER_STYLE, BODY))
+        })
+        .fold(0.0, f32::max);
+    (longest + NOTE_MARKER_GAP).min(MAX_NOTE_INDENT)
+}
+
+/// Lays content out top to bottom into pages of draw operations, breaking
+/// pages and placing each page's footnotes.
 struct Flow<'f> {
-    /// Language of the document: typographic quotes in table cells and checklist.
+    /// Language of the document: typography and fixed texts.
     lang: Lang,
     fonts: &'f Fonts,
     pages: Vec<Vec<Op>>,
+    /// Top of the next line on the last page.
     y: f32,
     /// A throw-away flow used to measure content; it skips page-break planning.
     measuring: bool,

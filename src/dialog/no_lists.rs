@@ -5,9 +5,9 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogOutcome, DialogSideEffect};
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, common};
 use crate::app::LoadedBoard;
 
 /// Cards live in lists, so there is nothing to add a card to yet. Offers to
@@ -17,21 +17,10 @@ pub struct NoLists;
 impl Dialog for NoLists {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, _accent: Color) {
         let width = 52u16.min(area.width.saturating_sub(4));
-        let height = 8u16;
-        let popup = Rect::new(
-            area.width.saturating_sub(width) / 2,
-            area.height.saturating_sub(height) / 2,
-            width,
-            height,
-        );
-        frame.render_widget(Clear, popup);
-
-        let block = Block::default()
+        let block = Block::bordered()
             .title(" Can't add a card ")
-            .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Red));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, 8), block);
 
         let lines = vec![
             Line::from(Span::styled(
@@ -63,8 +52,8 @@ impl Dialog for NoLists {
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
+    fn help(&self) -> Option<DialogHelp> {
+        Some(DialogHelp {
             title: " Help — No Lists ",
             rows: vec![("n / enter", "create a list"), ("esc / q", "close")],
         })

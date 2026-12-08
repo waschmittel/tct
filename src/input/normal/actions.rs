@@ -1,61 +1,21 @@
 use crate::app::{App, AppMode};
 use crate::command::{Command, MoveDir};
 use crate::dialog::{
-    archived_cards::ArchivedCards, archived_lists::ArchivedLists, card_history::CardHistory,
+    archived_cards::ArchivedCards, archived_lists::ArchivedLists,
     confirm_archive_card::ConfirmArchiveCard, confirm_archive_list::ConfirmArchiveList,
-    confirm_clear_due_date::ConfirmClearDueDate, label_filter_picker::LabelFilterPicker,
-    label_manager::LabelManager, label_picker::LabelPicker,
+    label_filter_picker::LabelFilterPicker, no_lists::NoLists,
 };
-use crate::insert::{InsertSurface, date_picker::DatePicker, line_editor};
+use crate::export::Theme;
+use crate::insert::{InsertSurface, line_editor};
 
-use super::*;
-
-/// `C`: commit the data directory now (works whether or not commit-on-quit
-/// is enabled).
-pub(super) fn commit_to_git(app: &mut App) {
-    use crate::git_sync::{self, Outcome};
-    let msg = match git_sync::commit() {
-        Ok(Outcome::Committed(subject)) => format!("Committed: {subject}"),
-        Ok(Outcome::Nothing) => "Nothing to commit".to_string(),
-        Err(e) => e.to_string(),
-    };
-    app.set_status(msg);
-}
-
-/// Switch the open board to its neighbor in display order, wrapping around.
-/// No-op with fewer than two boards.
-pub(super) fn cycle_open_board(app: &mut App, delta: i32) -> anyhow::Result<()> {
-    let len = app.boards.len();
-    if len < 2 {
-        return Ok(());
-    }
-    let Some(current_id) = app.board().map(|b| b.meta.id.clone()) else {
-        return Ok(());
-    };
-    let Some(idx) = app.boards.iter().position(|b| b.id == current_id) else {
-        return Ok(());
-    };
-    let new_idx = (idx as i32 + delta).rem_euclid(len as i32) as usize;
-    if new_idx == idx {
-        return Ok(());
-    }
-    let new_id = app.boards[new_idx].id.clone();
-    app.load_board(&new_id)?;
-    app.selected_board_idx = new_idx;
-    app.set_status(format!("Switched to board '{}'", app.boards[new_idx].name));
-    Ok(())
-}
+use super::super::shared_actions::{self, has_selected_card};
+use super::bindings::Action;
 
 pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
     match action {
         Action::Quit => app.should_quit = true,
-        Action::Help => {
-            app.remember_return_mode();
-            app.mode = AppMode::Help;
-        }
-        Action::CloseBoard => {
-            app.close_board()?;
-        }
+        Action::Help => shared_actions::open_help(app),
+        Action::CloseBoard => app.close_board()?,
         Action::SelectListLeft => {
             if let Some(editor) = &mut app.editor {
                 editor.select_list_left();
@@ -83,7 +43,7 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::MoveCardUp => move_card_in_direction(app, MoveDir::Up)?,
         Action::MoveCardDown => move_card_in_direction(app, MoveDir::Down)?,
         Action::GrabCard => {
-            if app.board().and_then(|b| b.current_card_id()).is_some() {
+            if has_selected_card(app) {
                 app.grab_active = true;
             }
         }
@@ -116,31 +76,14 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
                 app.copy_to_clipboard(title, &what);
             }
         }
-        Action::EditDescription => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let card = card.clone();
-                app.edit_description(&card);
-            }
-        }
-        Action::EditTitle => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let title = card.title.clone();
-                let card_id = card.id.clone();
-                app.start_insert(Box::new(line_editor::EditCardTitle::new(
-                    card_id, &title, true,
-                )));
-            }
-        }
+        Action::EditDescription => shared_actions::edit_description(app),
+        Action::EditTitle => shared_actions::edit_title(app, InsertSurface::BoardView),
         Action::NewCard => {
             if let Some(board) = app.board() {
                 if board.lists.is_empty() {
                     // Nothing to put a card in: say so instead of opening a
                     // title input that could never be confirmed.
-                    app.open_dialog(Box::new(crate::dialog::no_lists::NoLists));
+                    app.open_dialog(Box::new(NoLists));
                 } else {
                     app.start_insert(Box::new(line_editor::NewCardTitle::new()));
                 }
@@ -155,9 +98,8 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             if let Some(board) = app.board()
                 && let Some(list) = board.lists.get(board.selected_list)
             {
-                let name = list.name.clone();
-                let list_id = list.id.clone();
-                app.start_insert(Box::new(line_editor::RenameList::new(list_id, &name)));
+                let handler = line_editor::RenameList::new(list.id.clone(), &list.name);
+                app.start_insert(Box::new(handler));
             }
         }
         Action::ArchiveList => {
@@ -170,9 +112,7 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::MoveListLeft => move_list_in_direction(app, MoveDir::Left)?,
         Action::MoveListRight => move_list_in_direction(app, MoveDir::Right)?,
         Action::ArchiveCard => {
-            if let Some(board) = app.board()
-                && board.current_card_id().is_some()
-            {
+            if has_selected_card(app) {
                 app.open_dialog(Box::new(ConfirmArchiveCard));
             }
         }
@@ -220,97 +160,68 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             }
             app.set_status("Filters cleared".into());
         }
-        Action::AssignLabels => {
-            if let Some(board) = app.board()
-                && board.current_card_id().is_some()
-            {
-                app.open_dialog(Box::new(LabelPicker { selected_idx: 0 }));
-            }
-        }
-        Action::ManageLabels => {
-            app.open_dialog(Box::new(LabelManager {
-                selected_idx: 0,
-                from_picker: false,
-            }));
-        }
-        Action::SetDueDate => {
-            if let Some(board) = app.board()
-                && let Some(card) = board.current_card()
-            {
-                let date_str = card
-                    .due_date
-                    .map(|d| d.format("%Y-%m-%d").to_string())
-                    .unwrap_or_default();
-                let card_id = card.id.clone();
-                app.start_insert(Box::new(DatePicker::new(
-                    card_id,
-                    &date_str,
-                    InsertSurface::BoardView,
-                )));
-            }
-        }
-        Action::CardHistoryDialog => {
-            if let Some(board) = app.board()
-                && board.current_card_id().is_some()
-            {
-                app.open_dialog(Box::new(CardHistory::new()));
-            }
-        }
-        Action::ExportPdf => app.open_export_dialog(crate::export::Theme::Mono),
-        Action::ExportPdfColor => app.open_export_dialog(crate::export::Theme::Color),
+        Action::AssignLabels => shared_actions::open_label_picker(app),
+        Action::ManageLabels => shared_actions::open_label_manager(app),
+        Action::SetDueDate => shared_actions::set_due_date(app, InsertSurface::BoardView),
+        Action::CardHistoryDialog => shared_actions::open_card_history(app),
+        Action::ExportPdf => app.open_export_dialog(Theme::Mono),
+        Action::ExportPdfColor => app.open_export_dialog(Theme::Color),
         Action::Commit => commit_to_git(app),
-        Action::ToggleCreatedDate => toggle_created_date(app)?,
-        Action::ToggleUpdatedDate => toggle_updated_date(app)?,
-        Action::ClearDueDate => {
-            if let Some(board) = app.board()
-                && board.current_card().is_some_and(|c| c.due_date.is_some())
-            {
-                app.open_dialog(Box::new(ConfirmClearDueDate));
-            }
-        }
+        Action::ToggleCreatedDate => shared_actions::toggle_created_date(app)?,
+        Action::ToggleUpdatedDate => shared_actions::toggle_updated_date(app)?,
+        Action::ClearDueDate => shared_actions::confirm_clear_due_date(app),
     }
     Ok(())
 }
 
-/// Shared with the card-detail keymap: both views show the board's setting.
-pub(in crate::input) fn toggle_created_date(app: &mut App) -> anyhow::Result<()> {
-    if let Some(board) = app.board() {
-        let show = !board.meta.show_created_date;
-        app.apply(Command::SetShowCreatedDate { show })?;
-        app.set_status(format!(
-            "Created dates {}",
-            if show { "shown" } else { "hidden" }
-        ));
+/// `C`: commit the data directory now (works whether or not commit-on-quit
+/// is enabled).
+fn commit_to_git(app: &mut App) {
+    use crate::git_sync::{self, Outcome};
+    let msg = match git_sync::commit() {
+        Ok(Outcome::Committed(subject)) => format!("Committed: {subject}"),
+        Ok(Outcome::Nothing) => "Nothing to commit".to_string(),
+        Err(e) => e.to_string(),
+    };
+    app.set_status(msg);
+}
+
+/// Switch the open board to its neighbor in display order, wrapping around.
+/// No-op with fewer than two boards.
+fn cycle_open_board(app: &mut App, delta: isize) -> anyhow::Result<()> {
+    let len = app.boards.len();
+    if len < 2 {
+        return Ok(());
     }
+    let Some(current_id) = app.board().map(|b| &b.meta.id) else {
+        return Ok(());
+    };
+    let Some(idx) = app.boards.iter().position(|b| &b.id == current_id) else {
+        return Ok(());
+    };
+    let new_idx = (idx as isize + delta).rem_euclid(len as isize) as usize;
+    let new_id = app.boards[new_idx].id.clone();
+    app.load_board(&new_id)?;
+    app.selected_board_idx = new_idx;
+    app.set_status(format!("Switched to board '{}'", app.boards[new_idx].name));
     Ok(())
 }
 
-pub(in crate::input) fn toggle_updated_date(app: &mut App) -> anyhow::Result<()> {
-    if let Some(board) = app.board() {
-        let show = !board.meta.show_updated_date;
-        app.apply(Command::SetShowUpdatedDate { show })?;
-        app.set_status(format!(
-            "Updated dates {}",
-            if show { "shown" } else { "hidden" }
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn move_list_in_direction(app: &mut App, direction: MoveDir) -> anyhow::Result<()> {
-    let list_id = app
+fn move_list_in_direction(app: &mut App, direction: MoveDir) -> anyhow::Result<()> {
+    let Some(list_id) = app
         .board()
-        .and_then(|b| b.lists.get(b.selected_list).map(|l| l.id.clone()));
-    if let Some(list_id) = list_id {
-        app.apply(Command::MoveList { list_id, direction })?;
-    }
+        .and_then(|b| b.lists.get(b.selected_list))
+        .map(|l| l.id.clone())
+    else {
+        return Ok(());
+    };
+    app.apply(Command::MoveList { list_id, direction })?;
     Ok(())
 }
 
 pub(super) fn move_card_in_direction(app: &mut App, direction: MoveDir) -> anyhow::Result<()> {
-    let card_id = match app.board().and_then(|b| b.current_card_id().cloned()) {
-        Some(id) => id,
-        None => return Ok(()),
+    let Some(card_id) = app.board().and_then(|b| b.current_card_id()).cloned() else {
+        return Ok(());
     };
     app.apply(Command::MoveCard { card_id, direction })?;
     Ok(())

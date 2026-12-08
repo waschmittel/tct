@@ -21,7 +21,7 @@ impl BoardEditor {
     /// Archived Lists of this board, built from the board's `ListMeta`s and the
     /// in-memory Card map (Cards keep their `list_id` when their List is archived).
     pub fn archived_lists(&self) -> Vec<CardList> {
-        crate::model::list::build_lists(&self.board.meta, &self.board.cards, true)
+        build_lists(&self.board.meta, &self.board.cards, true)
     }
 
     /// Permanently delete an archived Card's file. The only hard delete on
@@ -33,14 +33,16 @@ impl BoardEditor {
     }
 
     /// Permanently delete an archived List along with its Cards: removes the
-    /// Card files and the `ListMeta`, then persists the board.
+    /// Card files and the `ListMeta`, then persists the board. If a Card file
+    /// cannot be deleted, the List stays: without it the file would come back
+    /// on the next load, reattached to the first List.
     pub fn delete_archived_list(
         &mut self,
         list_id: &ListId,
         card_ids: &[CardId],
     ) -> Result<(), BoardEditorError> {
         for cid in card_ids {
-            let _ = card_store::delete_card(&self.board.meta.id, cid);
+            card_store::delete_card(&self.board.meta.id, cid)?;
             self.board.cards.remove(cid);
         }
         self.board.meta.lists.retain(|l| &l.id != list_id);

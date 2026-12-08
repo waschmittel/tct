@@ -10,8 +10,8 @@ pub enum DiffKind {
 /// Diff `old` against `new` line by line (longest common subsequence).
 /// Removed lines precede added lines within a changed run.
 pub fn diff_lines<'a>(old: &'a str, new: &'a str) -> Vec<(DiffKind, &'a str)> {
-    let a: Vec<&str> = lines(old);
-    let b: Vec<&str> = lines(new);
+    let a = lines(old);
+    let b = lines(new);
 
     // lcs[i][j] = LCS length of a[i..] and b[j..]
     let mut lcs = vec![vec![0usize; b.len() + 1]; a.len() + 1];
@@ -44,21 +44,20 @@ pub fn diff_lines<'a>(old: &'a str, new: &'a str) -> Vec<(DiffKind, &'a str)> {
 }
 
 /// Minimum consecutive unchanged lines required to collapse into `[first, "...", last]`.
-pub const COLLAPSE_THRESHOLD: usize = 4;
+const COLLAPSE_THRESHOLD: usize = 4;
 
 /// Collapse long runs of unchanged lines (`DiffKind::Same`), leaving only the first
 /// and last line of the collapsed content with `"..."` in between.
 ///
-/// Runs of fewer than 4 unchanged lines are preserved as-is so short context is not obscured.
+/// Runs shorter than [`COLLAPSE_THRESHOLD`] are kept as they are, so short
+/// context is not obscured.
 pub fn collapse_unchanged<'a>(diff: Vec<(DiffKind, &'a str)>) -> Vec<(DiffKind, &'a str)> {
     let mut out = Vec::with_capacity(diff.len());
     let mut same_run: Vec<&'a str> = Vec::new();
 
     for (kind, text) in diff {
         match kind {
-            DiffKind::Same => {
-                same_run.push(text);
-            }
+            DiffKind::Same => same_run.push(text),
             DiffKind::Added | DiffKind::Removed => {
                 flush_same_run(&mut same_run, &mut out);
                 out.push((kind, text));
@@ -70,15 +69,15 @@ pub fn collapse_unchanged<'a>(diff: Vec<(DiffKind, &'a str)>) -> Vec<(DiffKind, 
     out
 }
 
+/// Move the pending run of unchanged lines to `out`, collapsed if long.
 fn flush_same_run<'a>(same_run: &mut Vec<&'a str>, out: &mut Vec<(DiffKind, &'a str)>) {
     if same_run.len() >= COLLAPSE_THRESHOLD {
-        out.push((DiffKind::Same, same_run[0]));
-        out.push((DiffKind::Same, "..."));
-        out.push((DiffKind::Same, same_run[same_run.len() - 1]));
+        let (first, last) = (same_run[0], same_run[same_run.len() - 1]);
+        out.extend([first, "...", last].map(|t| (DiffKind::Same, t)));
+        same_run.clear();
     } else {
         out.extend(same_run.drain(..).map(|t| (DiffKind::Same, t)));
     }
-    same_run.clear();
 }
 
 /// Diff `old` against `new` line by line, collapsing long unchanged sections.
@@ -172,25 +171,12 @@ mod tests {
         );
 
         // 10 lines: first line, "...", last line
-        let ten: Vec<(DiffKind, &str)> = (1..=10)
-            .map(|i| {
-                (
-                    Same,
-                    match i {
-                        1 => "line1",
-                        2 => "line2",
-                        3 => "line3",
-                        4 => "line4",
-                        5 => "line5",
-                        6 => "line6",
-                        7 => "line7",
-                        8 => "line8",
-                        9 => "line9",
-                        _ => "line10",
-                    },
-                )
-            })
-            .collect();
+        let ten: Vec<(DiffKind, &str)> = [
+            "line1", "line2", "line3", "line4", "line5", "line6", "line7", "line8", "line9",
+            "line10",
+        ]
+        .map(|line| (Same, line))
+        .to_vec();
         assert_eq!(
             collapse_unchanged(ten),
             vec![(Same, "line1"), (Same, "..."), (Same, "line10")]

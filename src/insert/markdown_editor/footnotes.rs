@@ -1,7 +1,11 @@
-use tui_textarea::CursorMove;
+//! `Ctrl+N` in the description editor: insert a footnote reference and its
+//! definition (ADR-0017). The footnote syntax itself is `crate::footnote`.
+
+use tui_textarea::TextArea;
 
 use crate::footnote;
-use crate::insert::table_edit::{self};
+use crate::insert::table_edit;
+use crate::insert::text_area_input::jump;
 
 /// Insert a footnote reference and add its empty definition, with the cursor
 /// behind it: a numbered one among the numbered definitions by its number, any
@@ -10,27 +14,12 @@ use crate::insert::table_edit::{self};
 /// highlighted text stays and is named after instead (`[^two-words]`, inserted
 /// behind it). A name that is already defined just jumps to that definition.
 /// Definitions form one block at the end; anything else gets a blank line first.
-pub(super) fn insert_footnote(ta: &mut tui_textarea::TextArea<'static>) {
-    let selected = ta.selection_range().map(|(start, end)| {
-        let lines = ta.lines();
-        let text = if start.0 == end.0 {
-            lines[start.0]
-                .chars()
-                .skip(start.1)
-                .take(end.1 - start.1)
-                .collect()
-        } else {
-            let first: String = lines[start.0].chars().skip(start.1).collect();
-            let last: String = lines[end.0].chars().take(end.1).collect();
-            let middle = lines[start.0 + 1..end.0].join(" ");
-            format!("{first} {middle} {last}")
-        };
-        (end, text)
-    });
+pub(super) fn insert_footnote(ta: &mut TextArea<'static>) {
+    let selected = selection_end_and_text(ta);
     ta.cancel_selection();
-    let named = selected.and_then(|(end, text)| {
+    let named = selected.and_then(|((row, col), text)| {
         let label = footnote::label_from(&text)?;
-        ta.move_cursor(CursorMove::Jump(end.0 as u16, end.1 as u16));
+        jump(ta, row, col);
         Some(label)
     });
 
@@ -49,14 +38,38 @@ pub(super) fn insert_footnote(ta: &mut tui_textarea::TextArea<'static>) {
         .find(|d| d.label == label)
     {
         let end = ta.lines()[def.end].chars().count();
-        ta.move_cursor(CursorMove::Jump(def.end as u16, end as u16));
+        jump(ta, def.end, end);
         return;
     }
 
-    if place_numbered_definition(ta, &label) {
-        return;
+    if !place_numbered_definition(ta, &label) {
+        append_definition(ta, &label);
     }
+}
 
+/// The selection's end and its text, lines joined by spaces.
+fn selection_end_and_text(ta: &TextArea<'static>) -> Option<((usize, usize), String)> {
+    let (start, end) = ta.selection_range()?;
+    let lines = ta.lines();
+    let text = if start.0 == end.0 {
+        lines[start.0]
+            .chars()
+            .skip(start.1)
+            .take(end.1 - start.1)
+            .collect()
+    } else {
+        let first: String = lines[start.0].chars().skip(start.1).collect();
+        let last: String = lines[end.0].chars().take(end.1).collect();
+        let middle = lines[start.0 + 1..end.0].join(" ");
+        format!("{first} {middle} {last}")
+    };
+    Some((end, text))
+}
+
+/// Add the empty definition `[^label]: ` at the very end, cursor behind it:
+/// trailing blank lines go, and a blank line separates it from text above
+/// (not from definitions, which form one block).
+fn append_definition(ta: &mut TextArea<'static>, label: &str) {
     let lines = ta.lines();
     let last = lines
         .iter()
@@ -69,7 +82,7 @@ pub(super) fn insert_footnote(ta: &mut tui_textarea::TextArea<'static>) {
             .map(|l| l.chars().count() + 1)
             .sum();
         let end = lines[last].chars().count();
-        ta.move_cursor(CursorMove::Jump(last as u16, end as u16));
+        jump(ta, last, end);
         ta.delete_str(chars);
     }
     let lines = ta.lines();
@@ -77,22 +90,19 @@ pub(super) fn insert_footnote(ta: &mut tui_textarea::TextArea<'static>) {
     let in_defs = footnote::definitions(lines)
         .last()
         .is_some_and(|d| d.end == last);
-    ta.move_cursor(CursorMove::Jump(
-        last as u16,
-        lines[last].chars().count() as u16,
-    ));
+    jump(ta, last, lines[last].chars().count());
     let gap = if in_defs { "\n" } else { "\n\n" };
     ta.insert_str(format!("{gap}[^{label}]: "));
 }
 
 /// A cursor inside an existing `[^x]` would split it: move behind it.
-pub(super) fn leave_reference(ta: &mut tui_textarea::TextArea<'static>) {
+fn leave_reference(ta: &mut TextArea<'static>) {
     let (row, col) = ta.cursor();
     let inside = footnote::refs(&ta.lines()[row])
         .into_iter()
         .find(|(start, len, _)| *start < col && col < start + len);
     if let Some((start, len, _)) = inside {
-        ta.move_cursor(CursorMove::Jump(row as u16, (start + len) as u16));
+        jump(ta, row, start + len);
     }
 }
 
@@ -101,10 +111,7 @@ pub(super) fn leave_reference(ta: &mut tui_textarea::TextArea<'static>) {
 /// highest smaller number, else in front of the one with the lowest larger
 /// number. Cursor behind the new `[^n]: `. Returns false (nothing done) for a
 /// named footnote or when there is no numbered definition to line up with.
-pub(super) fn place_numbered_definition(
-    ta: &mut tui_textarea::TextArea<'static>,
-    label: &str,
-) -> bool {
+fn place_numbered_definition(ta: &mut TextArea<'static>, label: &str) -> bool {
     let Ok(n) = label.parse::<u64>() else {
         return false;
     };
@@ -123,13 +130,12 @@ pub(super) fn place_numbered_definition(
     let marker = format!("[^{label}]: ");
     if let Some((_, def)) = before {
         let end = ta.lines()[def.end].chars().count();
-        ta.move_cursor(CursorMove::Jump(def.end as u16, end as u16));
+        jump(ta, def.end, end);
         ta.insert_str(format!("\n{marker}"));
     } else if let Some((_, def)) = after {
-        ta.move_cursor(CursorMove::Jump(def.start as u16, 0));
+        jump(ta, def.start, 0);
         ta.insert_str(format!("{marker}\n"));
-        let col = marker.chars().count();
-        ta.move_cursor(CursorMove::Jump(def.start as u16, col as u16));
+        jump(ta, def.start, marker.chars().count());
     } else {
         return false;
     }
@@ -138,7 +144,7 @@ pub(super) fn place_numbered_definition(
 
 /// Insert `[^n]` at the cursor and renumber the numbered footnotes so they
 /// ascend in the order of their references; returns the label it got.
-pub(super) fn insert_numbered_reference(ta: &mut tui_textarea::TextArea<'static>) -> String {
+fn insert_numbered_reference(ta: &mut TextArea<'static>) -> String {
     let placeholder = footnote::next_number(ta.lines()).to_string();
     leave_reference(ta);
     ta.insert_str(format!("[^{placeholder}]"));
@@ -150,12 +156,12 @@ pub(super) fn insert_numbered_reference(ta: &mut tui_textarea::TextArea<'static>
     let new_col = renumbered.relabel(&prefix).chars().count();
     for (r, (was, now)) in old.iter().zip(&renumbered.lines).enumerate() {
         if was != now {
-            ta.move_cursor(CursorMove::Jump(r as u16, 0));
+            jump(ta, r, 0);
             ta.delete_str(was.chars().count());
             ta.insert_str(now);
         }
     }
-    ta.move_cursor(CursorMove::Jump(row as u16, new_col as u16));
+    jump(ta, row, new_col);
     table_edit::reformat_at_cursor(ta);
     label
 }

@@ -14,7 +14,7 @@ pub enum NewCardPosition {
 }
 
 impl NewCardPosition {
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Bottom => "Bottom",

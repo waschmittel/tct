@@ -84,8 +84,8 @@ impl Alert {
         Color::Rgb(r, g, b)
     }
 
-    /// Read-view stand-in for the tag (the kind in capitals), padded to the tag's display width so
-    /// that no character after it moves.
+    /// Read-view stand-in for the tag (the kind in capitals), padded to the
+    /// tag's display width so that no character after it moves (ADR-0015).
     pub fn header(self, tag_width: usize) -> String {
         let text = self.name().to_uppercase();
         let pad = tag_width.saturating_sub(text.width());

@@ -12,7 +12,7 @@ fn snapshot_help_card_history_dialog() {
         press(&mut app, KeyCode::Char('?'));
         assert_eq!(app.mode, AppMode::Help);
         // The history dialog stays visible underneath, with real timestamps.
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -25,7 +25,7 @@ fn snapshot_card_history_dialog_empty() {
         let mut app = App::new(Some(id)).unwrap();
         press(&mut app, KeyCode::Char('h'));
         assert_eq!(app.mode, AppMode::Dialog);
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -62,7 +62,7 @@ fn snapshot_card_history_dialog() {
         }
         press(&mut app, KeyCode::Char('h'));
         assert_eq!(app.mode, AppMode::Dialog);
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -115,7 +115,7 @@ fn card_history_popup_scales_with_terminal() {
 fn snapshot_card_history_dialog_wide() {
     with_temp_dir(|| {
         let app = history_app();
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string_sized(&app, 160, 50);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -142,7 +142,7 @@ fn snapshot_card_history_dialog_collapsed_diff() {
         }
         press(&mut app, KeyCode::Char('h'));
         assert_eq!(app.mode, AppMode::Dialog);
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -160,7 +160,7 @@ fn snapshot_card_history_dialog_scroll_bottom() {
         for _ in 0..20 {
             press(&mut app, KeyCode::PageDown);
         }
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });
@@ -180,7 +180,7 @@ fn snapshot_card_history_dialog_scroll_up() {
         }
         // Immediately scroll up
         press(&mut app, KeyCode::PageUp);
-        let stamp = regex::Regex::new(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?").unwrap();
+        let stamp = timestamp_re();
         let text = render_to_string(&app);
         insta::assert_snapshot!(stamp.replace_all(&text, "YYYY-MM-DD HH:MM"));
     });

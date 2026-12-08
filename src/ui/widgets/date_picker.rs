@@ -1,9 +1,15 @@
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Month, NaiveDate, Weekday};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+
+const POPUP_WIDTH: u16 = 25;
+const POPUP_HEIGHT: u16 = 12;
+/// Seven days of " dd".
+const CALENDAR_WIDTH: u16 = 21;
+const WEEKDAYS: &str = " Mo Tu We Th Fr Sa Su";
 
 pub fn render(
     frame: &mut Frame,
@@ -13,18 +19,19 @@ pub fn render(
     picker_date: Option<NaiveDate>,
     accent: Color,
 ) {
-    let width = 25u16.min(area.width.saturating_sub(2));
-    let height = 12u16.min(area.height.saturating_sub(2));
+    let width = POPUP_WIDTH.min(area.width.saturating_sub(2));
+    let height = POPUP_HEIGHT.min(area.height.saturating_sub(2));
     let x = area.x + (area.width.saturating_sub(width)) / 2;
     let y = area.y + (area.height.saturating_sub(height)) / 2;
     let dialog = Rect::new(x, y, width, height);
 
     frame.render_widget(Clear, dialog);
 
+    let title_style = Style::default().fg(accent).add_modifier(Modifier::BOLD);
     let block = Block::default()
         .title(Line::from(Span::styled(
             " Due Date (YYYY-MM-DD) ",
-            Style::default().fg(accent).add_modifier(Modifier::BOLD),
+            title_style,
         )))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(accent));
@@ -35,8 +42,8 @@ pub fn render(
         return;
     }
 
-    // Center the 21-column calendar block (7 × " dd") inside the popup.
-    let content_w = 21u16.min(inner.width);
+    // Center the calendar block inside the popup.
+    let content_w = CALENDAR_WIDTH.min(inner.width);
     let content = Rect::new(
         inner.x + (inner.width - content_w) / 2,
         inner.y,
@@ -70,111 +77,55 @@ pub fn render(
         frame.set_cursor_position((cx, input_area.y));
     }
 
-    // Calendar grid (only if we have a parsed date)
+    // The calendar shows the typed date's month, today's while the input
+    // does not parse.
     let date = picker_date.unwrap_or_else(|| chrono::Local::now().date_naive());
-    let month_title = format!("{} {}", month_name(date.month()), date.year());
+    let month = Month::try_from(date.month() as u8).map_or("", |m| m.name());
+    let month_title = format!("{month} {}", date.year());
     let title_pad = (chunks[2].width as usize).saturating_sub(month_title.chars().count()) / 2;
     let month_line = format!("{:pad$}{}", "", month_title, pad = title_pad);
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            month_line,
-            Style::default().fg(accent).add_modifier(Modifier::BOLD),
-        ))),
+        Paragraph::new(Line::from(Span::styled(month_line, title_style))),
         chunks[2],
     );
-
-    let dow_header = " Mo Tu We Th Fr Sa Su";
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            dow_header,
+            WEEKDAYS,
             Style::default().fg(Color::DarkGray),
         ))),
         chunks[3],
     );
-
-    let grid_lines = build_grid(date, accent);
-    frame.render_widget(Paragraph::new(grid_lines), chunks[4]);
+    frame.render_widget(Paragraph::new(build_grid(date, accent)), chunks[4]);
 }
 
-fn month_name(month: u32) -> &'static str {
-    match month {
-        1 => "January",
-        2 => "February",
-        3 => "March",
-        4 => "April",
-        5 => "May",
-        6 => "June",
-        7 => "July",
-        8 => "August",
-        9 => "September",
-        10 => "October",
-        11 => "November",
-        12 => "December",
-        _ => "",
-    }
-}
-
+/// Days of the month, Monday-first weeks: each day is " dd", leading blanks
+/// pad the first week to the weekday of the 1st.
 fn build_grid(selected: NaiveDate, accent: Color) -> Vec<Line<'static>> {
-    let first_of_month = NaiveDate::from_ymd_opt(selected.year(), selected.month(), 1).unwrap();
-    // Monday = 0 ... Sunday = 6
-    let leading = first_of_month.weekday().num_days_from_monday() as usize;
-    let days = days_in_month(selected.year(), selected.month());
-
+    let first = selected.with_day(1).expect("every month has a 1st");
+    let leading = first.weekday().num_days_from_monday() as usize;
     let today = chrono::Local::now().date_naive();
 
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut col = 0usize;
-
-    // Leading blanks
-    for _ in 0..leading {
-        spans.push(Span::raw("   "));
-        col += 1;
-        if col == 7 {
-            lines.push(Line::from(std::mem::take(&mut spans)));
-            col = 0;
-        }
-    }
-
-    for day in 1..=days {
-        let is_selected = day == selected.day();
-        let date = NaiveDate::from_ymd_opt(selected.year(), selected.month(), day).unwrap();
-        let is_today = date == today;
-
-        let style = if is_selected {
+    let mut weeks = Vec::new();
+    let mut week: Vec<Span<'static>> = vec![Span::raw("   "); leading];
+    for date in first.iter_days().take(selected.num_days_in_month().into()) {
+        let style = if date == selected {
             Style::default()
                 .fg(Color::Black)
                 .bg(accent)
                 .add_modifier(Modifier::BOLD)
-        } else if is_today {
+        } else if date == today {
             Style::default().fg(accent).add_modifier(Modifier::BOLD)
         } else {
             Style::default()
         };
-
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(format!("{day:>2}"), style));
-
-        col += 1;
-        if col == 7 {
-            lines.push(Line::from(std::mem::take(&mut spans)));
-            col = 0;
+        week.push(Span::raw(" "));
+        week.push(Span::styled(format!("{:>2}", date.day()), style));
+        if date.weekday() == Weekday::Sun {
+            weeks.push(Line::from(std::mem::take(&mut week)));
         }
     }
-
-    if !spans.is_empty() {
-        lines.push(Line::from(spans));
+    if !week.is_empty() {
+        weeks.push(Line::from(week));
     }
-
-    lines
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    let first_next = NaiveDate::from_ymd_opt(ny, nm, 1).unwrap();
-    first_next.pred_opt().unwrap().day()
+    weeks
 }

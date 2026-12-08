@@ -65,9 +65,7 @@ impl TermCaps {
         if term == Some("linux") {
             return Self::linux_tty();
         }
-        let truecolor = colorterm
-            .map(|c| c.contains("truecolor") || c.contains("24bit"))
-            .unwrap_or(false);
+        let truecolor = colorterm.is_some_and(|c| c.contains("truecolor") || c.contains("24bit"));
         Self {
             color: if truecolor {
                 ColorSupport::TrueColor
@@ -178,8 +176,16 @@ fn nearest_ansi16(r: u8, g: u8, b: u8) -> Color {
         .unwrap()
 }
 
-/// Channel levels of the xterm 6×6×6 color cube (indices 16–231).
+/// First index of the xterm 6×6×6 color cube (indices 16–231).
+const CUBE_START: u8 = 16;
+/// Channel levels of the color cube.
 const CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+/// First index of the xterm grayscale ramp (indices 232–255): 24 grays
+/// from `GRAY_FIRST` up in steps of `GRAY_STEP` (8..=238).
+const GRAY_START: u8 = 232;
+const GRAY_FIRST: u8 = 8;
+const GRAY_STEP: u8 = 10;
+const GRAY_LEVELS: u8 = 24;
 
 fn nearest_cube_level(v: u8) -> usize {
     CUBE_LEVELS
@@ -190,21 +196,22 @@ fn nearest_cube_level(v: u8) -> usize {
         .unwrap()
 }
 
-/// Nearest xterm-256 index: best of the 6×6×6 cube and the grayscale ramp
-/// (232–255, values 8..=238 in steps of 10).
+/// Nearest xterm-256 index: best of the color cube and the grayscale ramp.
 fn nearest_indexed(r: u8, g: u8, b: u8) -> u8 {
     let (qr, qg, qb) = (
         nearest_cube_level(r),
         nearest_cube_level(g),
         nearest_cube_level(b),
     );
-    let cube_idx = (16 + 36 * qr + 6 * qg + qb) as u8;
+    let cube_idx = CUBE_START + (36 * qr + 6 * qg + qb) as u8;
     let cube_rgb = (CUBE_LEVELS[qr], CUBE_LEVELS[qg], CUBE_LEVELS[qb]);
 
-    let gray = (r as u32 + g as u32 + b as u32) / 3;
-    let gray_step = ((gray as i32 - 8).clamp(0, 230) + 5) / 10;
-    let gray_idx = (232 + gray_step.min(23)) as u8;
-    let gray_v = (8 + 10 * gray_step.min(23)) as u8;
+    let mean = (r as i32 + g as i32 + b as i32) / 3;
+    let last_offset = ((GRAY_LEVELS - 1) * GRAY_STEP) as i32;
+    let rounded_offset = (mean - GRAY_FIRST as i32).clamp(0, last_offset) + GRAY_STEP as i32 / 2;
+    let gray_step = (rounded_offset / GRAY_STEP as i32) as u8;
+    let gray_idx = GRAY_START + gray_step;
+    let gray_v = GRAY_FIRST + GRAY_STEP * gray_step;
 
     if dist2((r, g, b), (gray_v, gray_v, gray_v)) < dist2((r, g, b), cube_rgb) {
         gray_idx
@@ -216,17 +223,17 @@ fn nearest_indexed(r: u8, g: u8, b: u8) -> u8 {
 /// RGB value of an xterm-256 palette index (for further reduction to 16).
 fn indexed_to_rgb(i: u8) -> (u8, u8, u8) {
     match i {
-        0..=15 => ANSI16[i as usize].1,
-        16..=231 => {
-            let c = i as usize - 16;
+        0..CUBE_START => ANSI16[i as usize].1,
+        CUBE_START..GRAY_START => {
+            let c = (i - CUBE_START) as usize;
             (
                 CUBE_LEVELS[c / 36],
                 CUBE_LEVELS[c / 6 % 6],
                 CUBE_LEVELS[c % 6],
             )
         }
-        232..=255 => {
-            let v = 8 + 10 * (i - 232);
+        GRAY_START..=u8::MAX => {
+            let v = GRAY_FIRST + GRAY_STEP * (i - GRAY_START);
             (v, v, v)
         }
     }
@@ -281,24 +288,28 @@ mod tests {
 
     #[test]
     fn ansi256_quantizes_rgb_to_indexed() {
+        let caps = TermCaps {
+            color: ColorSupport::Ansi256,
+            rich_glyphs: true,
+        };
         // Exact cube color maps onto the cube…
         assert_eq!(
-            TermCaps {
-                color: ColorSupport::Ansi256,
-                rich_glyphs: true
-            }
-            .adapt_color(Color::Rgb(95, 135, 175)),
+            caps.adapt_color(Color::Rgb(95, 135, 175)),
             Color::Indexed(16 + 36 + 6 * 2 + 3)
         );
         // …and near-grays land on the grayscale ramp.
-        let c = TermCaps {
-            color: ColorSupport::Ansi256,
-            rich_glyphs: true,
-        }
-        .adapt_color(Color::Rgb(40, 40, 42));
-        match c {
+        match caps.adapt_color(Color::Rgb(40, 40, 42)) {
             Color::Indexed(i) => assert!((232..=255).contains(&i), "expected gray ramp, got {i}"),
             other => panic!("expected Indexed, got {other:?}"),
+        }
+    }
+
+    /// Every cube and ramp entry quantizes back onto itself.
+    #[test]
+    fn indexed_round_trips_through_rgb() {
+        for i in CUBE_START..=u8::MAX {
+            let (r, g, b) = indexed_to_rgb(i);
+            assert_eq!(nearest_indexed(r, g, b), i, "index {i} = ({r}, {g}, {b})");
         }
     }
 

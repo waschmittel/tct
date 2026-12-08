@@ -4,11 +4,14 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogOutcome, DialogSideEffect};
+use super::color_picker::ColorPicker;
+use super::confirm_delete_label::ConfirmDeleteLabel;
+use super::label_picker::LabelPicker;
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, common};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 
@@ -19,79 +22,63 @@ pub struct LabelManager {
     pub from_picker: bool,
 }
 
+impl LabelManager {
+    /// Moves the selected label to `to` in the palette; the selection follows it.
+    fn move_selected_label(&mut self, to: usize) -> DialogOutcome {
+        let from = std::mem::replace(&mut self.selected_idx, to);
+        DialogOutcome::side_effect(DialogSideEffect::ReorderLabels { from, to })
+    }
+}
+
 impl Dialog for LabelManager {
     fn render(&self, frame: &mut Frame, area: Rect, board: Option<&LoadedBoard>, _accent: Color) {
-        let board = match board {
-            Some(b) => b,
-            None => return,
-        };
+        let Some(board) = board else { return };
 
         let labels = &board.meta.labels;
         let height = (labels.len() as u16 + 6)
             .min(area.height.saturating_sub(4))
             .max(8);
         let width = 40u16.min(area.width.saturating_sub(4));
-        let x = (area.width.saturating_sub(width)) / 2;
-        let y = (area.height.saturating_sub(height)) / 2;
-        let popup = Rect::new(x, y, width, height);
-
-        frame.render_widget(Clear, popup);
-
-        let block = Block::default()
+        let block = Block::bordered()
             .title(" Label Manager ")
-            .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Yellow));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
 
         if labels.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "No labels.",
-                    Style::default().fg(Color::DarkGray),
-                )),
-                inner,
-            );
+            common::render_empty(frame, inner, "No labels.");
             return;
         }
 
-        let mut lines = vec![];
-        for (i, label) in labels.iter().enumerate() {
-            let is_selected = i == self.selected_idx;
-            let label_style = Style::default()
-                .fg(Color::Black)
-                .bg(label.color.to_ratatui_color());
-
-            if is_selected {
-                lines.push(Line::from(vec![
-                    Span::styled(
-                        "» ",
-                        Style::default()
-                            .fg(Color::White)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        format!(" {} ", label.name),
-                        label_style.add_modifier(Modifier::BOLD),
-                    ),
-                ]));
-            } else {
-                lines.push(Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(format!(" {} ", label.name), label_style),
-                ]));
-            }
-        }
-
+        // Each label is a chip filled with its color; the unselected row
+        // prefix must stay unfilled, so it is a span of its own.
+        let lines: Vec<Line> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let chip = format!(" {} ", label.name);
+                let chip_style = Style::default()
+                    .fg(Color::Black)
+                    .bg(label.color.to_ratatui_color());
+                if i == self.selected_idx {
+                    common::marked_row(chip, chip_style, true)
+                } else {
+                    Line::from(vec![
+                        Span::raw(common::row_marker(false)),
+                        Span::styled(chip, chip_style),
+                    ])
+                }
+            })
+            .collect();
         frame.render_widget(Paragraph::new(lines), inner);
     }
 
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> DialogOutcome {
-        let label_count = board.map(|b| b.meta.labels.len()).unwrap_or(0);
+        let label_count = board.map_or(0, |b| b.meta.labels.len());
+        let selected_label = board.and_then(|b| b.meta.labels.get(self.selected_idx));
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
         match (key.code, shift) {
-            (KeyCode::Down, false) if label_count > 0 && self.selected_idx < label_count - 1 => {
+            (KeyCode::Down, false) if self.selected_idx + 1 < label_count => {
                 self.selected_idx += 1;
                 DialogOutcome::stay()
             }
@@ -99,95 +86,60 @@ impl Dialog for LabelManager {
                 self.selected_idx -= 1;
                 DialogOutcome::stay()
             }
-            (KeyCode::Down, true) => {
-                if self.selected_idx + 1 < label_count {
-                    let from = self.selected_idx;
-                    self.selected_idx += 1;
-                    DialogOutcome::side_effect(DialogSideEffect::ReorderLabels {
-                        from,
-                        to: from + 1,
-                    })
-                } else {
-                    DialogOutcome::stay()
-                }
+            (KeyCode::Down, true) if self.selected_idx + 1 < label_count => {
+                self.move_selected_label(self.selected_idx + 1)
             }
-            (KeyCode::Up, true) => {
-                if self.selected_idx > 0 {
-                    let from = self.selected_idx;
-                    self.selected_idx -= 1;
-                    DialogOutcome::side_effect(DialogSideEffect::ReorderLabels {
-                        from,
-                        to: from - 1,
-                    })
-                } else {
-                    DialogOutcome::stay()
-                }
+            (KeyCode::Up, true) if self.selected_idx > 0 => {
+                self.move_selected_label(self.selected_idx - 1)
             }
             (KeyCode::Char('n'), _) => {
                 DialogOutcome::side_effect(DialogSideEffect::StartNewLabelInsert {
                     from_picker: self.from_picker,
                 })
             }
-            (KeyCode::Char('e'), _) => {
-                if label_count > 0
-                    && let Some(board) = board
-                    && let Some(label) = board.meta.labels.get(self.selected_idx)
-                {
+            (KeyCode::Char('e'), _) => match selected_label {
+                Some(label) => {
                     DialogOutcome::side_effect(DialogSideEffect::StartRenameLabelInsert {
                         label_idx: self.selected_idx,
                         current_name: label.name.clone(),
                         from_picker: self.from_picker,
                     })
-                } else {
-                    DialogOutcome::stay()
                 }
-            }
-            (KeyCode::Char('c'), _) => {
-                if label_count > 0 {
-                    let label_color = board
-                        .and_then(|b| b.meta.labels.get(self.selected_idx))
-                        .map(|l| (l.id.clone(), l.color.next()));
-                    if let Some((label_id, color)) = label_color {
-                        return DialogOutcome::apply(Command::SetLabelColor { label_id, color });
-                    }
-                }
-                DialogOutcome::stay()
-            }
-            (KeyCode::Char('C'), _) => {
-                let label = board.and_then(|b| b.meta.labels.get(self.selected_idx));
-                if let Some(label) = label {
-                    DialogOutcome::open(Box::new(super::color_picker::ColorPicker::for_label(
-                        label.color,
-                        label.id.clone(),
-                        self.selected_idx,
-                        self.from_picker,
-                    )))
-                } else {
-                    DialogOutcome::stay()
-                }
-            }
+                None => DialogOutcome::stay(),
+            },
+            (KeyCode::Char('c'), _) => match selected_label {
+                Some(label) => DialogOutcome::apply(Command::SetLabelColor {
+                    label_id: label.id.clone(),
+                    color: label.color.next(),
+                }),
+                None => DialogOutcome::stay(),
+            },
+            (KeyCode::Char('C'), _) => match selected_label {
+                Some(label) => DialogOutcome::open(Box::new(ColorPicker::for_label(
+                    label.color,
+                    label.id.clone(),
+                    self.selected_idx,
+                    self.from_picker,
+                ))),
+                None => DialogOutcome::stay(),
+            },
             (KeyCode::Char('d'), _) if label_count > 0 => {
-                DialogOutcome::open(Box::new(super::confirm_delete_label::ConfirmDeleteLabel {
+                DialogOutcome::open(Box::new(ConfirmDeleteLabel {
                     label_idx: self.selected_idx,
                     from_picker: self.from_picker,
                 }))
             }
             (KeyCode::Char('?'), _) => DialogOutcome::help(),
-            (KeyCode::Esc, _) => {
-                if self.from_picker {
-                    DialogOutcome::open(Box::new(super::label_picker::LabelPicker {
-                        selected_idx: 0,
-                    }))
-                } else {
-                    DialogOutcome::close()
-                }
+            (KeyCode::Esc, _) if self.from_picker => {
+                DialogOutcome::open(Box::new(LabelPicker { selected_idx: 0 }))
             }
+            (KeyCode::Esc, _) => DialogOutcome::close(),
             _ => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
+    fn help(&self) -> Option<DialogHelp> {
+        Some(DialogHelp {
             title: " Help — Label Manager ",
             rows: vec![
                 ("↑ / ↓", "select label"),

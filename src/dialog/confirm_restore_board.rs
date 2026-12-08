@@ -1,15 +1,18 @@
 //! Confirmation dialog before restoring an archived board from the
 //! Board Selector. Uses the **Board Selector** as background layer.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogBackground, DialogOutcome, DialogSideEffect};
+use super::archived_boards::ArchivedBoards;
+use super::common::{self, Answer};
+use super::{Dialog, DialogBackground, DialogHelp, DialogOutcome, DialogSideEffect};
 use crate::app::LoadedBoard;
 use crate::model::board::BoardMeta;
 
+/// Carries the Archived Boards listing it was opened from, to return to it.
 pub struct ConfirmRestoreBoard {
     pub board: BoardMeta,
     pub boards: Vec<BoardMeta>,
@@ -18,54 +21,25 @@ pub struct ConfirmRestoreBoard {
 
 impl Dialog for ConfirmRestoreBoard {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, _accent: Color) {
-        super::common::render_confirm(
-            frame,
-            area,
-            "Restore Board",
-            &format!("Restore board '{}'?", self.board.name),
-        );
+        let message = format!("Restore board '{}'?", self.board.name);
+        common::render_confirm(frame, area, "Restore Board", &message);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let board_id = self.board.id.clone();
-                let name = self.board.name.clone();
-                let mut boards = self.boards.clone();
-                if self.selected < boards.len() {
-                    boards.remove(self.selected);
-                }
-                let selected = if self.selected > 0 && self.selected >= boards.len() {
-                    boards.len().saturating_sub(1)
-                } else {
-                    self.selected
-                };
-                let mut out =
-                    DialogOutcome::side_effect(DialogSideEffect::RestoreArchivedBoard { board_id })
-                        .with_status(format!("Restored board '{name}'"));
-                if boards.is_empty() {
-                    out = out.with_close_to(crate::app::AppMode::BoardSelector);
-                } else {
-                    out.follow =
-                        super::Follow::Open(Box::new(super::archived_boards::ArchivedBoards {
-                            boards,
-                            selected,
-                        }));
-                }
-                out
+        match Answer::of(key) {
+            Answer::Yes => {
+                let (boards, selected) = common::without_selected(&self.boards, self.selected);
+                DialogOutcome::side_effect(DialogSideEffect::RestoreArchivedBoard {
+                    board_id: self.board.id.clone(),
+                })
+                .with_status(format!("Restored board '{}'", self.board.name))
+                .with_follow(ArchivedBoards::reopen_or_close(boards, selected))
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                if self.boards.is_empty() {
-                    DialogOutcome::close_to(crate::app::AppMode::BoardSelector)
-                } else {
-                    DialogOutcome::open(Box::new(super::archived_boards::ArchivedBoards {
-                        boards: self.boards.clone(),
-                        selected: self.selected,
-                    }))
-                }
+            Answer::No => {
+                ArchivedBoards::reopen_or_close(self.boards.clone(), self.selected).into()
             }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
@@ -73,18 +47,15 @@ impl Dialog for ConfirmRestoreBoard {
         DialogBackground::BoardSelector
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Restore Board ",
-            rows: vec![("y", "restore board"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Restore Board ", "restore board")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())

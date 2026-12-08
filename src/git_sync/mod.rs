@@ -15,7 +15,7 @@ use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::model::id::{BoardId, CardId};
+use crate::model::id::BoardId;
 use crate::storage::{board_store, card_store, paths};
 use message::{BoardChange, CardChange};
 
@@ -23,6 +23,12 @@ use message::{BoardChange, CardChange};
 /// data directory) because the data directory may come from a checked-out
 /// repository and must not be able to switch this on.
 const CONFIG_KEY: &str = "tct.autocommit";
+
+const GIT_NOT_RUNNABLE: &str = "could not run git (is it installed?)";
+
+/// `rev` for [`blob`]: the last commit, and the staged state.
+const HEAD: &str = "HEAD";
+const INDEX: &str = "";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -46,21 +52,19 @@ fn git(dir: &Path) -> Command {
 }
 
 fn output(dir: &Path, args: &[&str]) -> Result<Output> {
-    git(dir)
-        .args(args)
-        .output()
-        .context("could not run git (is it installed?)")
+    git(dir).args(args).output().context(GIT_NOT_RUNNABLE)
+}
+
+/// The first line of git's error output, which names the problem.
+fn first_error_line(stderr: &[u8]) -> String {
+    let err = String::from_utf8_lossy(stderr);
+    err.lines().next().unwrap_or("failed").to_string()
 }
 
 fn run_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let out = output(dir, args)?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        bail!(
-            "git {}: {}",
-            args[0],
-            err.lines().next().unwrap_or("failed")
-        );
+        bail!("git {}: {}", args[0], first_error_line(&out.stderr));
     }
     Ok(out.stdout)
 }
@@ -183,7 +187,7 @@ fn parse_status(raw: &[u8]) -> Vec<(char, String)> {
     out
 }
 
-/// A file's content in `HEAD` (`rev` = "HEAD") or the index (`rev` = "").
+/// A file's content in [`HEAD`] or the [`INDEX`].
 fn blob(dir: &Path, rev: &str, path: &str) -> Option<String> {
     let out = output(dir, &["show", &format!("{rev}:./{path}")]).ok()?;
     out.status
@@ -191,51 +195,56 @@ fn blob(dir: &Path, rev: &str, path: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Group the changed paths by board and load old (HEAD) and new (index)
-/// versions of what changed.
+/// Group the changed paths by board and load old ([`HEAD`]) and new
+/// ([`INDEX`]) versions of what changed. Paths outside a board directory
+/// only count as "something changed".
 fn collect(dir: &Path, changed: &[(char, String)]) -> Vec<BoardChange> {
     let mut boards: BTreeMap<BoardId, BoardChange> = BTreeMap::new();
     for (_, path) in changed {
-        let parts: Vec<&str> = path.split('/').collect();
-        let [boards_dir, bid, file] = parts.as_slice() else {
+        let Some((board_id, file)) = split_board_path(path) else {
             continue;
         };
-        let Ok(board_id) = BoardId::parse(bid) else {
-            continue;
-        };
-        if *boards_dir != "boards" {
-            continue;
-        }
-        let entry = boards.entry(board_id.clone()).or_insert_with(|| {
-            let meta_path = format!("boards/{bid}/board.json");
+        let board = boards
+            .entry(board_id.clone())
+            .or_insert_with(|| board_change(dir, board_id));
+        if let Some(card_id) = paths::card_id_from_file_name(file) {
             let load = |rev| {
-                blob(dir, rev, &meta_path)
-                    .and_then(|t| board_store::parse_board(&board_id, &t).ok())
+                blob(dir, rev, path).and_then(|text| card_store::parse_card(&card_id, &text).ok())
             };
-            BoardChange {
-                id: board_id.clone(),
-                old: load("HEAD"),
-                new: load(""),
-                cards: Vec::new(),
-            }
-        });
-        let card_id = file
-            .strip_prefix("card-")
-            .and_then(|f| f.strip_suffix(".json"))
-            .and_then(|id| CardId::parse(id).ok());
-        if let Some(card_id) = card_id {
-            let load =
-                |rev| blob(dir, rev, path).and_then(|t| card_store::parse_card(&card_id, &t).ok());
             let card = CardChange {
-                old: load("HEAD"),
-                new: load(""),
+                old: load(HEAD),
+                new: load(INDEX),
             };
             if card.old.is_some() || card.new.is_some() {
-                entry.cards.push(card);
+                board.cards.push(card);
             }
         }
     }
     boards.into_values().collect()
+}
+
+/// `boards/<board id>/<file>` as the board id and the file name.
+fn split_board_path(path: &str) -> Option<(BoardId, &str)> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let ["boards", board, file] = parts.as_slice() else {
+        return None;
+    };
+    Some((BoardId::parse(board).ok()?, file))
+}
+
+/// A board's old and new `board.json`, with no card changes yet.
+fn board_change(dir: &Path, board_id: BoardId) -> BoardChange {
+    let meta_path = format!("boards/{board_id}/board.json");
+    let load = |rev| {
+        blob(dir, rev, &meta_path).and_then(|text| board_store::parse_board(&board_id, &text).ok())
+    };
+    let (old, new) = (load(HEAD), load(INDEX));
+    BoardChange {
+        id: board_id,
+        old,
+        new,
+        cards: Vec::new(),
+    }
 }
 
 /// Commit everything under the data directory with a generated message.
@@ -248,19 +257,7 @@ pub fn commit() -> Result<Outcome> {
         bail!("a {what} is in progress; not committing");
     }
     run(&dir, &["add", "-A", "--", "."])?;
-    let changed = parse_status(&run_bytes(
-        &dir,
-        &[
-            "diff",
-            "--cached",
-            "--name-status",
-            "-z",
-            "--no-renames",
-            "--relative",
-            "--",
-            ".",
-        ],
-    )?);
+    let changed = parse_status(&run_bytes(&dir, STAGED_CHANGES)?);
     if changed.is_empty() {
         return Ok(Outcome::Nothing);
     }
@@ -271,11 +268,30 @@ pub fn commit() -> Result<Outcome> {
     } else {
         format!("{subject}\n\n{body}")
     };
+    commit_data_dir(&dir, &text)?;
+    Ok(Outcome::Committed(subject))
+}
 
-    // Hooks and signing are skipped so an automatic commit can never block
-    // on a prompt. The pathspec makes this a partial commit: anything else
-    // staged in the repository stays staged and out of it.
-    let mut child = git(&dir)
+/// `(status, path)` of every staged change under the data directory, paths
+/// relative to it.
+const STAGED_CHANGES: &[&str] = &[
+    "diff",
+    "--cached",
+    "--name-status",
+    "-z",
+    "--no-renames",
+    "--relative",
+    "--",
+    ".",
+];
+
+/// `git commit` of the data directory with `message` (passed on stdin).
+///
+/// Hooks and signing are skipped so an automatic commit can never block on a
+/// prompt. The pathspec makes this a partial commit: anything else staged in
+/// the repository stays staged and out of it.
+fn commit_data_dir(dir: &Path, message: &str) -> Result<()> {
+    let mut child = git(dir)
         .args([
             "commit",
             "--quiet",
@@ -290,18 +306,17 @@ pub fn commit() -> Result<Outcome> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .context("could not run git (is it installed?)")?;
+        .context(GIT_NOT_RUNNABLE)?;
     child
         .stdin
         .take()
         .context("git stdin")?
-        .write_all(text.as_bytes())?;
+        .write_all(message.as_bytes())?;
     let out = child.wait_with_output()?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        bail!("git commit: {}", err.lines().next().unwrap_or("failed"));
+        bail!("git commit: {}", first_error_line(&out.stderr));
     }
-    Ok(Outcome::Committed(subject))
+    Ok(())
 }
 
 /// The TUI's quit hook: commit when enabled. `Some(error)` when that failed.
@@ -313,7 +328,6 @@ pub fn commit_on_quit() -> Option<anyhow::Error> {
 mod tests {
     use super::*;
     use crate::model::card::Card;
-    use crate::model::id::ListId;
     use crate::test_support::add_list;
 
     fn sh(dir: &Path, args: &[&str]) -> String {
@@ -519,7 +533,6 @@ mod tests {
     fn deleted_board_is_named_from_head() {
         with_repo(|root| {
             let board = board_store::create_board("Gone".into()).unwrap();
-            let _ = ListId::generate();
             commit().unwrap();
             board_store::delete_board(&board.id).unwrap();
             commit().unwrap();

@@ -4,11 +4,13 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
-use super::{Dialog, DialogOutcome, DialogSideEffect};
+use super::common::{self, row_marker};
+use super::confirm_restore_card::ConfirmRestoreCard;
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, Follow};
 use crate::app::LoadedBoard;
 use crate::model::card::Card;
 
@@ -17,58 +19,56 @@ pub struct ArchivedCards {
     pub selected: usize,
 }
 
+impl ArchivedCards {
+    /// Back to this listing after a confirmation, unless nothing is left in it.
+    pub(super) fn reopen_or_close(cards: Vec<Card>, selected: usize) -> Follow {
+        if cards.is_empty() {
+            Follow::Close
+        } else {
+            Follow::Open(Box::new(Self { cards, selected }))
+        }
+    }
+}
+
 impl Dialog for ArchivedCards {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, accent: Color) {
         let height = (self.cards.len() as u16 + 4)
             .min(area.height.saturating_sub(4))
             .max(6);
         let width = 50u16.min(area.width.saturating_sub(4));
-        let x = (area.width.saturating_sub(width)) / 2;
-        let y = (area.height.saturating_sub(height)) / 2;
-        let popup = Rect::new(x, y, width, height);
-
-        frame.render_widget(Clear, popup);
-
-        let block = Block::default()
+        let block = Block::bordered()
             .title(" Archived Cards ")
-            .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Yellow));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
+        let inner = common::draw_popup(frame, common::centered(area, width, height), block);
 
         if self.cards.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "No archived cards",
-                    Style::default().fg(Color::DarkGray),
-                )),
-                inner,
-            );
+            common::render_empty(frame, inner, "No archived cards");
             return;
         }
 
-        let mut lines = Vec::new();
-        for (i, card) in self.cards.iter().enumerate() {
-            let is_selected = i == self.selected;
-            let prefix = if is_selected { "» " } else { "  " };
-            let date = card.updated_at.format("%Y-%m-%d");
-            let style = if is_selected {
-                Style::default().fg(accent).add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-            };
-            lines.push(Line::from(Span::styled(
-                format!("{prefix}{} ({})", card.title, date),
-                style,
-            )));
-        }
-
+        let lines: Vec<Line> = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, card)| {
+                let selected = i == self.selected;
+                let style = if selected {
+                    common::selected_style(accent)
+                } else {
+                    Style::default()
+                };
+                let date = card.updated_at.format("%Y-%m-%d");
+                let text = format!("{}{} ({date})", row_marker(selected), card.title);
+                Line::from(Span::styled(text, style))
+            })
+            .collect();
         frame.render_widget(Paragraph::new(lines), inner);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
+        let has_selection = self.selected < self.cards.len();
         match key.code {
-            KeyCode::Down if self.selected < self.cards.len().saturating_sub(1) => {
+            KeyCode::Down if self.selected + 1 < self.cards.len() => {
                 self.selected += 1;
                 DialogOutcome::stay()
             }
@@ -76,28 +76,23 @@ impl Dialog for ArchivedCards {
                 self.selected -= 1;
                 DialogOutcome::stay()
             }
-            KeyCode::Enter if self.selected < self.cards.len() => {
-                let card = self.cards[self.selected].clone();
-                DialogOutcome::open(Box::new(super::confirm_restore_card::ConfirmRestoreCard {
-                    card,
-                    cards: self.cards.clone(),
-                    selected: self.selected,
-                }))
-            }
-            KeyCode::Char('x') if self.selected < self.cards.len() => {
+            KeyCode::Enter if has_selection => DialogOutcome::open(Box::new(ConfirmRestoreCard {
+                card: self.cards[self.selected].clone(),
+                cards: self.cards.clone(),
+                selected: self.selected,
+            })),
+            KeyCode::Char('x') if has_selection => {
                 let card = self.cards.remove(self.selected);
-                let title = card.title.clone();
-                if self.selected > 0 && self.selected >= self.cards.len() {
-                    self.selected = self.cards.len().saturating_sub(1);
-                }
-                let mut out = DialogOutcome::side_effect(DialogSideEffect::DeleteArchivedCard {
+                self.selected = self.selected.min(self.cards.len().saturating_sub(1));
+                let out = DialogOutcome::side_effect(DialogSideEffect::DeleteArchivedCard {
                     card_id: card.id,
-                })
-                .with_status(format!("Deleted card '{title}'"));
+                    title: card.title,
+                });
                 if self.cards.is_empty() {
-                    out = out.with_close();
+                    out.with_close()
+                } else {
+                    out
                 }
-                out
             }
             KeyCode::Char('?') => DialogOutcome::help(),
             KeyCode::Esc => DialogOutcome::close(),
@@ -105,8 +100,8 @@ impl Dialog for ArchivedCards {
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
+    fn help(&self) -> Option<DialogHelp> {
+        Some(DialogHelp {
             title: " Help — Archived Cards ",
             rows: vec![
                 ("↑ / ↓", "select card"),

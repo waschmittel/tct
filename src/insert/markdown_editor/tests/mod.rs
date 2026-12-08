@@ -18,17 +18,11 @@ fn make_editor(initial: &str) -> MarkdownEditor {
 }
 
 fn editor_lines(e: &MarkdownEditor) -> Vec<String> {
-    e.input
-        .textarea
-        .lines()
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+    e.input.textarea.lines().to_vec()
 }
 
 fn editor_cursor(e: &MarkdownEditor) -> (usize, usize) {
-    let (r, c) = e.input.textarea.cursor();
-    (r, c)
+    e.input.textarea.cursor()
 }
 
 fn press(e: &mut MarkdownEditor, code: KeyCode) {
@@ -40,9 +34,7 @@ fn ctrl(e: &mut MarkdownEditor, c: char) {
 }
 
 fn cursor_at(e: &mut MarkdownEditor, row: usize, col: usize) {
-    e.input
-        .textarea
-        .move_cursor(CursorMove::Jump(row as u16, col as u16));
+    jump(&mut e.input.textarea, row, col);
 }
 
 fn ctrl_out(e: &mut MarkdownEditor, c: char) -> InsertOutcome {
@@ -55,18 +47,14 @@ fn plain(e: &mut MarkdownEditor, c: char) -> InsertOutcome {
 
 fn nest_at(initial: &str, row: usize, col: usize) -> MarkdownEditor {
     let mut e = make_editor(initial);
-    e.input
-        .textarea
-        .move_cursor(CursorMove::Jump(row as u16, col as u16));
+    cursor_at(&mut e, row, col);
     press(&mut e, KeyCode::Tab);
     e
 }
 
 fn unnest_at(initial: &str, row: usize, col: usize) -> MarkdownEditor {
     let mut e = make_editor(initial);
-    e.input
-        .textarea
-        .move_cursor(CursorMove::Jump(row as u16, col as u16));
+    cursor_at(&mut e, row, col);
     press(&mut e, KeyCode::BackTab);
     e
 }
@@ -83,9 +71,7 @@ fn footnote_key(e: &mut MarkdownEditor) -> InsertOutcome {
 fn select(e: &mut MarkdownEditor, from: (usize, usize), to: (usize, usize)) {
     cursor_at(e, from.0, from.1);
     e.input.textarea.start_selection();
-    e.input
-        .textarea
-        .move_cursor(CursorMove::Jump(to.0 as u16, to.1 as u16));
+    cursor_at(e, to.0, to.1);
 }
 
 /// The definition text each reference of `lines` points at (`None`: dangling).

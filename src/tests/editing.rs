@@ -179,9 +179,9 @@ fn due_date_clear_when_none_is_noop() {
 fn due_date_cli_set_and_clear_via_none() {
     with_temp_dir(|| {
         let mut board = board_store::create_board("Board".into()).unwrap();
-        let list = crate::test_support::add_list(&mut board, "To Do");
+        let list = add_list(&mut board, "To Do");
         let mut card = Card::new("Deadline task".into());
-        crate::test_support::put_cards(&board.id, &list, std::slice::from_mut(&mut card));
+        put_cards(&board.id, &list, std::slice::from_mut(&mut card));
 
         // Set due date via CLI
         crate::cli::run(&[

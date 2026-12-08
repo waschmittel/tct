@@ -10,7 +10,7 @@ const MARKER: Style = Style::new().fg(Color::DarkGray);
 /// footnote definitions, citations, list markers, then inline markup.
 pub(super) fn line_runs(line: &str, accent: Color) -> Vec<Run> {
     let len = line.len();
-    if line.starts_with("```") {
+    if crate::code_fence::is_fence(line) {
         return vec![Run::text(0..len, MARKER)];
     }
 
@@ -45,15 +45,8 @@ pub(super) fn line_runs(line: &str, accent: Color) -> Vec<Run> {
         return runs;
     }
 
-    let marker_end = if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-        Some(indent + 2)
-    } else {
-        trimmed
-            .find(". ")
-            .filter(|&dot| trimmed[..dot].parse::<u64>().is_ok())
-            .map(|dot| indent + dot + 2)
-    };
-    if let Some(end) = marker_end {
+    if let Some(marker_len) = list_marker_len(trimmed) {
+        let end = indent + marker_len;
         runs.push(blank);
         runs.push(Run::text(indent..end, Style::default().fg(accent)));
         inline_runs(line, end, &mut runs);

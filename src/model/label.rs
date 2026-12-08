@@ -22,9 +22,8 @@ impl Label {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[derive(Default)]
 pub enum LabelColor {
     Red,
     Orange,
@@ -42,6 +41,15 @@ pub enum LabelColor {
         b: u8,
     },
 }
+
+/// Hue of the first generated color, when there is none to keep apart from.
+const FIRST_PASTEL_HUE: f64 = 210.0;
+/// Saturation and lightness that make a generated color a pastel.
+const PASTEL_SATURATION: f64 = 0.55;
+const PASTEL_LIGHTNESS: f64 = 0.78;
+/// Hue step when cycling a custom color. 37 shares no factor with 360, so
+/// repeated cycling keeps reaching new hues instead of looping through a few.
+const CUSTOM_HUE_STEP: f64 = 37.0;
 
 impl LabelColor {
     pub fn to_ratatui_color(self) -> Color {
@@ -90,13 +98,8 @@ impl LabelColor {
             Self::Cyan => Self::Red,
             Self::Custom { r, g, b } => {
                 let (h, s, l) = rgb_to_hsl(r, g, b);
-                let new_h = (h + 37.0) % 360.0;
-                let (nr, ng, nb) = hsl_to_rgb(new_h, s, l);
-                Self::Custom {
-                    r: nr,
-                    g: ng,
-                    b: nb,
-                }
+                let (r, g, b) = hsl_to_rgb((h + CUSTOM_HUE_STEP) % 360.0, s, l);
+                Self::Custom { r, g, b }
             }
         }
     }
@@ -111,42 +114,44 @@ impl LabelColor {
             Self::Purple => 280.0,
             Self::Pink => 340.0,
             Self::Cyan => 180.0,
-            Self::Custom { r, g, b } => {
-                let (h, _, _) = rgb_to_hsl(r, g, b);
-                h
-            }
+            Self::Custom { r, g, b } => rgb_to_hsl(r, g, b).0,
         }
     }
 
+    /// A pastel whose hue is as far as possible from all of `existing`: the
+    /// middle of the widest gap on the hue circle.
     pub fn generate_pastel(existing: &[LabelColor]) -> Self {
         let mut hues: Vec<f64> = existing.iter().map(|c| c.hue()).collect();
-        hues.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        hues.sort_by(f64::total_cmp);
 
-        let new_hue = if hues.is_empty() {
-            210.0
-        } else if hues.len() == 1 {
-            (hues[0] + 180.0) % 360.0
-        } else {
-            let mut best_gap = 0.0f64;
-            let mut best_mid = 0.0f64;
-            for i in 0..hues.len() {
-                let next = if i + 1 < hues.len() {
-                    hues[i + 1]
-                } else {
-                    hues[0] + 360.0
-                };
-                let gap = next - hues[i];
-                if gap > best_gap {
-                    best_gap = gap;
-                    best_mid = hues[i] + gap / 2.0;
-                }
-            }
-            best_mid % 360.0
+        let new_hue = match hues.as_slice() {
+            [] => FIRST_PASTEL_HUE,
+            [only] => (only + 180.0) % 360.0,
+            _ => widest_gap_midpoint(&hues) % 360.0,
         };
 
-        let (r, g, b) = hsl_to_rgb(new_hue, 0.55, 0.78);
+        let (r, g, b) = hsl_to_rgb(new_hue, PASTEL_SATURATION, PASTEL_LIGHTNESS);
         Self::Custom { r, g, b }
     }
+}
+
+/// Midpoint of the widest gap between neighbouring `sorted_hues`, wrapping
+/// from the last hue around to the first; may exceed 360.
+fn widest_gap_midpoint(sorted_hues: &[f64]) -> f64 {
+    let mut best_gap = 0.0;
+    let mut best_mid = 0.0;
+    for (i, &hue) in sorted_hues.iter().enumerate() {
+        let next = sorted_hues
+            .get(i + 1)
+            .copied()
+            .unwrap_or(sorted_hues[0] + 360.0);
+        let gap = next - hue;
+        if gap > best_gap {
+            best_gap = gap;
+            best_mid = hue + gap / 2.0;
+        }
+    }
+    best_mid
 }
 
 pub(crate) fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {

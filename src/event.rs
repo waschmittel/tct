@@ -17,15 +17,16 @@ impl EventHandler {
         Self { tick_rate }
     }
 
+    /// Wait up to the tick rate for input. Events tct has no handler for
+    /// (resize, focus, mouse) count as a tick: the next frame redraws anyway.
     pub fn next(&self) -> anyhow::Result<AppEvent> {
-        if event::poll(self.tick_rate)? {
-            match event::read()? {
-                CrosstermEvent::Key(key) => Ok(AppEvent::Key(key)),
-                CrosstermEvent::Paste(text) => Ok(AppEvent::Paste(text)),
-                _ => Ok(AppEvent::Tick),
-            }
-        } else {
-            Ok(AppEvent::Tick)
+        if !event::poll(self.tick_rate)? {
+            return Ok(AppEvent::Tick);
         }
+        Ok(match event::read()? {
+            CrosstermEvent::Key(key) => AppEvent::Key(key),
+            CrosstermEvent::Paste(text) => AppEvent::Paste(text),
+            _ => AppEvent::Tick,
+        })
     }
 }

@@ -15,5 +15,5 @@ Before and after: identical sorted list of test names (951), all tests green, ze
 
 ## Rejected
 
-- **Splitting `BoardEditor::apply` (a ~480-line `match`) into per-domain handlers** — that changes logic, not layout; worth doing separately with its own review.
+- **Splitting `BoardEditor::apply` (a ~480-line `match`) into per-domain handlers** — that changes logic, not layout; worth doing separately with its own review. Since done in part: the `match` still dispatches per command, grouped by domain, and the non-trivial arms are methods (`update_card`, `restore_card`, `add_card`, …).
 - **One crate per layer** — the module boundaries here are not stable enough yet to pay for the build and visibility overhead.

@@ -125,10 +125,10 @@ pub fn card_lines(
         dimmed,
     ));
 
-    let mut info = vec![];
-    if let Some(due) = &card.due_date {
+    let marker_style = Style::default().fg(if dimmed { Color::DarkGray } else { Color::Gray });
+    let due = card.due_date.map(|due| {
         let today = chrono::Local::now().date_naive();
-        let days = (*due - today).num_days();
+        let days = (due - today).num_days();
         let color = if dimmed {
             Color::DarkGray
         } else if days < 0 {
@@ -138,30 +138,21 @@ pub fn card_lines(
         } else {
             Color::Green
         };
-        let label = due_label(*due, today);
-        info.push(Span::styled(label, Style::default().fg(color)));
-    }
-    if let Some((done, total)) = card.checklist_progress() {
-        let style = if dimmed {
-            Style::default().fg(Color::DarkGray)
-        } else {
-            Style::default().fg(Color::Gray)
-        };
+        Span::styled(due_label(due, today), Style::default().fg(color))
+    });
+    let progress = card
+        .checklist_progress()
+        .map(|(done, total)| Span::styled(format!("[{done}/{total}]"), marker_style));
+    let has_description = card
+        .has_description()
+        .then(|| Span::styled("≡", marker_style));
+
+    let mut info = Vec::new();
+    for item in [due, progress, has_description].into_iter().flatten() {
         if !info.is_empty() {
             info.push(Span::raw(" "));
         }
-        info.push(Span::styled(format!("[{done}/{total}]"), style));
-    }
-    if card.has_description() {
-        let style = if dimmed {
-            Style::default().fg(Color::DarkGray)
-        } else {
-            Style::default().fg(Color::Gray)
-        };
-        if !info.is_empty() {
-            info.push(Span::raw(" "));
-        }
-        info.push(Span::styled("≡", style));
+        info.push(item);
     }
     if !info.is_empty() {
         lines.push(Line::from(info));
@@ -487,10 +478,6 @@ mod tests {
     /// every inner row of the card to have content.
     #[test]
     fn no_blank_row_at_computed_card_height() {
-        use crate::term_caps::TermCaps;
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
-
         let names = [
             "Qualität",
             "Übergabe",

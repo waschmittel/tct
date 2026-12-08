@@ -22,11 +22,9 @@ pub(super) use wrap::wrap_spans_with_indent;
 
 pub const WRAP_WIDTH: usize = 80;
 
-/// Renders markdown text into styled, word-wrapped visual lines.
-///
-/// `MarkdownRenderer` is the single public entry point for turning raw
-/// markdown source into ratatui `Line<'static>` values. List indentation
-/// is detected automatically per source line; callers don't pass it in.
+/// Renders markdown text into the read view's styled, word-wrapped visual
+/// lines (the editor highlights its buffer with [`classify`] instead). List
+/// indentation is detected per source line; callers don't pass it in.
 pub struct MarkdownRenderer<'a> {
     text: &'a str,
     width: usize,
@@ -35,13 +33,12 @@ pub struct MarkdownRenderer<'a> {
 
 /// Result of rendering markdown: the styled, word-wrapped visual lines.
 pub struct Rendered {
-    pub lines: Vec<Line<'static>>,
+    lines: Vec<Line<'static>>,
 }
 
 impl<'a> MarkdownRenderer<'a> {
     /// Build a renderer over raw markdown text. Source lines are split with
-    /// `str::lines()`, which drops a trailing empty entry for a trailing '\n'
-    /// — matching the existing description-text behavior.
+    /// `str::lines()`, so a trailing '\n' adds no empty line.
     pub fn new(text: &'a str, width: usize, accent: Color) -> Self {
         Self {
             text,

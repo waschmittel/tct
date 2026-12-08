@@ -49,29 +49,22 @@ pub fn delete_card(board_id: &BoardId, card_id: &CardId) -> Result<()> {
 }
 
 /// The Card ids a board's directory holds, taken from the `card-<id>.json`
-/// file names. A name whose id part is not a valid [`CardId`] was not written
-/// by tct and is not a Card, so it is passed over.
+/// file names; other files are passed over
+/// ([`paths::card_id_from_file_name`]).
 fn card_ids_on_disk(board_id: &BoardId) -> Vec<CardId> {
-    let mut ids = Vec::new();
-    if let Ok(entries) = fs::read_dir(paths::board_dir(board_id)) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if let Some(rest) = name.strip_prefix("card-")
-                && let Some(id) = rest.strip_suffix(".json")
-                && let Ok(id) = CardId::parse(id)
-            {
-                ids.push(id);
-            }
-        }
-    }
-    ids
+    let Ok(entries) = fs::read_dir(paths::board_dir(board_id)) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| paths::card_id_from_file_name(&entry.file_name().to_string_lossy()))
+        .collect()
 }
 
-/// Read every Card of a board through [`load_card`] (so per-card migrations and
-/// the id/file-name agreement check run), keeping those `keep` selects. An
-/// unreadable card fails the whole load unless `TCT_SKIP_CORRUPT` is set, in
-/// which case it is skipped with a warning.
+/// Read every Card of a board through [`load_card`] (so each gets its id from
+/// its file name and goes through the symlink check), keeping those `keep`
+/// selects. An unreadable card fails the whole load unless `TCT_SKIP_CORRUPT`
+/// is set, in which case it is skipped with a warning.
 fn read_cards(board_id: &BoardId, keep: impl Fn(&Card) -> bool) -> Result<Vec<Card>> {
     let mut cards = Vec::new();
     for id in card_ids_on_disk(board_id) {

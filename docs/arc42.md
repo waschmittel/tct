@@ -228,10 +228,10 @@ graph TB
             SEARCH_UI["search_bar.rs<br>Search input"]
             STATUS_UI["status_bar.rs<br>Mode hints + status"]
             MD_UI["markdown/<br>Markdown highlighting"]
-            THEME_UI["theme.rs<br>Color constants"]
             subgraph "widgets/"
                 CARD_W["card_widget.rs<br>Card rendering"]
                 LIST_W["list_widget.rs<br>List column rendering"]
+                TEXT_W["text_field.rs<br>Single-line input"]
             end
         end
 
@@ -307,6 +307,7 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `widgets/card_widget.rs` | Individual card rendering (title, labels, due, checklist progress) |
 | `widgets/list_widget.rs` | List column with card stack |
 | `widgets/date_picker.rs` | Calendar grid for the due-date picker |
+| `widgets/text_field.rs` | Scrolled single-line input and centered input popup |
 
 ---
 

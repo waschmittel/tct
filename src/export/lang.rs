@@ -1,7 +1,7 @@
 //! The language of a card, detected from its text, and what depends on it in
-//! the PDF: typographic quotes and the titles of alert boxes. Detection is
-//! automatic only (no setting); when there is too little text, or the
-//! language is not one of ours, the PDF is English.
+//! the PDF: typographic quotes, the titles of alert boxes and the other fixed
+//! texts (ADR-0018). Detection is automatic only (no setting); when there is
+//! too little text, or the language is not one of ours, the PDF is English.
 
 use whichlang::Lang as Detected;
 
@@ -118,7 +118,7 @@ impl Lang {
     /// `whichlang` does not know: Polish reads as Turkish, Danish and
     /// Norwegian as Swedish.
     fn contradicted_by(self, text: &str) -> bool {
-        let (letters, words_) = match self {
+        let (letters, common_words) = match self {
             Lang::Tr => ("ąćęłńśźż", &["jest", "nie", "jak", "ale", "dla"][..]),
             Lang::Sv => (
                 "æøþð",
@@ -127,7 +127,7 @@ impl Lang {
             _ => return false,
         };
         let text = text.to_lowercase();
-        text.chars().any(|c| letters.contains(c)) || words(&text).any(|w| words_.contains(&w))
+        text.chars().any(|c| letters.contains(c)) || words(&text).any(|w| common_words.contains(&w))
     }
 
     /// What the PDF of `card` is set in.
@@ -304,15 +304,12 @@ fn prose(card: &Card) -> String {
     let mut text = card.title.clone();
     let mut fenced = false;
     for line in card.description.lines() {
-        if line.starts_with("```") {
+        if crate::code_fence::is_fence(line) {
             fenced = !fenced;
         } else if !fenced && !line.trim_start().starts_with('|') {
             text.push('\n');
-            let mut code = false;
-            text.extend(line.split('`').filter(|_| {
-                code = !code;
-                code
-            }));
+            // Every second piece between backticks is inside a code span.
+            text.extend(line.split('`').step_by(2));
         }
     }
     text
@@ -471,9 +468,9 @@ mod tests {
 
     #[test]
     fn repetition_does_not_hurt() {
-        let paragraphs = vec![BONJOUR; 12].join("\n\n");
+        let paragraphs = [BONJOUR; 12].join("\n\n");
         assert_eq!(Lang::detect(&card("", &paragraphs)), Some(Lang::Fr));
-        let lines = vec![BONJOUR; 12].join("\n");
+        let lines = [BONJOUR; 12].join("\n");
         assert_eq!(Lang::detect(&card("", &lines)), Some(Lang::Fr));
     }
 

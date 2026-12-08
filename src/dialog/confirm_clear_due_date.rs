@@ -1,11 +1,12 @@
 //! Confirmation dialog before clearing the selected card's due date.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogOutcome};
+use super::common::{self, Answer};
+use super::{Dialog, DialogHelp, DialogOutcome};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 
@@ -17,9 +18,8 @@ impl Dialog for ConfirmClearDueDate {
     fn render(&self, frame: &mut Frame, area: Rect, board: Option<&LoadedBoard>, _accent: Color) {
         let name = board
             .and_then(|b| b.current_card())
-            .map(|c| c.title.as_str())
-            .unwrap_or("this card");
-        super::common::render_confirm(
+            .map_or("this card", |c| c.title.as_str());
+        common::render_confirm(
             frame,
             area,
             "Clear Due Date",
@@ -28,36 +28,29 @@ impl Dialog for ConfirmClearDueDate {
     }
 
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                if let Some((card_id, title)) = board
-                    .and_then(|b| b.current_card())
-                    .map(|c| (c.id.clone(), c.title.clone()))
-                {
-                    DialogOutcome::apply_and_close(Command::ClearDueDate { card_id })
-                        .with_status(format!("Cleared due date of '{title}'"))
-                } else {
-                    DialogOutcome::close()
-                }
-            }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => DialogOutcome::close(),
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+        match Answer::of(key) {
+            Answer::Yes => match board.and_then(|b| b.current_card()) {
+                Some(card) => DialogOutcome::apply_and_close(Command::ClearDueDate {
+                    card_id: card.id.clone(),
+                })
+                .with_status(format!("Cleared due date of '{}'", card.title)),
+                None => DialogOutcome::close(),
+            },
+            Answer::No => DialogOutcome::close(),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Clear Due Date ",
-            rows: vec![("y", "clear due date"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Clear Due Date ", "clear due date")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())

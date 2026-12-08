@@ -116,12 +116,7 @@ fn linux_tty_render_has_no_rgb_and_visible_selection() {
         let mut app = App::new(Some(id)).unwrap();
         app.caps = crate::term_caps::TermCaps::linux_tty();
 
-        let backend = TestBackend::new(WIDTH, HEIGHT);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| crate::ui::render(frame, &app))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
+        let buffer = render_to_buffer(&app);
 
         use ratatui::style::Color;
         let mut selection_bg_cells = 0;

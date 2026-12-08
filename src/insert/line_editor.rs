@@ -16,11 +16,55 @@ use crate::command::Command;
 use crate::dialog::confirm_merge_label::ConfirmMergeLabel;
 use crate::dialog::label_manager::LabelManager;
 use crate::model::id::{CardId, LabelId, ListId};
+use crate::model::label::LabelColor;
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-fn rejected_empty_outcome() -> InsertOutcome {
+/// The [`InsertHandler`] accessors every line editor implements alike, over
+/// its `input: LineInput` field.
+macro_rules! line_input_accessors {
+    () => {
+        fn line_buffer(&self) -> Option<&str> {
+            Some(&self.input.buffer)
+        }
+        fn line_cursor(&self) -> Option<usize> {
+            Some(self.input.cursor)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    };
+}
+
+/// Feed `key` to `input`. `Enter` on non-blank text yields `confirm(text)`
+/// (trimmed); `Esc`, or `Enter` on blank text, yields `abort()`; any other key
+/// keeps editing.
+fn handle_line_key(
+    input: &mut LineInput,
+    key: KeyEvent,
+    confirm: impl FnOnce(String) -> InsertOutcome,
+    abort: impl FnOnce() -> InsertOutcome,
+) -> InsertOutcome {
+    match input.handle_key(key) {
+        LineKey::Confirm => match input.trimmed() {
+            text if text.is_empty() => abort(),
+            text => confirm(text),
+        },
+        LineKey::Cancel => abort(),
+        LineKey::Edited | LineKey::Ignored => InsertOutcome::Stay,
+    }
+}
+
+fn cancel() -> InsertOutcome {
     InsertOutcome::Cancel
+}
+
+/// The Label Manager the label-name editors return to, with `selected_idx` selected.
+fn label_manager(selected_idx: usize, from_picker: bool) -> Box<LabelManager> {
+    Box::new(LabelManager {
+        selected_idx,
+        from_picker,
+    })
 }
 
 // ── NewBoardName ─────────────────────────────────────────────────────
@@ -37,19 +81,14 @@ impl NewBoardName {
 }
 impl InsertHandler for NewBoardName {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return rejected_empty_outcome();
-                }
-                InsertOutcome::ConfirmSideEffect(Box::new(InsertSideEffect::CreateBoard {
-                    name: text,
-                }))
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |name| {
+                InsertOutcome::ConfirmSideEffect(Box::new(InsertSideEffect::CreateBoard { name }))
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardSelector
@@ -57,15 +96,7 @@ impl InsertHandler for NewBoardName {
     fn title(&self) -> &str {
         "New Board"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── RenameBoard ──────────────────────────────────────────────────────
@@ -82,19 +113,16 @@ impl RenameBoard {
 }
 impl InsertHandler for RenameBoard {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return rejected_empty_outcome();
-                }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |new_name| {
                 InsertOutcome::ConfirmSideEffect(Box::new(InsertSideEffect::RenameSelectedBoard {
-                    new_name: text,
+                    new_name,
                 }))
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardSelector
@@ -102,15 +130,7 @@ impl InsertHandler for RenameBoard {
     fn title(&self) -> &str {
         "Rename Board"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── NewCardTitle ─────────────────────────────────────────────────────
@@ -127,25 +147,18 @@ impl NewCardTitle {
 }
 impl InsertHandler for NewCardTitle {
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return rejected_empty_outcome();
-                }
-                let list_id =
-                    board.and_then(|b| b.lists.get(b.selected_list).map(|l| l.id.clone()));
-                match list_id {
-                    Some(list_id) => InsertOutcome::Confirm(Command::AddCard {
-                        list_id,
-                        title: text,
-                    }),
-                    None => InsertOutcome::Cancel,
-                }
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |title| match board.and_then(|b| b.lists.get(b.selected_list)) {
+                Some(list) => InsertOutcome::Confirm(Command::AddCard {
+                    list_id: list.id.clone(),
+                    title,
+                }),
+                None => InsertOutcome::Cancel,
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardView
@@ -153,69 +166,46 @@ impl InsertHandler for NewCardTitle {
     fn title(&self) -> &str {
         "New Card"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
-// ── EditCardTitle (over card detail) and EditCardTitleInline (over board view)
+// ── EditCardTitle (over the board view or the card detail) ─────────────
 
 pub struct EditCardTitle {
     pub input: LineInput,
-    pub inline: bool,
+    pub surface: InsertSurface,
     pub card_id: CardId,
 }
 impl EditCardTitle {
-    pub fn new(card_id: CardId, current: &str, inline: bool) -> Self {
+    pub fn new(card_id: CardId, current: &str, surface: InsertSurface) -> Self {
         Self {
             input: LineInput::with_initial(current),
-            inline,
+            surface,
             card_id,
         }
     }
 }
 impl InsertHandler for EditCardTitle {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::Cancel;
-                }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |title| {
                 InsertOutcome::Confirm(Command::EditCardTitle {
                     card_id: self.card_id.clone(),
-                    title: text,
+                    title,
                 })
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
-        if self.inline {
-            InsertSurface::BoardView
-        } else {
-            InsertSurface::CardDetail
-        }
+        self.surface
     }
     fn title(&self) -> &str {
         "Edit Card Title"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── NewListName ──────────────────────────────────────────────────────
@@ -232,17 +222,12 @@ impl NewListName {
 }
 impl InsertHandler for NewListName {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return rejected_empty_outcome();
-                }
-                InsertOutcome::Confirm(Command::AddList { name: text })
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |name| InsertOutcome::Confirm(Command::AddList { name }),
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardView
@@ -250,15 +235,7 @@ impl InsertHandler for NewListName {
     fn title(&self) -> &str {
         "New List"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── RenameList ───────────────────────────────────────────────────────
@@ -277,20 +254,17 @@ impl RenameList {
 }
 impl InsertHandler for RenameList {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::Cancel;
-                }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |name| {
                 InsertOutcome::Confirm(Command::RenameList {
                     list_id: self.list_id.clone(),
-                    name: text,
+                    name,
                 })
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardView
@@ -298,15 +272,7 @@ impl InsertHandler for RenameList {
     fn title(&self) -> &str {
         "Rename List"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── NewChecklistItem ─────────────────────────────────────────────────
@@ -325,20 +291,17 @@ impl NewChecklistItem {
 }
 impl InsertHandler for NewChecklistItem {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::Cancel;
-                }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |text| {
                 InsertOutcome::Confirm(Command::AddChecklistItem {
                     card_id: self.card_id.clone(),
                     text,
                 })
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::CardDetail
@@ -346,15 +309,7 @@ impl InsertHandler for NewChecklistItem {
     fn title(&self) -> &str {
         "New Item"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── EditChecklistItem ────────────────────────────────────────────────
@@ -375,21 +330,18 @@ impl EditChecklistItem {
 }
 impl InsertHandler for EditChecklistItem {
     fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::Cancel;
-                }
+        handle_line_key(
+            &mut self.input,
+            key,
+            |text| {
                 InsertOutcome::Confirm(Command::EditChecklistItem {
                     card_id: self.card_id.clone(),
                     item_idx: self.item_idx,
                     text,
                 })
-            }
-            LineKey::Cancel => InsertOutcome::Cancel,
-            _ => InsertOutcome::Stay,
-        }
+            },
+            cancel,
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::CardDetail
@@ -397,15 +349,7 @@ impl InsertHandler for EditChecklistItem {
     fn title(&self) -> &str {
         "Edit Item"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── NewLabelName ─────────────────────────────────────────────────────
@@ -430,36 +374,26 @@ impl NewLabelName {
 }
 impl InsertHandler for NewLabelName {
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::OpenDialog(Box::new(LabelManager {
-                        selected_idx: self.label_selected_idx,
-                        from_picker: self.from_picker,
-                    }));
-                }
+        let (selected_idx, from_picker) = (self.label_selected_idx, self.from_picker);
+        handle_line_key(
+            &mut self.input,
+            key,
+            |name| {
                 let color = board
                     .map(|b| {
                         let existing: Vec<_> = b.meta.labels.iter().map(|l| l.color).collect();
-                        crate::model::label::LabelColor::generate_pastel(&existing)
+                        LabelColor::generate_pastel(&existing)
                     })
-                    .unwrap_or(crate::model::label::LabelColor::Red);
-                let new_idx = board.map(|b| b.meta.labels.len()).unwrap_or(0);
+                    .unwrap_or(LabelColor::Red);
+                // The new label is appended: select the slot behind the existing ones.
+                let new_idx = board.map_or(0, |b| b.meta.labels.len());
                 InsertOutcome::ConfirmAndOpenDialog(
-                    Command::DefineLabel { name: text, color },
-                    Box::new(LabelManager {
-                        selected_idx: new_idx,
-                        from_picker: self.from_picker,
-                    }),
+                    Command::DefineLabel { name, color },
+                    label_manager(new_idx, from_picker),
                 )
-            }
-            LineKey::Cancel => InsertOutcome::OpenDialog(Box::new(LabelManager {
-                selected_idx: self.label_selected_idx,
-                from_picker: self.from_picker,
-            })),
-            _ => InsertOutcome::Stay,
-        }
+            },
+            || InsertOutcome::OpenDialog(label_manager(selected_idx, from_picker)),
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardView
@@ -467,15 +401,7 @@ impl InsertHandler for NewLabelName {
     fn title(&self) -> &str {
         "New Label"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }
 
 // ── EditLabelName ────────────────────────────────────────────────────
@@ -499,47 +425,37 @@ impl EditLabelName {
     }
 }
 impl InsertHandler for EditLabelName {
-    fn handle_key(&mut self, key: KeyEvent, b: Option<&LoadedBoard>) -> InsertOutcome {
-        match self.input.handle_key(key) {
-            LineKey::Confirm => {
-                let text = self.input.trimmed();
-                if text.is_empty() {
-                    return InsertOutcome::OpenDialog(Box::new(LabelManager {
-                        selected_idx: self.label_idx,
-                        from_picker: self.from_picker,
-                    }));
-                }
-                // Another label already has this name: renaming merges, so ask first.
-                if b.is_some_and(|b| {
+    fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome {
+        let (label_id, label_idx, from_picker) = (&self.label_id, self.label_idx, self.from_picker);
+        handle_line_key(
+            &mut self.input,
+            key,
+            |name| {
+                let name_taken = board.is_some_and(|b| {
                     b.meta
                         .labels
                         .iter()
-                        .any(|l| l.id != self.label_id && l.name == text)
-                }) {
+                        .any(|l| l.id != *label_id && l.name == name)
+                });
+                // Renaming onto another label's name merges the two, so ask first.
+                if name_taken {
                     return InsertOutcome::OpenDialog(Box::new(ConfirmMergeLabel {
-                        label_id: self.label_id.clone(),
-                        label_idx: self.label_idx,
-                        name: text,
-                        from_picker: self.from_picker,
+                        label_id: label_id.clone(),
+                        label_idx,
+                        name,
+                        from_picker,
                     }));
                 }
                 InsertOutcome::ConfirmAndOpenDialog(
                     Command::RenameLabel {
-                        label_id: self.label_id.clone(),
-                        name: text,
+                        label_id: label_id.clone(),
+                        name,
                     },
-                    Box::new(LabelManager {
-                        selected_idx: self.label_idx,
-                        from_picker: self.from_picker,
-                    }),
+                    label_manager(label_idx, from_picker),
                 )
-            }
-            LineKey::Cancel => InsertOutcome::OpenDialog(Box::new(LabelManager {
-                selected_idx: self.label_idx,
-                from_picker: self.from_picker,
-            })),
-            _ => InsertOutcome::Stay,
-        }
+            },
+            || InsertOutcome::OpenDialog(label_manager(label_idx, from_picker)),
+        )
     }
     fn surface(&self) -> InsertSurface {
         InsertSurface::BoardView
@@ -547,13 +463,5 @@ impl InsertHandler for EditLabelName {
     fn title(&self) -> &str {
         "Rename Label"
     }
-    fn line_buffer(&self) -> Option<&str> {
-        Some(&self.input.buffer)
-    }
-    fn line_cursor(&self) -> Option<usize> {
-        Some(self.input.cursor)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    line_input_accessors!();
 }

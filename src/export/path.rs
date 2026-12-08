@@ -63,9 +63,14 @@ pub fn display_dir(dir: &Path) -> String {
 /// The directory one level above the typed directory `dir` (which ends in `/` or is empty).
 pub fn parent_dir(dir: &str) -> String {
     let trimmed = dir.trim_end_matches('/');
+    if trimmed.is_empty() && dir.starts_with('/') {
+        return "/".to_string();
+    }
+    // No segment to pop (the cwd, home, or already going up): go up one more.
+    if trimmed.is_empty() || trimmed == "~" || trimmed.ends_with("..") {
+        return format!("{dir}../");
+    }
     match trimmed.rsplit_once('/') {
-        _ if trimmed.is_empty() && dir.starts_with('/') => "/".to_string(),
-        _ if trimmed.is_empty() || trimmed == "~" || trimmed.ends_with("..") => format!("{dir}../"),
         Some(("", _)) => "/".to_string(),
         Some((up, _)) => format!("{up}/"),
         None => String::new(),
@@ -120,9 +125,9 @@ pub fn suggestions(typed: &str, cwd: &Path) -> Vec<Entry> {
 
 /// Split at the last `/`: the directory part (with its slash) and the name typed after it.
 pub fn split_dir(typed: &str) -> (&str, &str) {
-    typed.rsplit_once('/').map_or(("", typed), |(_, name)| {
-        typed.split_at(typed.len() - name.len())
-    })
+    typed
+        .rfind('/')
+        .map_or(("", typed), |slash| typed.split_at(slash + 1))
 }
 
 fn resolve_dir(dir: &str, cwd: &Path) -> PathBuf {

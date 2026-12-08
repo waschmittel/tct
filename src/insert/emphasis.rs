@@ -8,11 +8,14 @@
 use tui_textarea::{CursorMove, TextArea};
 
 use super::table_edit;
+use super::text_area_input::jump;
 
 type Area = TextArea<'static>;
 
 pub const ITALIC: usize = 1;
 pub const BOLD: usize = 2;
+/// The longest run of `*` that is emphasis: bold and italic at once.
+const MAX_STARS: usize = BOLD | ITALIC;
 
 /// Replace `from..to` of a line with `text`; `content` is where the formatted text starts afterwards.
 #[derive(Debug, PartialEq, Eq)]
@@ -27,8 +30,12 @@ fn stars(n: usize) -> String {
     "*".repeat(n)
 }
 
+/// Length of the `*` run at the indices `range` walks (capped at `MAX_STARS`).
 fn count_stars(chars: &[char], range: impl Iterator<Item = usize>) -> usize {
-    range.take(3).take_while(|&i| chars[i] == '*').count()
+    range
+        .take(MAX_STARS)
+        .take_while(|&i| chars[i] == '*')
+        .count()
 }
 
 /// Toggle `want` on the text `s..e` of `chars`, ignoring surrounding whitespace.
@@ -73,73 +80,85 @@ fn toggle_range(chars: &[char], s: usize, e: usize, want: usize) -> Option<LineE
 fn enclosing(chars: &[char], col: usize) -> Option<(usize, usize)> {
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '*' {
-            let open = count_stars(chars, i..chars.len());
-            let end = (i + open..chars.len())
-                .find(|&j| count_stars(chars, j..chars.len()) >= open && j > i + open);
-            if let Some(end) = end {
-                if (i..=end + open).contains(&col) {
-                    return Some((i + open, end));
-                }
-                i = end + open;
-                continue;
-            }
-            i += open;
+        if chars[i] != '*' {
+            i += 1;
             continue;
         }
-        i += 1;
+        let open = count_stars(chars, i..chars.len());
+        // The closing run must be at least as long and leave content in between.
+        let Some(close) =
+            (i + open + 1..chars.len()).find(|&j| count_stars(chars, j..chars.len()) >= open)
+        else {
+            i += open;
+            continue;
+        };
+        if (i..=close + open).contains(&col) {
+            return Some((i + open, close));
+        }
+        i = close + open;
     }
     None
 }
 
 fn apply(ta: &mut Area, row: usize, edit: &LineEdit) {
     ta.cancel_selection();
-    ta.move_cursor(CursorMove::Jump(row as u16, edit.from as u16));
+    jump(ta, row, edit.from);
     ta.delete_str(edit.to - edit.from);
     ta.insert_str(&edit.text);
+}
+
+/// `chars` with `edit` applied.
+fn edited(chars: &[char], edit: &LineEdit) -> String {
+    let mut out: String = chars[..edit.from].iter().collect();
+    out.push_str(&edit.text);
+    out.extend(&chars[edit.to..]);
+    out
 }
 
 fn toggle_text(text: &str, want: usize) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let edit = toggle_range(&chars, 0, chars.len(), want)?;
-    let mut out: String = chars[..edit.from].iter().collect();
-    out.push_str(&edit.text);
-    out.extend(&chars[edit.to..]);
-    Some(out)
+    Some(edited(&chars, &edit))
 }
 
 /// Toggle bold (`BOLD`) or italic (`ITALIC`) at the cursor / on the selection.
 pub fn toggle(ta: &mut Area, want: usize) {
-    let (row, col) = ta.cursor();
-    if let Some((a, b)) = ta.selection_range() {
-        if a.0 == b.0 {
-            let chars: Vec<char> = ta.lines()[a.0].chars().collect();
-            if let Some(edit) = toggle_range(&chars, a.1, b.1.min(chars.len()), want) {
-                apply(ta, a.0, &edit);
+    if let Some((start, end)) = ta.selection_range() {
+        if start.0 == end.0 {
+            let chars: Vec<char> = ta.lines()[start.0].chars().collect();
+            if let Some(edit) = toggle_range(&chars, start.1, end.1.min(chars.len()), want) {
+                apply(ta, start.0, &edit);
             }
         } else {
             wrap_lines(ta, want);
         }
     } else if table_edit::map_cell_text(ta, |t| toggle_text(t, want)) {
+        // `map_cell_text` has reformatted the table already.
         return;
     } else {
-        let chars: Vec<char> = ta.lines()[row].chars().collect();
-        let span = enclosing(&chars, col);
-        let edit =
-            span.and_then(|(cs, ce)| toggle_range(&chars, cs, ce, want).map(|e| (e, cs, ce)));
-        if let Some((edit, cs, ce)) = edit {
-            apply(ta, row, &edit);
-            let at = edit.content + col.clamp(cs, ce) - cs;
-            ta.move_cursor(CursorMove::Jump(row as u16, at as u16));
-        } else {
-            let marks = stars(want);
-            ta.insert_str(format!("{marks}{marks}"));
-            for _ in 0..want {
-                ta.move_cursor(CursorMove::Back);
-            }
-        }
+        toggle_at_cursor(ta, want);
     }
     table_edit::reformat_at_cursor(ta);
+}
+
+/// No selection: toggle the emphasis span around the cursor (the cursor stays
+/// on its character), or insert an empty pair of markers to type into.
+fn toggle_at_cursor(ta: &mut Area, want: usize) {
+    let (row, col) = ta.cursor();
+    let chars: Vec<char> = ta.lines()[row].chars().collect();
+    let edit = enclosing(&chars, col).and_then(|(start, end)| {
+        toggle_range(&chars, start, end, want).map(|edit| (edit, start, end))
+    });
+    if let Some((edit, start, end)) = edit {
+        apply(ta, row, &edit);
+        jump(ta, row, edit.content + col.clamp(start, end) - start);
+    } else {
+        let marks = stars(want);
+        ta.insert_str(format!("{marks}{marks}"));
+        for _ in 0..want {
+            ta.move_cursor(CursorMove::Back);
+        }
+    }
 }
 
 /// Multi-line selection: wrap the whole text (minus outer whitespace) in markers.
@@ -159,11 +178,7 @@ mod tests {
 
     fn run(text: &str, s: usize, e: usize, want: usize) -> String {
         let chars: Vec<char> = text.chars().collect();
-        let edit = toggle_range(&chars, s, e, want).unwrap();
-        let mut out: String = chars[..edit.from].iter().collect();
-        out.push_str(&edit.text);
-        out.extend(&chars[edit.to..]);
-        out
+        edited(&chars, &toggle_range(&chars, s, e, want).unwrap())
     }
 
     #[test]

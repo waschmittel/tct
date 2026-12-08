@@ -2,64 +2,45 @@
 //! (more impactful than deleting a card: the board's cards go with it).
 //! Uses the **Board Selector** as background layer.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Dialog, DialogBackground, DialogOutcome, DialogSideEffect};
+use super::archived_boards::ArchivedBoards;
+use super::common::{self, Answer};
+use super::{Dialog, DialogBackground, DialogHelp, DialogOutcome, DialogSideEffect};
 use crate::app::LoadedBoard;
 use crate::model::board::BoardMeta;
 
+/// Carries the Archived Boards listing it was opened from, to return to it.
 pub struct ConfirmDeleteBoard {
     pub board: BoardMeta,
     pub boards: Vec<BoardMeta>,
     pub selected: usize,
 }
 
-impl ConfirmDeleteBoard {
-    fn reopen(boards: Vec<BoardMeta>, selected: usize) -> DialogOutcome {
-        if boards.is_empty() {
-            DialogOutcome::close_to(crate::app::AppMode::BoardSelector)
-        } else {
-            DialogOutcome::open(Box::new(super::archived_boards::ArchivedBoards {
-                boards,
-                selected,
-            }))
-        }
-    }
-}
-
 impl Dialog for ConfirmDeleteBoard {
     fn render(&self, frame: &mut Frame, area: Rect, _board: Option<&LoadedBoard>, _accent: Color) {
-        super::common::render_confirm(
-            frame,
-            area,
-            "Delete Board",
-            &format!("Permanently delete board '{}'?", self.board.name),
-        );
+        let message = format!("Permanently delete board '{}'?", self.board.name);
+        common::render_confirm(frame, area, "Delete Board", &message);
     }
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let mut boards = self.boards.clone();
-                if self.selected < boards.len() {
-                    boards.remove(self.selected);
-                }
-                let selected = self.selected.min(boards.len().saturating_sub(1));
-                let mut out = Self::reopen(boards, selected);
-                out.side_effect = Some(DialogSideEffect::DeleteArchivedBoard {
+        match Answer::of(key) {
+            Answer::Yes => {
+                let (boards, selected) = common::without_selected(&self.boards, self.selected);
+                DialogOutcome::side_effect(DialogSideEffect::DeleteArchivedBoard {
                     board_id: self.board.id.clone(),
-                });
-                out.status = Some(format!("Deleted board '{}'", self.board.name));
-                out
+                    name: self.board.name.clone(),
+                })
+                .with_follow(ArchivedBoards::reopen_or_close(boards, selected))
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                Self::reopen(self.boards.clone(), self.selected)
+            Answer::No => {
+                ArchivedBoards::reopen_or_close(self.boards.clone(), self.selected).into()
             }
-            KeyCode::Char('?') => DialogOutcome::help(),
-            _ => DialogOutcome::stay(),
+            Answer::Help => DialogOutcome::help(),
+            Answer::Other => DialogOutcome::stay(),
         }
     }
 
@@ -67,11 +48,8 @@ impl Dialog for ConfirmDeleteBoard {
         DialogBackground::BoardSelector
     }
 
-    fn help(&self) -> Option<super::DialogHelp> {
-        Some(super::DialogHelp {
-            title: " Help — Delete Board ",
-            rows: vec![("y", "delete permanently"), ("n / esc", "cancel")],
-        })
+    fn help(&self) -> Option<DialogHelp> {
+        common::confirm_help(" Help — Delete Board ", "delete permanently")
     }
 }
 
@@ -79,7 +57,7 @@ impl Dialog for ConfirmDeleteBoard {
 mod tests {
     use super::*;
     use crate::dialog::Follow;
-    use crossterm::event::KeyModifiers;
+    use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())
@@ -111,13 +89,14 @@ mod tests {
         let out = dialog(1, 0).handle_key(key(KeyCode::Char('y')), None);
         assert!(matches!(
             out.side_effect,
-            Some(DialogSideEffect::DeleteArchivedBoard { .. })
+            Some(DialogSideEffect::DeleteArchivedBoard { ref name, .. }) if name == "Board 0"
         ));
         assert!(matches!(
             out.follow,
             Follow::CloseTo(crate::app::AppMode::BoardSelector)
         ));
-        assert_eq!(out.status, Some("Deleted board 'Board 0'".into()));
+        // The side effect toasts: deleting can fail.
+        assert!(out.status.is_none());
     }
 
     #[test]

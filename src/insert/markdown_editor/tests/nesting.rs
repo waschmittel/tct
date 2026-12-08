@@ -632,3 +632,24 @@ fn unlisting_a_selected_middle_item_range() {
     press(&mut e, KeyCode::BackTab);
     assert_eq!(lines_of(&e), ["1. a", "b", "c", "2. d"]);
 }
+
+// ── Non-ASCII leading whitespace: indents count chars, not bytes ────
+
+#[test]
+fn tab_after_a_multibyte_space_keeps_the_marker_and_cursor() {
+    // U+3000 is one char (cursor column) but three bytes.
+    let mut e = make_editor("- a\n\u{3000}- b");
+    cursor_at(&mut e, 1, 3);
+    press(&mut e, KeyCode::Tab);
+    assert_eq!(lines_of(&e), ["- a", "   - b"]);
+    assert_eq!(e.input.textarea.cursor(), (1, 5));
+}
+
+#[test]
+fn shift_tab_after_a_multibyte_space_unnests() {
+    let mut e = make_editor("- a\n\u{a0}\u{a0}\u{a0}- b");
+    cursor_at(&mut e, 1, 5);
+    press(&mut e, KeyCode::BackTab);
+    assert_eq!(lines_of(&e), ["- a", "- b"]);
+    assert_eq!(e.input.textarea.cursor(), (1, 2));
+}

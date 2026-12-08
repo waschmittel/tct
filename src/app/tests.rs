@@ -1,3 +1,4 @@
+use super::clipboard::osc52_sequence;
 use super::*;
 use crate::model::card::Card;
 use crate::model::id::ListId;
@@ -27,41 +28,17 @@ fn single_list_board(cards: Vec<Card>) -> LoadedBoard {
         cards: cards_map,
         selected_list: 0,
         selected_card: vec![0],
-        scroll_offset: vec![std::cell::Cell::new(0)],
+        scroll_offset: vec![Cell::new(0)],
         label_filter: None,
         detail_item_idx: 0,
         detail_scroll: 0,
-        detail_max_scroll: std::cell::Cell::new(0),
+        detail_max_scroll: Cell::new(0),
     }
 }
 
 /// Build a bare `App` (no disk, no board). Caller can override fields.
 fn bare_app() -> App {
-    App {
-        mode: AppMode::BoardSelector,
-        previous_mode: None,
-        export_dir: None,
-        web_sink: None,
-        should_quit: false,
-        status_message: None,
-        boards: vec![],
-        selected_board_idx: 0,
-        editor: None,
-        search_query: String::new(),
-        search_active: false,
-        last_reload: Instant::now(),
-        reload_interval: Duration::from_secs(15),
-        watcher: None,
-        reload_pending: false,
-        dialog: None,
-        insert: None,
-        version: crate::VERSION,
-        data_dir_display: data_dir_display(),
-        caps: crate::term_caps::TermCaps::full(),
-        grab_active: false,
-        focused_cards: HashMap::new(),
-        scroll_offsets: HashMap::new(),
-    }
+    App::with_boards(vec![])
 }
 
 fn make_board_with_cards() -> (BoardMeta, ListId, Vec<Card>) {
@@ -70,6 +47,22 @@ fn make_board_with_cards() -> (BoardMeta, ListId, Vec<Card>) {
     let mut cards: Vec<Card> = (0..3).map(|i| Card::new(format!("Card {i}"))).collect();
     crate::test_support::put_cards(&meta.id, &list_id, &mut cards);
     (meta, list_id, cards)
+}
+
+/// Save a card behind the open board's back, as another process would.
+fn add_card_on_disk(meta: &BoardMeta, list: &ListId) -> CardId {
+    let mut card = Card::new("Disk-added".into());
+    card.list_id = list.clone();
+    card.position = 4.0;
+    card_store::save_card(&meta.id, &card).unwrap();
+    card.id
+}
+
+/// One tick with the reload poll overdue.
+fn tick_with_poll_due(app: &mut App) {
+    app.reload_interval = Duration::from_millis(0);
+    app.last_reload = Instant::now() - Duration::from_secs(1);
+    app.on_tick();
 }
 
 #[test]
@@ -179,20 +172,13 @@ fn reload_picks_up_new_card() {
         let mut app = App::new(Some(meta.id.clone())).unwrap();
         assert_eq!(app.board().unwrap().lists[0].card_ids.len(), 3);
 
-        // Add a new card on disk
-        let mut new_card = Card::new("Disk-added".into());
-        new_card.list_id = list.clone();
-        new_card.position = 4.0;
-        card_store::save_card(&meta.id, &new_card).unwrap();
+        let new_card = add_card_on_disk(&meta, &list);
 
-        // Force reload
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         let board = app.board().unwrap();
         assert_eq!(board.lists[0].card_ids.len(), 4);
-        assert!(board.cards.contains_key(&new_card.id));
+        assert!(board.cards.contains_key(&new_card));
     });
 }
 
@@ -206,9 +192,7 @@ fn reload_preserves_selection() {
         app.board_mut().unwrap().detail_item_idx = 5;
         app.board_mut().unwrap().detail_scroll = 7;
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         let board = app.board().unwrap();
         assert_eq!(board.selected_card[0], 2);
@@ -227,9 +211,7 @@ fn reload_clamps_selection_when_card_removed() {
         // Remove last card from disk
         card_store::delete_card(&meta.id, &cards[2].id).unwrap();
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         let board = app.board().unwrap();
         assert_eq!(board.lists[0].card_ids.len(), 2);
@@ -248,9 +230,7 @@ fn reload_handles_board_deleted_externally() {
         // Delete board from disk
         board_store::delete_board(&meta.id).unwrap();
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         // App should drop the board and switch to selector
         assert!(app.editor.is_none());
@@ -265,15 +245,9 @@ fn reload_skipped_in_insert_mode() {
         let mut app = App::new(Some(meta.id.clone())).unwrap();
         app.start_insert(Box::new(crate::insert::line_editor::NewCardTitle::new()));
 
-        // Add a card on disk
-        let mut new_card = Card::new("Should not appear".into());
-        new_card.list_id = list.clone();
-        new_card.position = 4.0;
-        card_store::save_card(&meta.id, &new_card).unwrap();
+        add_card_on_disk(&meta, &list);
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         // Should NOT have reloaded
         assert_eq!(app.board().unwrap().lists[0].card_ids.len(), 3);
@@ -287,14 +261,9 @@ fn reload_skipped_while_card_grabbed() {
         let mut app = App::new(Some(meta.id.clone())).unwrap();
         app.grab_active = true;
 
-        let mut new_card = Card::new("Disk".into());
-        new_card.list_id = list.clone();
-        new_card.position = 4.0;
-        card_store::save_card(&meta.id, &new_card).unwrap();
+        add_card_on_disk(&meta, &list);
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         // Reload would clobber the in-flight move — skipped.
         assert_eq!(app.board().unwrap().lists[0].card_ids.len(), 3);
@@ -317,14 +286,9 @@ fn reload_skipped_when_description_editor_active() {
             ),
         ));
 
-        let mut new_card = Card::new("Disk".into());
-        new_card.list_id = list.clone();
-        new_card.position = 4.0;
-        card_store::save_card(&meta.id, &new_card).unwrap();
+        add_card_on_disk(&meta, &list);
 
-        app.reload_interval = Duration::from_millis(0);
-        app.last_reload = Instant::now() - Duration::from_secs(1);
-        app.on_tick();
+        tick_with_poll_due(&mut app);
 
         // Editor active → skip reload
         assert_eq!(app.board().unwrap().lists[0].card_ids.len(), 3);
@@ -338,7 +302,7 @@ fn start_insert_with_prefill() {
         app.start_insert(Box::new(crate::insert::line_editor::EditCardTitle::new(
             "abc".into(),
             "hello",
-            true,
+            crate::insert::InsertSurface::BoardView,
         )));
         let h = app.insert.as_ref().unwrap();
         assert_eq!(h.line_buffer(), Some("hello"));
@@ -389,7 +353,7 @@ fn copy_to_clipboard_uses_native_when_available() {
 #[test]
 fn copy_to_clipboard_falls_back_to_osc52_when_native_fails() {
     let mut app = bare_app();
-    app.caps = crate::term_caps::TermCaps::full();
+    app.caps = TermCaps::full();
     let mut osc_buf = Vec::new();
     app.copy_to_clipboard_with(
         "Fix login bug",
@@ -410,7 +374,7 @@ fn copy_to_clipboard_falls_back_to_osc52_when_native_fails() {
 #[test]
 fn copy_to_clipboard_skips_osc52_on_linux_tty() {
     let mut app = bare_app();
-    app.caps = crate::term_caps::TermCaps::linux_tty();
+    app.caps = TermCaps::linux_tty();
     let mut osc_buf = Vec::new();
     app.copy_to_clipboard_with(
         "Fix login bug",
@@ -441,7 +405,7 @@ fn copy_to_clipboard_reports_error_when_osc52_write_fails() {
     }
 
     let mut app = bare_app();
-    app.caps = crate::term_caps::TermCaps::full();
+    app.caps = TermCaps::full();
     let mut writer = FailingWriter;
     app.copy_to_clipboard_with(
         "Fix login bug",
@@ -466,13 +430,6 @@ fn tick_until_cards(app: &mut App, n: usize) -> bool {
         std::thread::sleep(Duration::from_millis(50));
     }
     false
-}
-
-fn add_card_on_disk(meta: &crate::model::board::BoardMeta, list: &crate::model::id::ListId) {
-    let mut c = Card::new("Disk-added".into());
-    c.list_id = list.clone();
-    c.position = 4.0;
-    card_store::save_card(&meta.id, &c).unwrap();
 }
 
 #[test]

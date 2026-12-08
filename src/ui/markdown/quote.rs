@@ -1,23 +1,29 @@
+use unicode_width::UnicodeWidthStr;
+
 use crate::alert::Alert;
 
 /// Detect leading list-marker (bullet or numbered) or citation indent so wrapped
 /// continuation lines line up under the first character of the item text.
 pub(crate) fn detect_list_indent(line: &str) -> usize {
     let trimmed = line.trim_start();
-    let base_indent = line.len() - trimmed.len();
+    list_marker_len(trimmed)
+        .or_else(|| citation_marker_len(trimmed))
+        .map_or(0, |marker_len| lead_width(line) + marker_len)
+}
+
+/// Display width of `line`'s leading whitespace — a hanging indent is in
+/// columns, and e.g. U+00A0 is two bytes but one column.
+pub(super) fn lead_width(line: &str) -> usize {
+    line[..line.len() - line.trim_start().len()].width()
+}
+
+/// Length of the list marker (`- `, `* `, `12. `) that `trimmed` starts with.
+pub(super) fn list_marker_len(trimmed: &str) -> Option<usize> {
     if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-        return base_indent + 2;
+        return Some(2);
     }
-    if let Some(dot_pos) = trimmed.find(". ") {
-        let num_part = &trimmed[..dot_pos];
-        if num_part.parse::<u64>().is_ok() {
-            return base_indent + dot_pos + 2;
-        }
-    }
-    if let Some(marker_len) = citation_marker_len(trimmed) {
-        return base_indent + marker_len;
-    }
-    0
+    let dot = trimmed.find(". ")?;
+    trimmed[..dot].parse::<u64>().is_ok().then_some(dot + 2)
 }
 
 /// A line that is just `>>>` closes a multiline blockquote (GitLab style).
@@ -47,28 +53,13 @@ pub(crate) fn quote_alert(line: &str) -> Option<Alert> {
     Alert::parse(&trimmed[marker..])
 }
 
-/// Parse citation/blockquote marker length in `trimmed` (e.g. `> `, `>> `, `> > `).
+/// Length of the citation/blockquote marker `trimmed` starts with (`> `,
+/// `>> `, `> > `): its `>`s and spaces, which end with a space unless the line
+/// ends there (`>= 5` is no citation).
 pub(crate) fn citation_marker_len(trimmed: &str) -> Option<usize> {
     if !trimmed.starts_with('>') || is_quote_fence(trimmed) {
         return None;
     }
-    let mut len = 0;
-    let mut chars = trimmed.char_indices().peekable();
-    while let Some(&(i, c)) = chars.peek() {
-        if c == '>' {
-            chars.next();
-            len = i + 1;
-            while let Some(&(sp_i, ' ')) = chars.peek() {
-                chars.next();
-                len = sp_i + 1;
-            }
-        } else {
-            break;
-        }
-    }
-    if len > 0 && (len == trimmed.len() || trimmed[..len].ends_with(' ')) {
-        Some(len)
-    } else {
-        None
-    }
+    let len = trimmed.len() - trimmed.trim_start_matches(['>', ' ']).len();
+    (len == trimmed.len() || trimmed[..len].ends_with(' ')).then_some(len)
 }

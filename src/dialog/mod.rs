@@ -6,18 +6,24 @@
 //! built at confirm time so they refresh from the current Board Editor
 //! state), implement [`Dialog`], and open it via `app.open_dialog(...)`.
 
+use std::path::PathBuf;
+
 use crossterm::event::KeyEvent;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use crate::app::LoadedBoard;
+use crate::app::{AppMode, LoadedBoard};
 use crate::command::Command;
+use crate::export::Theme;
+use crate::model::board::NewCardPosition;
+use crate::model::card::Card;
+use crate::model::id::{BoardId, CardId, LabelId, ListId};
+use crate::model::label::LabelColor;
 
 pub mod archived_boards;
 pub mod archived_cards;
 pub mod archived_lists;
-pub mod board_configuration;
 pub mod card_history;
 pub mod color_picker;
 pub(crate) mod common;
@@ -40,9 +46,10 @@ pub mod no_lists;
 
 /// What rendering layer a dialog overlays.
 ///
-/// `ConfirmArchiveBoard` / `ConfirmRestoreBoard` / `ArchivedBoards` are board-level dialogs that need the
-/// **Board Selector** as background. Everything else overlays the current
-/// view (whatever `App.previous_mode` resolves to).
+/// Board-level dialogs (archive/restore/delete a board, board
+/// configuration) are opened from the **Board Selector**, where no board
+/// may be loaded, so they need it as background. Everything else overlays
+/// the current view (whatever `App.previous_mode` resolves to).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogBackground {
     /// Use the current view as background (default).
@@ -53,8 +60,9 @@ pub enum DialogBackground {
 
 /// Outcome of dispatching a key event to a dialog.
 ///
-/// Composed by the dispatcher: an outcome may carry an optional command
-/// to apply, an optional status message, and a follow-up action.
+/// Composed by the dialog, interpreted by the dispatcher
+/// (`input/dialog_input.rs`) in field order: apply the command, run the
+/// side effect, show the status, then follow up.
 pub struct DialogOutcome {
     pub apply: Option<Command>,
     pub side_effect: Option<DialogSideEffect>,
@@ -69,7 +77,7 @@ pub enum Follow {
     /// Close the dialog and restore `previous_mode`.
     Close,
     /// Close to a specific target mode (does not consume `previous_mode`).
-    CloseTo(crate::app::AppMode),
+    CloseTo(AppMode),
     /// Replace this dialog with another.
     Open(Box<dyn Dialog>),
     /// Show the Help overlay for this dialog (the dialog stays alive on
@@ -78,82 +86,66 @@ pub enum Follow {
     Help,
 }
 
+impl From<Follow> for DialogOutcome {
+    fn from(follow: Follow) -> Self {
+        Self {
+            apply: None,
+            side_effect: None,
+            status: None,
+            follow,
+        }
+    }
+}
+
 impl DialogOutcome {
     pub fn stay() -> Self {
-        Self {
-            apply: None,
-            side_effect: None,
-            status: None,
-            follow: Follow::Stay,
-        }
+        Follow::Stay.into()
     }
     pub fn close() -> Self {
-        Self {
-            apply: None,
-            side_effect: None,
-            status: None,
-            follow: Follow::Close,
-        }
+        Follow::Close.into()
     }
-    pub fn close_to(mode: crate::app::AppMode) -> Self {
-        Self {
-            apply: None,
-            side_effect: None,
-            status: None,
-            follow: Follow::CloseTo(mode),
-        }
+    pub fn close_to(mode: AppMode) -> Self {
+        Follow::CloseTo(mode).into()
     }
+    pub fn open(dialog: Box<dyn Dialog>) -> Self {
+        Follow::Open(dialog).into()
+    }
+    pub fn help() -> Self {
+        Follow::Help.into()
+    }
+    /// Apply `cmd` and keep the dialog open.
     pub fn apply(cmd: Command) -> Self {
         Self {
             apply: Some(cmd),
-            side_effect: None,
-            status: None,
-            follow: Follow::Stay,
+            ..Self::stay()
         }
     }
     pub fn apply_and_close(cmd: Command) -> Self {
+        Self::apply(cmd).with_close()
+    }
+    /// Run `effect` and keep the dialog open.
+    pub fn side_effect(effect: DialogSideEffect) -> Self {
         Self {
-            apply: Some(cmd),
-            side_effect: None,
-            status: None,
-            follow: Follow::Close,
+            side_effect: Some(effect),
+            ..Self::stay()
         }
     }
-    pub fn open(d: Box<dyn Dialog>) -> Self {
-        Self {
-            apply: None,
-            side_effect: None,
-            status: None,
-            follow: Follow::Open(d),
-        }
-    }
-    pub fn help() -> Self {
-        Self {
-            apply: None,
-            side_effect: None,
-            status: None,
-            follow: Follow::Help,
-        }
-    }
-    pub fn side_effect(eff: DialogSideEffect) -> Self {
-        Self {
-            apply: None,
-            side_effect: Some(eff),
-            status: None,
-            follow: Follow::Stay,
-        }
-    }
-    pub fn with_status(mut self, s: String) -> Self {
-        self.status = Some(s);
+    pub fn with_status(mut self, status: String) -> Self {
+        self.status = Some(status);
         self
     }
-    pub fn with_close(mut self) -> Self {
-        self.follow = Follow::Close;
+    pub fn with_follow(mut self, follow: Follow) -> Self {
+        self.follow = follow;
         self
     }
-    pub fn with_close_to(mut self, mode: crate::app::AppMode) -> Self {
-        self.follow = Follow::CloseTo(mode);
-        self
+    pub fn with_close(self) -> Self {
+        self.with_follow(Follow::Close)
+    }
+    pub fn with_close_to(self, mode: AppMode) -> Self {
+        self.with_follow(Follow::CloseTo(mode))
+    }
+    pub fn with_open(self, dialog: Box<dyn Dialog>) -> Self {
+        self.with_follow(Follow::Open(dialog))
     }
 }
 
@@ -161,28 +153,30 @@ impl DialogOutcome {
 /// expressed as a `Command` (e.g. hard-deleting an archived board file).
 pub enum DialogSideEffect {
     /// Filter the board view by a label (`None` clears the label filter).
-    SetLabelFilter {
-        label_id: Option<crate::model::id::LabelId>,
-    },
+    SetLabelFilter { label_id: Option<LabelId> },
     /// Hard-delete an archived board's directory.
-    DeleteArchivedBoard { board_id: crate::model::id::BoardId },
-    /// Hard-delete an archived list and all its cards.
+    /// Toasts the outcome (by `name`), since deleting files can fail.
+    DeleteArchivedBoard { board_id: BoardId, name: String },
+    /// Hard-delete an archived list and all its cards; toasts the outcome
+    /// (by `name`), since deleting files can fail.
     DeleteArchivedList {
-        list_id: crate::model::id::ListId,
-        card_ids: Vec<crate::model::id::CardId>,
+        list_id: ListId,
+        name: String,
+        card_ids: Vec<CardId>,
     },
     /// Write the PDF of a card to `path` and remember its folder for the
     /// next export.
     ExportCardPdf {
-        card_id: crate::model::id::CardId,
-        path: std::path::PathBuf,
-        theme: crate::export::Theme,
+        card_id: CardId,
+        path: PathBuf,
+        theme: Theme,
     },
     /// Hard-delete an archived card.
-    DeleteArchivedCard { card_id: crate::model::id::CardId },
+    /// Toasts the outcome (by `title`), since deleting a file can fail.
+    DeleteArchivedCard { card_id: CardId, title: String },
     /// Restore an archived board: apply the RestoreBoard command via a
     /// fresh editor (board is not loaded) AND re-add to board order.
-    RestoreArchivedBoard { board_id: crate::model::id::BoardId },
+    RestoreArchivedBoard { board_id: BoardId },
     /// Archive the currently-selected board (in Board Selector context):
     /// load editor for that board, apply ArchiveBoard, remove from order.
     ArchiveSelectedBoard,
@@ -190,12 +184,12 @@ pub enum DialogSideEffect {
     /// no board loaded): load editor for that board, apply SetAccentColor
     /// and SetNewCardPosition, sync `app.boards`.
     ConfigureSelectedBoard {
-        color: crate::model::label::LabelColor,
-        new_card_position: crate::model::board::NewCardPosition,
+        color: LabelColor,
+        new_card_position: NewCardPosition,
     },
     /// Stage an archived card into the loaded board's cache before
     /// applying RestoreCard. Used by the archived-cards dialog.
-    StageAndRestoreCard { card: crate::model::card::Card },
+    StageAndRestoreCard { card: Card },
     /// Discard the in-progress description edit and return to the
     /// previous mode. Used by ConfirmCancelEdit on `Yes`.
     DiscardDescriptionEdit,

@@ -4,10 +4,10 @@
 
 use std::collections::HashMap;
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 
 use crate::model::board::BoardMeta;
-use crate::model::card::Card;
+use crate::model::card::{Card, ChecklistItem};
 use crate::model::id::{BoardId, CardId};
 use crate::model::label::{Label, LabelColor};
 use crate::model::list::CardList;
@@ -15,6 +15,17 @@ use crate::storage::{board_store, card_store};
 use crate::{errln, outln};
 
 // ── Argument parsing ──────────────────────────────────────────────────────────
+
+/// The positional argument at `idx`, or `missing` as the error.
+pub(super) fn required_arg<'a>(
+    args: &'a [String],
+    idx: usize,
+    missing: &str,
+) -> anyhow::Result<&'a str> {
+    args.get(idx)
+        .map(String::as_str)
+        .ok_or_else(|| anyhow::anyhow!("{missing}"))
+}
 
 pub(super) fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
@@ -44,29 +55,34 @@ pub(super) fn flag_values_all<'a>(args: &'a [String], flag: &str) -> Vec<&'a str
 /// Load a board's full Card map and its active (non-archived) Lists, with each
 /// List's `card_ids` derived from the Cards' `list_id`/`position`.
 pub(super) fn lists_and_cards(meta: &BoardMeta) -> (Vec<CardList>, HashMap<CardId, Card>) {
-    // Reload through load_board so a legacy board is migrated (and its `lists`
-    // populated) before we derive membership — CLI reads can hit boards the TUI
-    // has never opened.
-    let fresh = board_store::load_board(&meta.id).unwrap_or_else(|_| meta.clone());
     let cards = card_store::load_all_cards(&meta.id).unwrap_or_else(|e| {
         errln!("Error: {e}");
         std::process::exit(1);
     });
-    let lists = crate::model::list::build_lists(&fresh, &cards, false);
+    let lists = crate::model::list::build_lists(meta, &cards, false);
     (lists, cards)
 }
 
-pub(super) fn count_active(card_ids: &[CardId], cards: &HashMap<CardId, Card>) -> usize {
+/// The non-archived Cards among `card_ids`, in order.
+pub(super) fn active_cards<'a>(
+    card_ids: &[CardId],
+    cards: &'a HashMap<CardId, Card>,
+) -> Vec<&'a Card> {
     card_ids
         .iter()
-        .filter(|id| cards.get(*id).map(|c| !c.archived).unwrap_or(false))
-        .count()
+        .filter_map(|id| cards.get(id))
+        .filter(|c| !c.archived)
+        .collect()
 }
 
+pub(super) fn count_active(card_ids: &[CardId], cards: &HashMap<CardId, Card>) -> usize {
+    active_cards(card_ids, cards).len()
+}
+
+/// `(lists, active cards)` of a board; `(0, 0)` when it cannot be read.
 pub(super) fn board_summary_counts(board_id: &BoardId) -> (usize, usize) {
-    let meta = match board_store::load_board(board_id) {
-        Ok(m) => m,
-        Err(_) => return (0, 0),
+    let Ok(meta) = board_store::load_board(board_id) else {
+        return (0, 0);
     };
     let (lists, cards) = lists_and_cards(&meta);
     let total = lists
@@ -79,31 +95,20 @@ pub(super) fn board_summary_counts(board_id: &BoardId) -> (usize, usize) {
 // ── Output formatting ─────────────────────────────────────────────────────────
 
 pub(super) fn print_card_line(idx: usize, card: &Card, labels: &[Label]) {
-    let label_names: Vec<_> = card
-        .resolved_labels(labels)
-        .iter()
-        .map(|l| l.name.as_str())
-        .collect();
-    let label_str = if label_names.is_empty() {
+    let names = label_names(card, labels);
+    let label_str = if names.is_empty() {
         String::new()
     } else {
-        format!("  [{}]", label_names.join(", "))
+        format!("  [{}]", names.join(", "))
     };
-    let due_str = match card.due_date {
-        None => String::new(),
-        Some(d) => {
-            let today = Utc::now().date_naive();
-            if d < today {
-                format!("  due: {d} (OVERDUE)")
-            } else {
-                format!("  due: {d}")
-            }
-        }
-    };
-    let checklist_str = match card.checklist_progress() {
-        None => String::new(),
-        Some((done, total)) => format!("  checklist: {done}/{total}"),
-    };
+    let due_str = card
+        .due_date
+        .map_or_else(String::new, |d| format!("  due: {}", due_text(d)));
+    let checklist_str = card
+        .checklist_progress()
+        .map_or_else(String::new, |(done, total)| {
+            format!("  checklist: {done}/{total}")
+        });
     outln!(
         "    {idx}. [{}]  {}{label_str}{due_str}{checklist_str}",
         card.id,
@@ -116,29 +121,19 @@ pub(super) fn print_card_detail(card: &Card, board: &BoardMeta, list: &CardList)
     outln!("Board:       {} [{}]", board.name, board.id);
     outln!("List:        {} [{}]", list.name, list.id);
 
-    let label_names: Vec<_> = card
-        .resolved_labels(&board.labels)
-        .iter()
-        .map(|l| l.name.as_str())
-        .collect();
-    if !label_names.is_empty() {
-        outln!("Labels:      {}", label_names.join(", "));
+    let names = label_names(card, &board.labels);
+    if !names.is_empty() {
+        outln!("Labels:      {}", names.join(", "));
     }
 
     if let Some(d) = card.due_date {
-        let today = Utc::now().date_naive();
-        if d < today {
-            outln!("Due:         {d} (OVERDUE)");
-        } else {
-            outln!("Due:         {d}");
-        }
+        outln!("Due:         {}", due_text(d));
     }
 
     if let Some((done, total)) = card.checklist_progress() {
         outln!("Checklist:   {done}/{total}");
         for item in &card.checklist {
-            let mark = if item.completed { "x" } else { " " };
-            outln!("  [{}] {}", mark, item.text);
+            outln!("  [{}] {}", check_mark(item), item.text);
         }
     }
 
@@ -152,6 +147,27 @@ pub(super) fn print_card_detail(card: &Card, board: &BoardMeta, list: &CardList)
             outln!("  {line}");
         }
     }
+}
+
+fn label_names<'a>(card: &Card, labels: &'a [Label]) -> Vec<&'a str> {
+    card.resolved_labels(labels)
+        .into_iter()
+        .map(|l| l.name.as_str())
+        .collect()
+}
+
+/// The due date, flagged when it is in the past.
+fn due_text(due: NaiveDate) -> String {
+    if due < Utc::now().date_naive() {
+        format!("{due} (OVERDUE)")
+    } else {
+        due.to_string()
+    }
+}
+
+/// The checkbox filling of a checklist item: `x` when done.
+pub(super) fn check_mark(item: &ChecklistItem) -> &'static str {
+    if item.completed { "x" } else { " " }
 }
 
 pub(super) fn fmt_progress(card: &Card) -> String {

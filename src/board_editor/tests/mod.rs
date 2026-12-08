@@ -6,8 +6,9 @@ use crate::command::{Command, MoveDir};
 use crate::model::board::{BoardMeta, ListMeta};
 use crate::model::card::{Card, HistoryField};
 use crate::model::id::{CardId, ListId};
+use crate::model::label::LabelColor;
 use crate::model::list::CardList;
-use crate::storage::{board_store, card_store};
+use crate::storage::{board_store, card_store, paths};
 use crate::test_support::with_temp_dir;
 
 mod basics;
@@ -31,14 +32,6 @@ fn seed_board_with_card() -> (BoardMeta, CardId) {
     (meta, card.id)
 }
 
-// ── Persistence roundtrips: apply(Command) → reload() → assert on disk ──
-//
-// These guard the full mutate→persist→re-derive path (the gap that let the
-// archived-interleave move bug ship). Each loads a fresh editor, applies a
-// command, reloads from disk, and asserts the effect survived.
-
-use crate::model::label::LabelColor;
-
 /// Seed a board with one list and the given card titles (ascending
 /// positions), returning the editor plus the card ids in order.
 fn editor_with_cards(titles: &[&str]) -> (BoardEditor, ListId, Vec<CardId>) {
@@ -50,7 +43,7 @@ fn editor_with_cards(titles: &[&str]) -> (BoardEditor, ListId, Vec<CardId>) {
         archived: false,
     });
     board_store::save_board(&meta).unwrap();
-    let ids_v = titles
+    let ids = titles
         .iter()
         .enumerate()
         .map(|(i, t)| {
@@ -61,7 +54,7 @@ fn editor_with_cards(titles: &[&str]) -> (BoardEditor, ListId, Vec<CardId>) {
             c.id
         })
         .collect();
-    (BoardEditor::load(&meta.id).unwrap(), lid, ids_v)
+    (BoardEditor::load(&meta.id).unwrap(), lid, ids)
 }
 
 fn fixed_card(id: &str, title: &str) -> Card {
@@ -70,29 +63,20 @@ fn fixed_card(id: &str, title: &str) -> Card {
     c
 }
 
+/// One in-memory List holding `cards` in the given order. The List is not in
+/// `meta.lists`; enough for visibility and selection tests.
 fn loaded_board(cards: Vec<Card>) -> LoadedBoard {
-    let card_ids: Vec<_> = cards.iter().map(|c| c.id.clone()).collect();
-    let cards_map: HashMap<_, _> = cards.into_iter().map(|c| (c.id.clone(), c)).collect();
-    LoadedBoard {
-        meta: BoardMeta::new("X".into()),
-        lists: vec![CardList {
-            id: "l".into(),
-            name: "L".into(),
-            card_ids,
-        }],
-        cards: cards_map,
-        selected_list: 0,
-        selected_card: vec![0],
-        scroll_offset: vec![std::cell::Cell::new(0)],
-        label_filter: None,
-        detail_item_idx: 0,
-        detail_scroll: 0,
-        detail_max_scroll: std::cell::Cell::new(0),
-    }
+    let list = CardList {
+        id: "l".into(),
+        name: "L".into(),
+        card_ids: cards.iter().map(|c| c.id.clone()).collect(),
+    };
+    let cards = cards.into_iter().map(|c| (c.id.clone(), c)).collect();
+    fresh_board(BoardMeta::new("X".into()), vec![list], cards)
 }
 
-// Build a single-list board, one card homed in that list. `mutate` can
-// break it before the invariant check runs.
+/// Build a single-list board, one card homed in that list. `mutate` can
+/// break it before the invariant check runs.
 fn invariant_board(mutate: impl FnOnce(&mut LoadedBoard)) -> BoardEditor {
     let list_id = ListId::parse("lst00001").unwrap();
     let mut meta = BoardMeta::new("X".into());
@@ -105,19 +89,8 @@ fn invariant_board(mutate: impl FnOnce(&mut LoadedBoard)) -> BoardEditor {
     card.list_id = list_id;
     card.position = 1.0;
     let cards: HashMap<_, _> = std::iter::once((card.id.clone(), card)).collect();
-    let lists = crate::model::list::build_lists(&meta, &cards, false);
-    let mut board = LoadedBoard {
-        meta,
-        lists,
-        cards,
-        selected_list: 0,
-        selected_card: vec![0],
-        scroll_offset: vec![std::cell::Cell::new(0)],
-        label_filter: None,
-        detail_item_idx: 0,
-        detail_scroll: 0,
-        detail_max_scroll: std::cell::Cell::new(0),
-    };
+    let lists = build_lists(&meta, &cards, false);
+    let mut board = fresh_board(meta, lists, cards);
     mutate(&mut board);
     BoardEditor::from_loaded(board)
 }
