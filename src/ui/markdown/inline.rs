@@ -112,61 +112,18 @@ pub(super) fn inline_runs(line: &str, start: usize, runs: &mut Vec<Run>) {
     flush(runs, plain, chars.len());
 }
 
-/// A delimited span opening at `chars[i]`: delimiter length, index of the
-/// closing delimiter, and the content style.
+/// A delimited span opening at `chars[i]` (rules: `crate::inline_markup`):
+/// delimiter length, index of the closing delimiter, and the content style.
 fn delimited(chars: &[char], i: usize) -> Option<(usize, usize, Style)> {
-    let at = |j: usize| chars.get(i + j).copied();
+    use crate::inline_markup::{Mark, span_at};
+    let span = span_at(chars, i)?;
     let plain = Style::default();
-    if (at(0), at(1), at(2)) == (Some('*'), Some('*'), Some('*'))
-        && let Some(end) = find_closing_triple(chars, i + 3)
-    {
-        return Some((
-            3,
-            end,
-            plain.add_modifier(Modifier::BOLD | Modifier::ITALIC),
-        ));
-    }
-    if (at(0), at(1)) == (Some('*'), Some('*'))
-        && let Some(end) = find_closing(chars, i + 2, &['*', '*'])
-    {
-        return Some((2, end, plain.add_modifier(Modifier::BOLD)));
-    }
-    if (at(0), at(1)) == (Some('~'), Some('~'))
-        && let Some(end) = find_closing(chars, i + 2, &['~', '~'])
-    {
-        return Some((2, end, plain.add_modifier(Modifier::CROSSED_OUT)));
-    }
-    if at(0) == Some('*')
-        && at(1) != Some('*')
-        && let Some(end) = find_closing_single(chars, i + 1, '*')
-    {
-        return Some((1, end, plain.add_modifier(Modifier::ITALIC)));
-    }
-    if at(0) == Some('`')
-        && let Some(end) = find_closing_single(chars, i + 1, '`')
-    {
-        return Some((1, end, plain.fg(Color::Green).bg(Color::Rgb(40, 40, 40))));
-    }
-    None
-}
-
-pub(super) fn find_closing(chars: &[char], start: usize, pattern: &[char]) -> Option<usize> {
-    if pattern.len() != 2 {
-        return None;
-    }
-    (start..chars.len().saturating_sub(1))
-        .find(|&i| chars[i] == pattern[0] && chars[i + 1] == pattern[1])
-}
-
-pub(super) fn find_closing_triple(chars: &[char], start: usize) -> Option<usize> {
-    (start + 1..chars.len().saturating_sub(2)).find(|&i| chars[i..i + 3] == ['*', '*', '*'])
-}
-
-pub(super) fn find_closing_single(chars: &[char], start: usize, ch: char) -> Option<usize> {
-    chars
-        .iter()
-        .enumerate()
-        .skip(start)
-        .find(|(_, c)| **c == ch)
-        .map(|(i, _)| i)
+    let style = match span.mark {
+        Mark::BoldItalic => plain.add_modifier(Modifier::BOLD | Modifier::ITALIC),
+        Mark::Bold => plain.add_modifier(Modifier::BOLD),
+        Mark::Strike => plain.add_modifier(Modifier::CROSSED_OUT),
+        Mark::Italic => plain.add_modifier(Modifier::ITALIC),
+        Mark::Code => plain.fg(Color::Green).bg(Color::Rgb(40, 40, 40)),
+    };
+    Some((span.len, span.close, style))
 }

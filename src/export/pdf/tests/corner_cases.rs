@@ -248,7 +248,7 @@ pub(super) fn corner_cases() -> Vec<(&'static str, BoardMeta, Card)> {
             meta.clone(),
             plain(
                 "Markdown oddities",
-                "Unclosed **bold and `code and *italic\n\n2 * 3 * 4 = 24\n\n**\n\n####### seven hashes\n\n#no space\n\n| only | header |\n|---|---|\n\n| ragged | row |\n|---|---|\n| a |\n| a | b | c |\n| esc \\| pipe | `x` |\n|  |  |\n\n---\n\n<b>html</b> &amp; stuff".into(),
+                "Unclosed **bold and `code and *italic\n\n2 * 3 * 4 = 24\n\n**bold runs around `code **x**` to here**\n\n**\n\n####### seven hashes\n\n#no space\n\n| only | header |\n|---|---|\n\n| ragged | row |\n|---|---|\n| a |\n| a | b | c |\n| esc \\| pipe | `x` |\n|  |  |\n\n---\n\n<b>html</b> &amp; stuff".into(),
             ),
         ));
     cases.push((

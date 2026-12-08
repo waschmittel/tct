@@ -8,6 +8,7 @@
 use super::lang::Lang;
 use crate::alert::Alert;
 use crate::footnote;
+use crate::inline_markup::Mark;
 use crate::insert::table::{Table, is_table_line};
 use crate::ui::markdown::{
     citation_marker_len, closes_quote, fence_alert, is_quote_fence, quote_alert, table_block_len,
@@ -347,23 +348,20 @@ pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
             start = i;
             continue;
         }
-        let marker = [("***", 3), ("**", 2), ("~~", 2), ("*", 1), ("`", 1)]
-            .into_iter()
-            .find(|(m, _)| chars[i..].starts_with(&m.chars().collect::<Vec<_>>()));
-        if let Some((m, len)) = marker
-            && let Some(end) = find_close(&chars, i + len, m, m == "*")
-        {
+        // Same spans as the terminal read view (`crate::inline_markup`, ADR-0029).
+        if let Some(span) = crate::inline_markup::span_at(&chars, i) {
+            let (len, end) = (span.len, span.close);
             flush(start, i, &mut runs);
             let mut style = base;
-            match m {
-                "***" => {
+            match span.mark {
+                Mark::BoldItalic => {
                     style.bold = true;
                     style.italic = true;
                 }
-                "**" => style.bold = true,
-                "~~" => style.strike = true,
-                "*" => style.italic = true,
-                _ => style.code = true,
+                Mark::Bold => style.bold = true,
+                Mark::Strike => style.strike = true,
+                Mark::Italic => style.italic = true,
+                Mark::Code => style.code = true,
             }
             runs.push(Run {
                 text: if style.code {
@@ -508,13 +506,6 @@ fn quote(chars: &[char], at: usize, lang: Lang) -> String {
     (if opens { open } else { close }).into()
 }
 
-fn find_close(chars: &[char], from: usize, marker: &str, single_star: bool) -> Option<usize> {
-    let pat: Vec<char> = marker.chars().collect();
-    (from..chars.len()).find(|&i| {
-        chars[i..].starts_with(&pat) && i > from && !(single_star && chars.get(i + 1) == Some(&'*'))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +522,23 @@ mod tests {
         assert!(runs.iter().any(|r| r.text == "c" && r.style.italic));
         assert!(runs.iter().any(|r| r.text == "d" && r.style.strike));
         assert!(runs.iter().any(|r| r.text == "e" && r.style.code));
+    }
+
+    #[test]
+    fn code_spans_win_and_closers_must_touch_text() {
+        // Shared rules (`inline_markup`); the terminal reads the same spans.
+        let runs = inline("**a `b**` c**", Style::default(), Lang::En);
+        assert!(runs.iter().any(|r| r.text == "a `b**` c" && r.style.bold));
+        let runs = inline("**bold `code **x**` y", Style::default(), Lang::En);
+        assert!(runs.iter().all(|r| !r.style.bold));
+        assert!(runs.iter().any(|r| r.text == "code **x**" && r.style.code));
+        for text in ["**bold and *italic", "2 * 3 * 4", "******"] {
+            let runs = inline(text, Style::default(), Lang::En);
+            assert!(
+                runs.iter().all(|r| r.style == Style::default()),
+                "{text:?}: {runs:?}"
+            );
+        }
     }
 
     #[test]

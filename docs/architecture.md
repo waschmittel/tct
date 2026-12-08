@@ -7,6 +7,7 @@ see the [arc42 document](arc42.md); for design decisions see [docs/adr/](adr/).
 src/
   footnote.rs        # Footnotes `[^x]` / `[^x]: …`: parsing, numbering, extraction (ADR-0017)
   alert.rs           # Alert kinds (`[!note]` …): parsing, colors, icons (ADR-0016)
+  inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
   app.rs             # App state, AppMode, LoadedBoard, internal clipboard buffer, on_tick reload
   board_editor/      # Aggregate root for the open board (ADR-0001/0002)
@@ -123,7 +124,7 @@ src/
       table.rs       # Pipe tables, matrix tables
       quote.rs       # Citations, `>>>` quotes, alerts, list indent
       wrap.rs        # Span wrapping with hanging indent
-      inline.rs      # Line/inline runs (headings, lists, bold, code, footnotes)
+      inline.rs      # Line/inline runs (headings, lists, footnotes; spans via inline_markup.rs)
     theme.rs         # Color theme
     snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/
     widgets/

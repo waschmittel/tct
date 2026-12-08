@@ -9,6 +9,7 @@ mod event;
 mod export;
 mod footnote;
 mod git_sync;
+mod inline_markup;
 mod input;
 mod insert;
 mod model;

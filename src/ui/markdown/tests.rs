@@ -282,6 +282,29 @@ fn test_highlight_lines_unterminated_code_block() {
 }
 
 #[test]
+fn code_spans_win_and_closers_must_touch_text() {
+    // Shared rules (`crate::inline_markup`); the PDF reads the same spans.
+    let styled = |text: &str| -> Vec<(String, Style)> {
+        highlight_line(text, Color::Cyan)
+            .into_iter()
+            .filter(|s| s.style != Style::default())
+            .map(|s| (s.content.to_string(), s.style))
+            .collect()
+    };
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    assert!(styled("**a `b**` c**").contains(&("a `b**` c".into(), bold)));
+    let code = styled("**bold `code **x**` y");
+    assert!(code.iter().all(|(_, s)| *s != bold), "{code:?}");
+    assert!(
+        code.iter()
+            .any(|(t, s)| t == "code **x**" && s.fg == Some(Color::Green))
+    );
+    for text in ["**bold and *italic", "2 * 3 * 4", "******"] {
+        assert!(styled(text).is_empty(), "{text:?}: {:?}", styled(text));
+    }
+}
+
+#[test]
 fn test_highlight_line_unclosed_bold() {
     // ** with no closing — should not crash, render as literal
     let spans = highlight_line("this is **unclosed", Color::Cyan);
