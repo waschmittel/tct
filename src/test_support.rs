@@ -96,6 +96,75 @@ pub fn put_cards(board_id: &BoardId, list_id: &ListId, cards: &mut [Card]) {
     }
 }
 
+/// Documents that stress the markdown dialect: the user guide, the README and
+/// 2000 random combinations of syntax fragments (deterministic). For property
+/// tests of the parser and its consumers.
+pub fn markdown_corpus() -> Vec<String> {
+    const PIECES: &[&str] = &[
+        "# ",
+        "## ",
+        "- ",
+        "* ",
+        "1. ",
+        "  ",
+        "\t",
+        "> ",
+        ">> ",
+        ">>>",
+        ">>> [!note]",
+        "> [!warning]",
+        "```",
+        "|",
+        "| a |",
+        "|:-|-:|",
+        "|  | x |",
+        "\\|",
+        "**",
+        "*",
+        "***",
+        "~~",
+        "`",
+        "[^1]",
+        "[^1]: ",
+        "word",
+        "日本語",
+        "ä",
+        "😀",
+        "e\u{301}",
+        "\u{3000}",
+        ". ",
+        "    ",
+        "\u{a0}",
+        "\r",
+        "[!tip]",
+        "[^a]",
+    ];
+    let mut docs = vec![
+        include_str!("../docs/user-guide.md").to_string(),
+        include_str!("../README.md").to_string(),
+    ];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as usize
+    };
+    for _ in 0..2000 {
+        let doc = (0..1 + next() % 8)
+            .map(|_| {
+                (0..next() % 9)
+                    .map(|_| PIECES[next() % PIECES.len()])
+                    .collect::<Vec<_>>()
+                    .join(if next() % 3 == 0 { " " } else { "" })
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        docs.push(doc);
+    }
+    docs
+}
+
 /// Every markdown kind the classifier styles (`ui::markdown::classify`), for
 /// the highlighting tests and goldens of both the editor and the read view.
 /// Lines stay under the wrap width; wrapping has its own fixture.

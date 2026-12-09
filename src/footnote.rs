@@ -12,22 +12,7 @@
 pub const OPEN: char = '\u{E000}';
 pub const CLOSE: char = '\u{E001}';
 
-fn valid_label(label: &str) -> bool {
-    !label.is_empty()
-        && !label
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '[' | ']' | '^'))
-}
-
-/// `[^label]` at the start of `chars`: its length in chars and the label.
-pub fn ref_at(chars: &[char]) -> Option<(usize, String)> {
-    if chars.first() != Some(&'[') || chars.get(1) != Some(&'^') {
-        return None;
-    }
-    let end = chars[2..].iter().position(|&c| c == ']')? + 2;
-    let label: String = chars[2..end].iter().collect();
-    valid_label(&label).then_some((end + 1, label))
-}
+pub use crate::syntax::line::ref_at;
 
 /// A definition line: the label, the length in chars of the `[^label]:` marker
 /// including its indent, and the note text after it.

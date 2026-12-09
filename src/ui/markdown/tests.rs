@@ -497,70 +497,9 @@ fn indent_wider_than_width_still_shows_the_last_words() {
 // --- Classification (shared by the read view and the editor) ---
 
 /// Documents that exercise every block kind, plus pseudo-random markup soup.
-fn classify_corpus() -> Vec<String> {
-    const PIECES: &[&str] = &[
-        "# ",
-        "## ",
-        "- ",
-        "* ",
-        "1. ",
-        "  ",
-        "\t",
-        "> ",
-        ">> ",
-        ">>>",
-        ">>> [!note]",
-        "> [!warning]",
-        "```",
-        "|",
-        "| a |",
-        "|:-|-:|",
-        "|  | x |",
-        "\\|",
-        "**",
-        "*",
-        "***",
-        "~~",
-        "`",
-        "[^1]",
-        "[^1]: ",
-        "word",
-        "日本語",
-        "ä",
-        "😀",
-        "e\u{301}",
-        "\u{3000}",
-        ". ",
-    ];
-    let mut docs = vec![
-        include_str!("../../../docs/user-guide.md").to_string(),
-        include_str!("../../../README.md").to_string(),
-    ];
-    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut next = || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        seed as usize
-    };
-    for _ in 0..2000 {
-        let doc = (0..1 + next() % 8)
-            .map(|_| {
-                (0..next() % 9)
-                    .map(|_| PIECES[next() % PIECES.len()])
-                    .collect::<Vec<_>>()
-                    .join(if next() % 3 == 0 { " " } else { "" })
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        docs.push(doc);
-    }
-    docs
-}
-
 #[test]
 fn classify_covers_every_line_gaplessly_on_char_boundaries() {
-    for doc in classify_corpus() {
+    for doc in crate::test_support::markdown_corpus() {
         let lines: Vec<&str> = doc.lines().collect();
         let styled = classify(&lines, Color::Cyan);
         assert_eq!(styled.len(), lines.len(), "one entry per line: {doc:?}");

@@ -3,10 +3,7 @@
 //! (unlike CommonMark), so the editor, the read view and the PDF agree on
 //! what is code — every site asks this module.
 
-/// Does `line` open or close a fenced code block?
-pub fn is_fence(line: &str) -> bool {
-    line.starts_with("```")
-}
+pub use crate::syntax::line::is_fence;
 
 /// Rows that are fenced code, the fence lines included. An unclosed fence
 /// runs to the end.

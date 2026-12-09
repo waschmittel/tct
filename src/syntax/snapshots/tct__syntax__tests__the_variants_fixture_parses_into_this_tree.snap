@@ -1,0 +1,293 @@
+---
+source: src/syntax/tests.rs
+expression: "outline(&Tree::parse(MARKDOWN_VARIANTS))"
+---
+Document
+  Heading { level: 1 }
+    Marker "# "
+    Text
+      Plain "Heading 1"
+  Heading { level: 2 }
+    Marker "## "
+    Text
+      Plain "Heading 2"
+  Heading { level: 3 }
+    Marker "### "
+    Text
+      Plain "Heading 3"
+  Heading { level: 4 }
+    Marker "#### "
+    Text
+      Plain "Heading 4"
+  Heading { level: 5 }
+    Marker "##### "
+    Text
+      Plain "Heading 5"
+  Heading { level: 6 }
+    Marker "###### "
+    Text
+      Plain "Heading 6"
+  Paragraph
+    Text
+      Plain "#not a heading"
+  Blank ""
+  Paragraph
+    Text
+      Plain "Inline "
+      Span(Bold)
+        Delim "**"
+        Plain "bold"
+        Delim "**"
+      Plain ", "
+      Span(Italic)
+        Delim "*"
+        Plain "italic"
+        Delim "*"
+      Plain ", "
+      Span(BoldItalic)
+        Delim "***"
+        Plain "both"
+        Delim "***"
+      Plain ", "
+      Span(Strike)
+        Delim "~~"
+        Plain "struck"
+        Delim "~~"
+      Plain " and "
+      Span(Code)
+        Delim "`"
+        Plain "code"
+        Delim "`"
+      Plain "."
+  Paragraph
+    Text
+      Plain "Unclosed **bold stays plain."
+  Paragraph
+    Text
+      Plain "So does an unclosed *italic."
+  Paragraph
+    Text
+      Plain "Markers in "
+      Span(Code)
+        Delim "`"
+        Plain "code **stay**"
+        Delim "`"
+      Plain " are code."
+  Paragraph
+    Text
+      Plain "A footnote"
+      FootnoteRef { label: "1" } "[^1]"
+      Plain ", a named one"
+      FootnoteRef { label: "note" } "[^note]"
+      Plain " and a [^bad ref]."
+  Blank ""
+  ListItem(Bullet('-'))
+    Marker "- "
+    Text
+      Plain "bullet with "
+      Span(Bold)
+        Delim "**"
+        Plain "bold"
+        Delim "**"
+  ListItem(Bullet('*'))
+    Marker "* "
+    Text
+      Plain "star bullet"
+  ListItem(Bullet('-'))
+    Indent "   "
+    Marker "- "
+    Text
+      Plain "nested "
+      Span(Code)
+        Delim "`"
+        Plain "code"
+        Delim "`"
+  ListItem(Numbered(1))
+    Marker "1. "
+    Text
+      Plain "first"
+  ListItem(Numbered(12))
+    Indent "   "
+    Marker "12. "
+    Text
+      Plain "nested number"
+  Blank ""
+  Citation { alert: None }
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "quote with "
+          Span(Italic)
+            Delim "*"
+            Plain "italic"
+            Delim "*"
+    CitationLine { depth: 2 }
+      Marker ">> "
+      Paragraph
+        Text
+          Plain "nested quote"
+    CitationLine { depth: 2 }
+      Marker "> > "
+      Paragraph
+        Text
+          Plain "spaced nested"
+  Blank ""
+  Citation { alert: Some(Note) }
+    CitationLine { depth: 1 }
+      Marker "> "
+      AlertTag(Note) "[!note]"
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "note body"
+  Blank ""
+  Citation { alert: Some(Important) }
+    CitationLine { depth: 1 }
+      Marker "> "
+      AlertTag(Important) "[!important]"
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "important body"
+  Blank ""
+  Citation { alert: Some(Caution) }
+    CitationLine { depth: 1 }
+      Marker "> "
+      AlertTag(Caution) "[!caution]"
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "caution body"
+  Blank ""
+  Citation { alert: None }
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "[!unknown]"
+    CitationLine { depth: 1 }
+      Marker "> "
+      Paragraph
+        Text
+          Plain "unknown tag stays a quote"
+  Blank ""
+  Quote { alert: Some(Tip) }
+    QuoteFence
+      Marker ">>> "
+      AlertTag(Tip) "[!tip]"
+    Paragraph
+      Text
+        Plain "tip body"
+    QuoteFence
+      Marker ">>>"
+  Blank ""
+  Quote { alert: Some(Warning) }
+    QuoteFence
+      Marker ">>> "
+      AlertTag(Warning) "[!warning]"
+    Paragraph
+      Text
+        Plain "warning body"
+    QuoteFence
+      Marker ">>>"
+  Blank ""
+  Quote { alert: None }
+    QuoteFence
+      Marker ">>>"
+    Paragraph
+      Text
+        Plain "multiline quote"
+    QuoteFence
+      Marker ">>>"
+  Blank ""
+  Code
+    Fence "```rust"
+    CodeLine "let s = \"**not bold**\"; // [^1] neither"
+    Fence "```"
+  Blank ""
+  Table { matrix: false }
+    TableRow { header: true }
+      Pipe "|"
+      Cell
+        Plain " Left  "
+      Pipe "|"
+      Cell
+        Plain " Center "
+      Pipe "|"
+      Cell
+        Plain " Right  "
+      Pipe "|"
+    DelimiterRow "| :---- | :----: | -----: |"
+    TableRow { header: false }
+      Pipe "|"
+      Cell
+        Plain " "
+        Span(Bold)
+          Delim "**"
+          Plain "b"
+          Delim "**"
+        Plain " "
+      Pipe "|"
+      Cell
+        Plain "  "
+        Span(Code)
+          Delim "`"
+          Plain "c"
+          Delim "`"
+        Plain "   "
+      Pipe "|"
+      Cell
+        Plain " a \\| b "
+      Pipe "|"
+  Blank ""
+  Table { matrix: true }
+    TableRow { header: true }
+      Pipe "|"
+      Cell
+        Plain "     "
+      Pipe "|"
+      Cell
+        Plain "  x  "
+      Pipe "|"
+      Cell
+        Plain "  y  "
+      Pipe "|"
+    DelimiterRow "| --- | --- | --- |"
+    TableRow { header: false }
+      Pipe "|"
+      Cell
+        Plain " row "
+      Pipe "|"
+      Cell
+        Plain " 1   "
+      Pipe "|"
+      Cell
+        Plain " 2   "
+      Pipe "|"
+  Blank ""
+  Paragraph
+    Text
+      Plain "| no | delimiter |"
+  Paragraph
+    Text
+      Plain "| so | plain |"
+  Blank ""
+  Footnote { label: "1" }
+    FootnoteStart
+      Marker "[^1]:"
+      Text
+        Plain " Numbered "
+        Span(Italic)
+          Delim "*"
+          Plain "note"
+          Delim "*"
+        Plain "."
+  Footnote { label: "note" }
+    FootnoteStart
+      Marker "[^note]:"
+      Text
+        Plain " Named note."
