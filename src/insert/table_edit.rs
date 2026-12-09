@@ -8,10 +8,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tui_textarea::TextArea;
 
-use super::table::{
-    Edit, Table, delimiter_aligns, is_table_line, line_of_row, locate, row_of_line, split_cells,
-};
+use super::table::{Edit, Table, is_table_line, line_of_row, locate, row_of_line, split_cells};
 use super::text_area_input::jump;
+use crate::syntax::{Kind, NodeId, Tree};
 
 type Area = TextArea<'static>;
 
@@ -95,24 +94,22 @@ struct Span {
     end: usize,
 }
 
-/// The table containing `row`: a run of pipe lines whose second line is a delimiter row.
+/// The table containing `row` (the syntax tree's: none in code or `>>>` quotes).
 fn span_at(lines: &[String], row: usize) -> Option<Span> {
-    if !is_table_line(lines.get(row)?) {
+    let tree = Tree::from_lines(lines);
+    if row >= tree.row_count() {
         return None;
     }
-    let mut first = row;
-    while first > 0 && is_table_line(&lines[first - 1]) {
-        first -= 1;
+    let table = tree.enclosing(row, |k| matches!(k, Kind::Table { .. }))?;
+    Some(span_of(&tree, table))
+}
+
+fn span_of(tree: &Tree, table: NodeId) -> Span {
+    let rows = tree.rows_of(table);
+    Span {
+        start: rows.start,
+        end: rows.end - 1,
     }
-    let mut end = row;
-    while end + 1 < lines.len() && is_table_line(&lines[end + 1]) {
-        end += 1;
-    }
-    let delimiter = (first + 1..=end).find(|&i| delimiter_aligns(&lines[i]).is_some())?;
-    (row >= delimiter - 1).then_some(Span {
-        start: delimiter - 1,
-        end,
-    })
 }
 
 /// A table with the cursor in it.
@@ -330,36 +327,27 @@ pub(crate) fn reformat_at_cursor(ta: &mut Area) -> bool {
     true
 }
 
-/// Reformat every table outside `fenced` rows; the cursor stays on its text.
-pub(crate) fn reformat_all(ta: &mut Area, fenced: &[bool]) {
+/// Reformat every table; the cursor stays on its text.
+pub(crate) fn reformat_all(ta: &mut Area) {
     let cursor = ta.cursor();
-    let mut row = 0;
-    while row < ta.lines().len() {
-        let Some(span) = span_at(ta.lines(), row).filter(|s| !is_fenced(fenced, s.start)) else {
-            row += 1;
-            continue;
-        };
+    let tree = Tree::from_lines(ta.lines());
+    let tables = tree
+        .walk()
+        .filter(|&id| matches!(tree.kind(id), Kind::Table { .. }));
+    // Rendering keeps a table's line count, so the spans stay valid.
+    let spans: Vec<Span> = tables.map(|id| span_of(&tree, id)).collect();
+    for span in spans {
         // The cursor's table is reformatted last, by `reformat_at_cursor`,
         // which keeps the spaces typed after a cell's text.
-        let end = if (span.start..=span.end).contains(&cursor.0) {
-            span.end
-        } else if let Some(table) = Table::parse(&ta.lines()[span.start..=span.end]) {
-            let rendered = table.render();
-            replace_lines(ta, span, &rendered.lines);
-            span.start + rendered.lines.len() - 1
-        } else {
-            span.end
-        };
-        row = end + 1;
+        if (span.start..=span.end).contains(&cursor.0) {
+            continue;
+        }
+        if let Some(table) = Table::parse(&ta.lines()[span.start..=span.end]) {
+            replace_lines(ta, span, &table.render().lines);
+        }
     }
     jump(ta, cursor.0, cursor.1);
-    if !is_fenced(fenced, cursor.0) {
-        reformat_at_cursor(ta);
-    }
-}
-
-fn is_fenced(fenced: &[bool], row: usize) -> bool {
-    fenced.get(row).copied().unwrap_or(false)
+    reformat_at_cursor(ta);
 }
 
 /// Rewrite the text of the cell under the cursor (not the delimiter row, not an
@@ -472,6 +460,10 @@ pub(crate) fn enter(ta: &mut Area) -> bool {
 fn header_to_table(ta: &mut Area) -> bool {
     let (row, _) = ta.cursor();
     let lines = ta.lines();
+    let tree = Tree::from_lines(lines);
+    if tree.in_code(row) || tree.in_quote(row) {
+        return false;
+    }
     let line = &lines[row];
     let next_is_pipe = lines.get(row + 1).is_some_and(|l| is_table_line(l));
     if !is_table_line(line) || !line.trim_end().ends_with('|') || next_is_pipe {

@@ -371,3 +371,27 @@ fn lines_above_the_header_are_not_part_of_the_table() {
     assert_eq!(lines(&e)[0], "| sxtray |");
     assert_eq!(lines(&e)[1], "| a | b |");
 }
+
+/// Pipe lines are a table only where the read view and the PDF draw one:
+/// not in code, not in a `>>>` quote.
+#[test]
+fn pipe_lines_in_code_or_multiline_quotes_are_no_table() {
+    for (text, row) in [
+        ("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```", 3),
+        (">>>\n| a | b |\n|---|---|\n| 1 | 2 |\n>>>", 3),
+    ] {
+        let mut e = editor(text, row, 3);
+        assert!(!in_table(&e.input.textarea), "{text:?}");
+        type_str(&mut e, "x");
+        assert_eq!(lines(&e)[row], "| 1x | 2 |", "typing does not reflow");
+        press(&mut e, KeyCode::Tab);
+        assert_eq!(cursor(&e).0, row, "Tab walks no cells");
+        // Saving normalizes tables, but not these.
+        key(&mut e, KeyCode::Char('s'), KeyModifiers::CONTROL);
+        assert_eq!(lines(&e)[2], "|---|---|", "{text:?}");
+    }
+    // Enter on a lone header line builds no table either.
+    let mut e = editor("```\n| a | b |\n```", 1, 9);
+    press(&mut e, KeyCode::Enter);
+    assert_eq!(lines(&e), ["```", "| a | b |", "", "```"]);
+}

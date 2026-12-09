@@ -12,7 +12,6 @@ use tui_textarea::TextArea;
 
 use super::MarkdownEditor;
 use super::lists::renumber_all;
-use super::normalize::fenced_rows;
 use crate::insert::InsertOutcome;
 use crate::insert::line_input::{LineInput, LineKey, has_ctrl_or_cmd};
 use crate::insert::table_edit::{self, grouped};
@@ -306,8 +305,7 @@ impl FindState {
                 splice(ta, span, &replacement);
             }
             if !paste_mode {
-                let fenced = fenced_rows(ta.lines());
-                table_edit::reformat_all(ta, &fenced);
+                table_edit::reformat_all(ta);
                 renumber_all(ta);
             }
         });

@@ -11,7 +11,7 @@ use crate::insert::text_area_input::jump;
 /// `NEST_INDENT` levels, renumber ordered lists. Fenced code is left alone.
 pub(super) fn normalize(ta: &mut TextArea<'static>) {
     let fenced = fenced_rows(ta.lines());
-    table_edit::reformat_all(ta, &fenced);
+    table_edit::reformat_all(ta);
     fix_list_indent(ta, &fenced);
     renumber_all(ta);
 }
