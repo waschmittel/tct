@@ -577,6 +577,22 @@ fn export_dialog_notice_styles() {
     });
 }
 
+/// A write that fails (a dangling symlink, even as root): the dialog stays as
+/// typed, the failure toasts top-right.
+#[cfg(unix)]
+#[test]
+fn export_dialog_failed_styles() {
+    with_temp_dir(|| {
+        let (mut app, tmp) = open_export(TermCaps::full(), 0);
+        std::os::unix::fs::symlink("gone/broken.pdf", tmp.path().join("broken.pdf")).unwrap();
+        type_text(&mut app, "broken.pdf");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.mode, AppMode::Dialog);
+        insta::assert_snapshot!("export_failed", render_to_string(&app));
+        assert_dialog("export_failed", &app, EXPORT);
+    });
+}
+
 /// More entries than rows: the divider counts, the listing follows the
 /// selection.
 #[test]

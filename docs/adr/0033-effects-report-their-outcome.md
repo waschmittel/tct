@@ -7,7 +7,9 @@ A dialog's `DialogOutcome { apply, side_effect, follow }` says *what to do*, nev
 - **A listing is read after the effect.** `Follow::Listing(Listing)` names the dialog to show — `ArchivedBoards`/`ArchivedLists`/`ArchivedCards { selected }`, `Labels { select, row, from_picker }` — and the dispatcher builds it from the state the effect left: the board's listings from the Board Editor (memory is as the disk has it, ADR-0031), archived boards from disk. A row index is clamped; an emptied archive listing closes. The Label Manager selects the first of `select` still there (the moved label after a reorder, the renamed label — or, once merged, the survivor), else the row. A listing that cannot be read closes as if empty and its error is toasted (the effect's, if both failed).
 - **Nothing is staged.** Archived cards are on the loaded board already (`card_store::load_all_cards`), so the Archived Cards listing comes from memory (`LoadedBoard::archived_cards`, shared with the CLI) and a restore is a plain `Command::RestoreCard`. `with_extra_card` and the disk listing of archived cards are gone.
 
-Other follows (`Close`, `CloseTo`, `Open`) still run whatever the result, as ADR-0031 has it: they show no state the effect changes, and a dialog holds no typed work.
+Other follows (`Close`, `CloseTo`, `Open`) still run whatever the result, as ADR-0031 has it: they show no state the effect changes.
+
+- **A dialog that holds typed input stays when its effect fails.** `Dialog::holds_input` (default `false`) says the dialog holds what the user typed; the export dialog does — a path, often browsed to. After a failed effect the dispatcher skips its `follow`, so the dialog stays as it was (text, caret, listing), the failure is toasted, and Enter retries — like a failed insert confirm (ADR-0031). The follow is again decided from the result, not predicted by the dialog: on success it runs as answered (the export closes, remembers its folder, toasts where it went). The dialog's own checks before writing (missing folder, a folder in the way, a file to overwrite) keep it open with a notice, as before; a write that fails after them (dangling symlink, permission, full disk) now does the same with a toast. One Enter confirms one overwrite: a failed write disarms it, so the next Enter asks again.
 
 ## Why
 
@@ -20,5 +22,6 @@ Other follows (`Close`, `CloseTo`, `Open`) still run whatever the result, as ADR
 
 - **`Follow::OnResult { ok, err }`.** The dialog would still predict both screens (e.g. the survivor's index after a merge) instead of the dispatcher reading one.
 - **Listings that read their content at render time.** The trait gets the loaded board only; archived boards live on disk, and reading the boards directory per frame is wasteful.
-- **Keeping a dialog open after a failure.** For listings it makes no difference now (they show what is there); for confirmations it would re-ask a question the toast already answered.
+- **Keeping every dialog open after a failure.** For listings it makes no difference now (they show what is there); for confirmations it would re-ask a question the toast already answered. Only typed input is worth keeping (`holds_input`).
+- **The export toasting and staying on its own** (catching its error in `export_card_pdf`). The failure policy would no longer see it, and the next dialog holding input would need the same special case.
 - **Per-call-site toasts.** `SetLabelColor` toasted from the color picker but not from `c` in the Label Manager; both now say "Label color set to …".

@@ -32,13 +32,18 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         return Ok(());
     };
     let outcome = dialog.handle_key(key, app.board());
+    let holds_input = dialog.holds_input();
     // Back in place before the outcome runs: commands and side effects see
     // the dialog still open, and `follow` may replace or remove it.
     app.dialog = Some(dialog);
 
     let result = run_effects(app, outcome.apply, outcome.side_effect);
-    // The follow-up runs on failure too (ADR-0031): a dialog holds no typed
-    // work, and a listing is read only now, so it shows what the effect left.
+    // A failed effect keeps typed input to correct and retry. Other dialogs
+    // follow either way (ADR-0031): they hold no typed work, and a listing is
+    // read only now, so it shows what the effect left.
+    if result.is_err() && holds_input {
+        return result;
+    }
     let followed = follow(app, outcome.follow);
     result.and(followed)
 }
@@ -525,24 +530,101 @@ mod tests {
         });
     }
 
-    /// A dangling symlink passes the dialog's checks; the write fails (even
-    /// as root) and the failure policy names it.
+    /// The open dialog alone (no toast) and the cursor: its whole state on
+    /// screen — typed path, caret, listing, selection, notice.
+    fn dialog_view(app: &App) -> (String, ratatui::layout::Position) {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        let dialog = app.dialog.as_ref().expect("dialog open");
+        terminal
+            .draw(|f| dialog.render(f, f.area(), app.board(), app.accent_color()))
+            .unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        (text, terminal.get_cursor_position().unwrap())
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        text.chars().for_each(|c| press(app, KeyCode::Char(c)));
+    }
+
+    /// Writes that pass the dialog's checks and fail (even as root): the
+    /// dialog stays as typed with the failure toasted; a retry lands.
     #[cfg(unix)]
     #[test]
-    fn a_failed_export_toasts_and_keeps_the_last_folder() {
+    fn a_failed_export_keeps_the_dialog_as_typed_and_a_retry_lands() {
+        use std::os::unix::fs::symlink;
         with_temp_dir(|| {
             let out = tempfile::tempdir().unwrap();
+            // Its target's folder is missing / it resolves to itself.
+            symlink(
+                out.path().join("gone/x.pdf"),
+                out.path().join("dangling.pdf"),
+            )
+            .unwrap();
+            symlink("loop.pdf", out.path().join("loop.pdf")).unwrap();
+            for name in ["dangling.pdf", "loop.pdf"] {
+                let mut app = app_with_card("Card");
+                app.export_dir = Some(out.path().to_path_buf());
+                press(&mut app, KeyCode::Char('p'));
+                app.export_dir = None;
+                type_text(&mut app, name);
+                press(&mut app, KeyCode::Left);
+                press(&mut app, KeyCode::Left);
+                let before = dialog_view(&app);
+
+                press(&mut app, KeyCode::Enter);
+                assert_eq!(app.mode, AppMode::Dialog, "{name}");
+                let status = &app.status_message.as_ref().unwrap().0;
+                assert!(status.starts_with("Export failed: "), "{name}: {status}");
+                assert_eq!(dialog_view(&app), before, "{name}: state kept");
+                assert_eq!(app.export_dir, None, "only a landed export is remembered");
+
+                press(&mut app, KeyCode::End);
+                name.chars()
+                    .for_each(|_| press(&mut app, KeyCode::Backspace));
+                type_text(&mut app, "good");
+                press(&mut app, KeyCode::Enter);
+                assert_eq!(app.mode, AppMode::Normal, "{name}");
+                let file = out.path().join("good.pdf");
+                assert!(std::fs::read(&file).unwrap().starts_with(b"%PDF-"));
+                assert_eq!(app.export_dir.as_deref(), Some(out.path()));
+                let status = &app.status_message.as_ref().unwrap().0;
+                assert!(status.starts_with("Exported PDF to "), "{status}");
+                std::fs::remove_file(file).unwrap();
+            }
+        });
+    }
+
+    /// Disk full, on an existing file: the confirmed overwrite fails, the
+    /// dialog stays, and the next Enter asks again before writing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_keeps_the_dialog_and_asks_again_before_overwriting() {
+        const ASK: &str = "Enter again to overwrite";
+        with_temp_dir(|| {
+            let out = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink("/dev/full", out.path().join("full.pdf")).unwrap();
             let mut app = app_with_card("Card");
-            let target = out.path().join("card.pdf");
-            std::os::unix::fs::symlink(out.path().join("gone/card.pdf"), &target).unwrap();
             app.export_dir = Some(out.path().to_path_buf());
             press(&mut app, KeyCode::Char('p'));
-            app.export_dir = None;
+            type_text(&mut app, "full.pdf");
             press(&mut app, KeyCode::Enter);
-            assert_eq!(app.mode, AppMode::Normal);
+            assert!(dialog_view(&app).0.contains(ASK));
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.mode, AppMode::Dialog);
             let status = &app.status_message.as_ref().unwrap().0;
             assert!(status.starts_with("Export failed: "), "{status}");
-            assert_eq!(app.export_dir, None, "only a landed export is remembered");
+            assert!(!dialog_view(&app).0.contains(ASK));
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.mode, AppMode::Dialog);
+            assert!(dialog_view(&app).0.contains(ASK));
         });
     }
 }

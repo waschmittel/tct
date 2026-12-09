@@ -142,6 +142,9 @@ impl ExportPdf {
             self.notice = Some("File exists — Enter again to overwrite".into());
             return DialogOutcome::stay();
         }
+        // One Enter confirms one write: if it fails, the file is asked about
+        // again (the dialog stays open, `holds_input`).
+        self.overwrite_armed = false;
         DialogOutcome::side_effect(DialogSideEffect::ExportCardPdf {
             card_id: self.card_id.clone(),
             path: target,
@@ -323,6 +326,11 @@ impl Dialog for ExportPdf {
             ],
         })
     }
+
+    /// A failed export keeps the typed path to correct and retry.
+    fn holds_input(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -464,6 +472,10 @@ mod tests {
         assert!(d.notice.is_some());
         let second = d.handle_key(key(KeyCode::Enter), None);
         assert!(exported(second).is_some());
+        assert!(d.holds_input(), "a failed write keeps the dialog open");
+        let retry = d.handle_key(key(KeyCode::Enter), None);
+        assert!(exported(retry).is_none(), "the next write asks again");
+        assert!(d.notice.is_some());
     }
 
     #[test]

@@ -162,4 +162,5 @@ gate's refusals are fatal (ADR-0031). `BoardEditor::apply` rolls the board back
 what the disk has; an insert whose confirm failed stays open with its text.
 Dialog outcomes say what to do, not how it went: the dispatcher toasts the
 effect's own report (`input/report.rs` for commands) and builds a listing it
-returns to from the state after the effect (ADR-0033).
+returns to from the state after the effect; a dialog holding typed input
+(`Dialog::holds_input`, the PDF export) stays as typed after a failure (ADR-0033).

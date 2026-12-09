@@ -64,7 +64,8 @@ pub enum DialogBackground {
 /// apply the command, run the side effect, then follow up. The dispatcher
 /// toasts the effect's own report on success and leaves failures to the
 /// failure policy (ADR-0031); a [`Follow::Listing`] is read from the state
-/// the effect left behind.
+/// the effect left behind. After a failure, a dialog that
+/// [holds input](Dialog::holds_input) stays as it is instead of following.
 pub struct DialogOutcome {
     pub apply: Option<Command>,
     pub side_effect: Option<DialogSideEffect>,
@@ -250,6 +251,15 @@ pub trait Dialog {
     /// `handle_key`). `None` (default) = dialog has no help page.
     fn help(&self) -> Option<DialogHelp> {
         None
+    }
+
+    /// The dialog holds what the user typed: when its effect fails it stays
+    /// as it is, with the failure toasted, instead of following up — like a
+    /// failed insert confirm (ADR-0031, ADR-0033). Default `false`: a
+    /// confirmation or listing loses nothing, and reopening it would re-ask
+    /// what the toast answered.
+    fn holds_input(&self) -> bool {
+        false
     }
 }
 

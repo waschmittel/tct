@@ -540,7 +540,7 @@ This ensures no partial writes are visible even on crash.
 
 ### 8.1a Failed Operations Do Not End the Session
 
-`input::handle_input` / `handle_paste` decide in one place what a failure means (`input/failure/`, ADR-0031). Handlers propagate with `?`; a recoverable error — the default: storage, I/O, Board Editor, git, export — becomes a one-line toast and the session goes on. Only the data dir gate's refusals (newer/older/unreadable format, foreign owner) are fatal; terminal I/O ends the session from the event loop itself. After a failure the open board is as the disk has it (`BoardEditor::apply` rolls back, or re-reads after a partly landed write), an open insert keeps its text (the description editor counts a save as done only once it landed), a dialog that returns to a listing reads it after the effect, so a failed delete or restore still lists its row (ADR-0033), and the board list is re-read.
+`input::handle_input` / `handle_paste` decide in one place what a failure means (`input/failure/`, ADR-0031). Handlers propagate with `?`; a recoverable error — the default: storage, I/O, Board Editor, git, export — becomes a one-line toast and the session goes on. Only the data dir gate's refusals (newer/older/unreadable format, foreign owner) are fatal; terminal I/O ends the session from the event loop itself. After a failure the open board is as the disk has it (`BoardEditor::apply` rolls back, or re-reads after a partly landed write), an open insert keeps its text (the description editor counts a save as done only once it landed), a dialog that returns to a listing reads it after the effect, so a failed delete or restore still lists its row, a dialog holding typed input (the PDF export's path) stays as it was (ADR-0033), and the board list is re-read.
 
 ### 8.2 Modal Input Architecture
 
@@ -684,7 +684,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0030](adr/0030-tabs-become-spaces.md) | Tabs become spaces to the next tab stop (every 4 columns) in every view; the editor buffer, titles and names never hold a tab |
 | [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
 | [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
-| [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, nothing is staged |
+| [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, a dialog holding typed input stays after a failure, nothing is staged |
 | [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper |
 
 Foundational decisions not captured as ADRs:

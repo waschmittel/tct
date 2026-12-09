@@ -309,7 +309,7 @@ A `|` line followed by a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align),
 
 ### PDF export
 
-`p` in the board view or card detail exports the selected card (title, labels, due date, description, checklist) as a PDF/A document, in black and gray for monochrome printers; `P` is the same in color. A dialog asks where to save: type a path or browse with Up/Down and Tab. It starts in the last export folder and suggests the card title as file name. In the browser version the PDF is downloaded instead.
+`p` in the board view or card detail exports the selected card (title, labels, due date, description, checklist) as a PDF/A document, in black and gray for monochrome printers; `P` is the same in color. A dialog asks where to save: type a path or browse with Up/Down and Tab. It starts in the last export folder and suggests the card title as file name. If the file cannot be written, the error shows top right and the dialog stays as you typed it, so you can fix the path and press Enter again. In the browser version the PDF is downloaded instead.
 
 Sections, the checklist, code blocks and tables stay together on a page where they fit; long tables repeat their header row. Samples: [`docs/export-examples/`](export-examples/).
 
