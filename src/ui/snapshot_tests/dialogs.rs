@@ -585,6 +585,38 @@ fn snapshot_export_dialog_default_language() {
     insta::assert_snapshot!(export_dialog_screen("English (default)"));
 }
 
+/// A typed path wider than the input scrolls by columns, caret at its end.
+#[test]
+fn export_dialog_caret_counts_display_columns() {
+    use crate::dialog::Dialog;
+    use crate::dialog::export_pdf::ExportPdf;
+    use crate::model::id::CardId;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut dialog = ExportPdf::new(
+        CardId::generate(),
+        "Plan".into(),
+        "English (default)".into(),
+        crate::export::Theme::Mono,
+        tmp.path(),
+        tmp.path().to_path_buf(),
+    );
+    let key = |code| KeyEvent::new(code, KeyModifiers::empty());
+    for c in "/日本語のフォルダ名はとても長くて入力欄には収まらない/".chars()
+    {
+        dialog.handle_key(key(KeyCode::Char(c)), None);
+    }
+    dialog.handle_key(key(KeyCode::Char('x')), None);
+    let mut terminal = Terminal::new(TestBackend::new(60, 16)).unwrap();
+    terminal
+        .draw(|f| dialog.render(f, f.area(), None, ratatui::style::Color::Cyan))
+        .unwrap();
+    let at = terminal.get_cursor_position().unwrap();
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(at.x - 1, at.y)].symbol(), "x");
+    assert_eq!(buffer[(at.x - 4, at.y)].symbol(), "い");
+}
+
 #[test]
 fn snapshot_no_lists_notice() {
     with_temp_dir(|| {

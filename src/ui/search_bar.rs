@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
 use crate::app::App;
+use crate::text_units::DisplayCol;
 
 const PROMPT: &str = " /";
 
@@ -20,7 +21,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     ]);
     frame.render_widget(Paragraph::new(line), bar_area);
 
-    let cx = bar_area.x + PROMPT.len() as u16 + app.search_query.chars().count() as u16;
+    let typed = DisplayCol::of(PROMPT) + DisplayCol::of(&app.search_query);
+    let cx = bar_area.x.saturating_add(typed.to_u16());
     if cx < bar_area.x + bar_area.width {
         frame.set_cursor_position((cx, bar_area.y));
     }

@@ -16,7 +16,7 @@
 //! where another is expected is a compile error.
 
 use std::iter::Sum;
-use std::ops::{Add, AddAssign, Sub, SubAssign};
+use std::ops::{Add, AddAssign, Range, Sub, SubAssign};
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -142,6 +142,22 @@ impl DisplayCol {
     pub fn to_u16(self) -> u16 {
         u16::try_from(self.0).unwrap_or(u16::MAX)
     }
+}
+
+/// The part of the one-line `text` that a field `width` columns wide shows,
+/// scrolled so the caret at byte `cursor` stays in view with a column of its
+/// own: the bytes shown and the caret's column among them.
+pub fn caret_view(text: &str, cursor: usize, width: DisplayCol) -> (Range<usize>, DisplayCol) {
+    if width == DisplayCol::ZERO {
+        return (cursor..cursor, DisplayCol::ZERO);
+    }
+    let room = width - DisplayCol::new(1);
+    let mut start = 0;
+    while DisplayCol::of(&text[start..cursor]) > room {
+        start += text[start..].chars().next().map_or(0, char::len_utf8);
+    }
+    let end = start + width.fitting_prefix(&text[start..]);
+    (start..end.max(cursor), DisplayCol::of(&text[start..cursor]))
 }
 
 impl From<u16> for DisplayCol {

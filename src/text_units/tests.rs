@@ -172,3 +172,27 @@ fn highlights_count_bytes() {
     let bold_at = |x| buf[(x, 0)].modifier.contains(Modifier::BOLD);
     assert_eq!([0, 2, 4].map(bold_at), [false, true, false]);
 }
+
+#[test]
+fn the_caret_stays_in_view_and_the_view_fits() {
+    for line in lines(300) {
+        for width in (0..10).map(DisplayCol::new) {
+            let ends = line.char_indices().map(|(i, _)| i).chain([line.len()]);
+            for cursor in ends {
+                let (shown, caret) = caret_view(&line, cursor, width);
+                assert!(shown.start <= cursor && cursor <= shown.end, "{line:?}");
+                assert_eq!(caret, DisplayCol::of(&line[shown.start..cursor]));
+                if width == DisplayCol::ZERO {
+                    assert!(shown.is_empty());
+                    continue;
+                }
+                assert!(caret < width, "{line:?} {cursor}: {caret:?} in {width:?}");
+                // Scrolled no further than needed: one more char would not fit.
+                if let Some(c) = line[..shown.start].chars().next_back() {
+                    let wider = &line[shown.start - c.len_utf8()..cursor];
+                    assert!(DisplayCol::of(wider) >= width, "{line:?} {cursor}");
+                }
+            }
+        }
+    }
+}

@@ -56,6 +56,41 @@ fn snapshot_board_view_search_typing() {
     });
 }
 
+/// Wide chars take two columns: the caret follows the last one typed.
+#[test]
+fn snapshot_board_view_search_typing_wide_chars() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        press(&mut app, KeyCode::Char('/'));
+        for ch in "日本語".chars() {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        let (screen, before_caret) = render_with_caret(&app, 2);
+        assert_eq!(before_caret, "語");
+        insta::assert_snapshot!(screen);
+    });
+}
+
+/// A title wider than the input scrolls by columns, caret at its end.
+#[test]
+fn snapshot_title_edit_scrolls_wide_chars() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        press(&mut app, KeyCode::Char('t'));
+        let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+        crate::input::handle_input(&mut app, ctrl_u).unwrap();
+        for ch in "日本語のタイトルはとても長くて入力欄には収まらない".chars()
+        {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        let (screen, before_caret) = render_with_caret(&app, 2);
+        assert_eq!(before_caret, "い");
+        insta::assert_snapshot!(screen);
+    });
+}
+
 #[test]
 fn snapshot_status_toast() {
     with_temp_dir(|| {

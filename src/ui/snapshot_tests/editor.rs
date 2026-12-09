@@ -194,3 +194,24 @@ fn snapshot_date_picker() {
         .unwrap();
     insta::assert_snapshot!(buffer_to_string(terminal.backend().buffer()));
 }
+
+/// Typed full-width digits take two columns each; the caret follows them.
+#[test]
+fn date_picker_caret_counts_display_columns() {
+    let mut terminal = Terminal::new(TestBackend::new(40, 14)).unwrap();
+    let typed = "２０２６";
+    terminal
+        .draw(|frame| {
+            crate::ui::widgets::date_picker::render(
+                frame,
+                frame.area(),
+                typed,
+                typed.len(),
+                None,
+                ratatui::style::Color::Cyan,
+            );
+        })
+        .unwrap();
+    let at = terminal.get_cursor_position().unwrap();
+    assert_eq!(terminal.backend().buffer()[(at.x - 2, at.y)].symbol(), "６");
+}

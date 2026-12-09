@@ -7,22 +7,10 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
-/// The part of `text` a `width`-column field shows, scrolled so the caret at
-/// byte offset `cursor` stays in view: the visible text and the caret's
-/// column within it.
-fn scrolled(text: &str, cursor: usize, width: usize) -> (String, usize) {
-    // A field squeezed to nothing by a tiny terminal shows nothing.
-    if width == 0 {
-        return (String::new(), 0);
-    }
-    let caret = text[..cursor].chars().count();
-    let scroll = if caret >= width { caret - width + 1 } else { 0 };
-    let visible = text.chars().skip(scroll).take(width).collect();
-    (visible, caret - scroll)
-}
+use crate::text_units::caret_view;
 
 /// Draw `text` scrolled into the one-row `area` and, if `place_cursor`, put
-/// the terminal cursor on the caret.
+/// the terminal cursor on the caret at byte `cursor`.
 pub fn render(
     frame: &mut Frame,
     area: Rect,
@@ -31,9 +19,9 @@ pub fn render(
     style: Style,
     place_cursor: bool,
 ) {
-    let (visible, caret) = scrolled(text, cursor, area.width as usize);
-    frame.render_widget(Paragraph::new(Span::styled(visible, style)), area);
-    let x = area.x + caret as u16;
+    let (shown, caret) = caret_view(text, cursor, area.width.into());
+    frame.render_widget(Paragraph::new(Span::styled(&text[shown], style)), area);
+    let x = area.x + caret.to_u16();
     if place_cursor && x < area.x + area.width {
         frame.set_cursor_position((x, area.y));
     }
@@ -67,7 +55,14 @@ pub fn render_popup(
 
 #[cfg(test)]
 mod tests {
-    use super::scrolled;
+    use super::*;
+    use crate::text_units::DisplayCol;
+
+    /// The text a `width`-column field shows and the caret's column.
+    fn scrolled(text: &str, cursor: usize, width: usize) -> (String, usize) {
+        let (shown, caret) = caret_view(text, cursor, DisplayCol::new(width));
+        (text[shown].to_string(), caret.get())
+    }
 
     #[test]
     fn scrolled_keeps_the_caret_in_view() {
@@ -76,6 +71,15 @@ mod tests {
         assert_eq!(scrolled("abcdef", 6, 4), ("def".into(), 3));
         // `cursor` is a byte offset: 4 is behind "äö".
         assert_eq!(scrolled("äöüß", 4, 2), ("öü".into(), 1));
+    }
+
+    #[test]
+    fn scrolled_counts_display_columns() {
+        // Wide chars take two columns: two of them and the caret fill five.
+        assert_eq!(scrolled("日本語", 9, 5), ("本語".into(), 4));
+        assert_eq!(scrolled("日本語", 3, 4), ("日本".into(), 2));
+        // A combining mark takes none.
+        assert_eq!(scrolled("e\u{301}x", 3, 3), ("e\u{301}x".into(), 1));
     }
 
     #[test]

@@ -5,6 +5,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
+use crate::text_units::caret_view;
+
 const POPUP_WIDTH: u16 = 25;
 const POPUP_HEIGHT: u16 = 12;
 /// Seven days of " dd".
@@ -67,12 +69,9 @@ pub fn render(
         chunks[0].width.saturating_sub(1),
         1,
     );
-    let visible_w = input_area.width as usize;
-    let cursor_char_idx = buffer[..cursor.min(buffer.len())].chars().count();
-    let scroll = cursor_char_idx.saturating_sub(visible_w.saturating_sub(1));
-    let visible: String = buffer.chars().skip(scroll).take(visible_w).collect();
-    frame.render_widget(Paragraph::new(visible), input_area);
-    let cx = input_area.x + (cursor_char_idx - scroll) as u16;
+    let (shown, caret) = caret_view(buffer, cursor.min(buffer.len()), input_area.width.into());
+    frame.render_widget(Paragraph::new(&buffer[shown]), input_area);
+    let cx = input_area.x + caret.to_u16();
     if cx < input_area.x + input_area.width {
         frame.set_cursor_position((cx, input_area.y));
     }

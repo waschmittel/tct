@@ -212,6 +212,19 @@ fn render_to_string(app: &App) -> String {
     render_to_string_sized(app, WIDTH, HEIGHT)
 }
 
+/// The screen and the symbol just left of the terminal cursor (`width`
+/// columns wide): where a caret behind typed text must sit.
+fn render_with_caret(app: &App, width: u16) -> (String, String) {
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    terminal
+        .draw(|frame| crate::ui::render(frame, app))
+        .unwrap();
+    let at = terminal.get_cursor_position().unwrap();
+    let buffer = terminal.backend().buffer();
+    let before = buffer[(at.x - width, at.y)].symbol().to_string();
+    (buffer_to_string(buffer), before)
+}
+
 fn render_to_string_sized(app: &App, width: u16, height: u16) -> String {
     buffer_to_string(&render_to_buffer_sized(app, width, height))
 }

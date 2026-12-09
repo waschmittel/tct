@@ -17,6 +17,7 @@ use crate::export::Theme;
 use crate::export::path::{self, Entry};
 use crate::insert::line_input::{LineInput, LineKey};
 use crate::model::id::CardId;
+use crate::text_units::caret_view;
 
 const LISTING_ROWS: usize = 8;
 const WIDTH: u16 = 72;
@@ -165,8 +166,7 @@ impl ExportPdf {
     /// file name as ghost text while none is typed, and the cursor.
     fn render_input(&self, frame: &mut Frame, area: Rect) {
         let buffer = &self.input.buffer;
-        let cursor_col = buffer[..self.input.cursor].chars().count();
-        let scroll = (cursor_col + 1).saturating_sub(area.width as usize);
+        let (shown, caret) = caret_view(buffer, self.input.cursor, area.width.into());
         let (_, typed_name) = path::split_dir(buffer);
         let ghost = if typed_name.is_empty() {
             self.file_name.as_str()
@@ -174,11 +174,11 @@ impl ExportPdf {
             ""
         };
         let line = Line::from(vec![
-            Span::raw(buffer.chars().skip(scroll).collect::<String>()),
+            Span::raw(&buffer[shown.start..]),
             Span::styled(ghost.to_string(), dim()),
         ]);
         frame.render_widget(Paragraph::new(line), area);
-        frame.set_cursor_position((area.x + (cursor_col - scroll) as u16, area.y));
+        frame.set_cursor_position((area.x + caret.to_u16(), area.y));
     }
 
     /// A rule, with a `selected/total` counter when the listing scrolls.
