@@ -2,8 +2,8 @@
 
 use std::ops::{Deref, DerefMut};
 
-/// Owns the terminal and restores it (raw mode off, alternate screen left)
-/// when dropped: on return, on an early `?` and while unwinding. A panic
+/// Owns the terminal and restores it (bracketed paste and raw mode off,
+/// alternate screen left) when dropped: on return, on an early `?` and while unwinding. A panic
 /// is restored before its message prints by the hook `ratatui::try_init`
 /// installs; restoring twice is harmless.
 pub struct TerminalGuard<T = ratatui::DefaultTerminal> {
@@ -15,7 +15,32 @@ impl TerminalGuard {
     /// Take over the terminal. A half-done takeover (raw mode on, alternate
     /// screen failed) is undone before the error is returned.
     pub fn init() -> std::io::Result<Self> {
-        Self::try_new(ratatui::try_init, ratatui::restore)
+        Self::try_new(take_over, give_back)
+    }
+}
+
+/// Raw mode, alternate screen and bracketed paste: without it a terminal
+/// types a paste in as keys, so every newline is an Enter that continues
+/// lists and reflows tables (`AppEvent::Paste` never arrives).
+fn take_over() -> std::io::Result<ratatui::DefaultTerminal> {
+    let terminal = ratatui::try_init()?;
+    bracketed_paste(&mut std::io::stdout(), true)?;
+    Ok(terminal)
+}
+
+fn give_back() {
+    // Best effort, like `ratatui::restore`: a terminal that never enabled
+    // bracketed paste ignores the request.
+    let _ = bracketed_paste(&mut std::io::stdout(), false);
+    ratatui::restore();
+}
+
+fn bracketed_paste(out: &mut impl std::io::Write, on: bool) -> std::io::Result<()> {
+    use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+    if on {
+        crossterm::execute!(out, EnableBracketedPaste)
+    } else {
+        crossterm::execute!(out, DisableBracketedPaste)
     }
 }
 
@@ -55,7 +80,7 @@ mod tests {
     use std::cell::Cell;
     use std::io;
 
-    use super::TerminalGuard;
+    use super::{TerminalGuard, bracketed_paste};
 
     thread_local! {
         static RESTORES: Cell<usize> = const { Cell::new(0) };
@@ -121,5 +146,16 @@ mod tests {
             assert_eq!(RESTORES.get(), 0);
         });
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn bracketed_paste_is_switched_with_the_dec_2004_sequences() {
+        let written = |on| {
+            let mut out = Vec::new();
+            bracketed_paste(&mut out, on).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        assert_eq!(written(true), "\x1b[?2004h");
+        assert_eq!(written(false), "\x1b[?2004l");
     }
 }
