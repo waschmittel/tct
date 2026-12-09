@@ -6,13 +6,13 @@ use std::collections::HashMap;
 
 use chrono::{NaiveDate, Utc};
 
+use crate::app::LoadedBoard;
 use crate::model::board::BoardMeta;
 use crate::model::card::{Card, ChecklistItem};
-use crate::model::id::{BoardId, CardId};
+use crate::model::id::CardId;
 use crate::model::label::{Label, LabelColor};
 use crate::model::list::CardList;
-use crate::storage::{board_store, card_store};
-use crate::{errln, outln};
+use crate::outln;
 
 // ── Argument parsing ──────────────────────────────────────────────────────────
 
@@ -50,18 +50,7 @@ pub(super) fn flag_values_all<'a>(args: &'a [String], flag: &str) -> Vec<&'a str
         .collect()
 }
 
-// ── Data loading ──────────────────────────────────────────────────────────────
-
-/// Load a board's full Card map and its active (non-archived) Lists, with each
-/// List's `card_ids` derived from the Cards' `list_id`/`position`.
-pub(super) fn lists_and_cards(meta: &BoardMeta) -> (Vec<CardList>, HashMap<CardId, Card>) {
-    let cards = card_store::load_all_cards(&meta.id).unwrap_or_else(|e| {
-        errln!("Error: {e}");
-        std::process::exit(1);
-    });
-    let lists = crate::model::list::build_lists(meta, &cards, false);
-    (lists, cards)
-}
+// ── Card selection ────────────────────────────────────────────────────────────
 
 /// The non-archived Cards among `card_ids`, in order.
 pub(super) fn active_cards<'a>(
@@ -79,17 +68,21 @@ pub(super) fn count_active(card_ids: &[CardId], cards: &HashMap<CardId, Card>) -
     active_cards(card_ids, cards).len()
 }
 
-/// `(lists, active cards)` of a board; `(0, 0)` when it cannot be read.
-pub(super) fn board_summary_counts(board_id: &BoardId) -> (usize, usize) {
-    let Ok(meta) = board_store::load_board(board_id) else {
-        return (0, 0);
-    };
-    let (lists, cards) = lists_and_cards(&meta);
-    let total = lists
+/// The board's archived Cards, newest first (ties by id, so the order is total).
+pub(super) fn archived_cards(board: &LoadedBoard) -> Vec<&Card> {
+    let mut cards: Vec<&Card> = board.cards.values().filter(|c| c.archived).collect();
+    cards.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
+    cards
+}
+
+/// `(active lists, active cards)` of a loaded board.
+pub(super) fn board_summary_counts(board: &LoadedBoard) -> (usize, usize) {
+    let total = board
+        .lists
         .iter()
-        .map(|l| count_active(&l.card_ids, &cards))
+        .map(|l| count_active(&l.card_ids, &board.cards))
         .sum();
-    (lists.len(), total)
+    (board.lists.len(), total)
 }
 
 // ── Output formatting ─────────────────────────────────────────────────────────

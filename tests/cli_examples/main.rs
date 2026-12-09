@@ -14,13 +14,21 @@ mod labels;
 mod lists;
 mod misc;
 mod search;
+mod unreadable;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn tct(tmp: &TempDir, args: &[&str]) -> Output {
+    tct_env(tmp, &[], args)
+}
+
+/// [`tct`] with extra environment variables.
+fn tct_env(tmp: &TempDir, env: &[(&str, &str)], args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tct"))
         .args(args)
         .env("TCT_DATA_DIR", tmp.path())
+        .env_remove("TCT_SKIP_CORRUPT")
+        .envs(env.iter().copied())
         .output()
         .expect("failed to run tct binary")
 }

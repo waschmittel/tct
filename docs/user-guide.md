@@ -803,7 +803,7 @@ Check if the file exists on disk:
 ls .tct/boards/*/card-*.json
 ```
 
-A card is shown only if its `list_id` names a list in `board.json`. If a card is missing, open its `card-*.json` and check that `list_id` matches an `id` in the board's `lists` array (and that `archived` is `false`). Fix the `list_id` to re-home an orphaned card.
+A card belongs to the list its `list_id` names in `board.json`. A card whose `list_id` names no list is re-homed when its board is loaded — opened in the TUI or used by any `tct` command — at the end of the first active list, and label ids the board does not define are dropped; both repairs are saved. If a card is still missing, open its `card-*.json` and check that `archived` is `false`, and that its list is not archived (`tct lists <board> --archived`).
 
 ### macOS Cmd key not working
 

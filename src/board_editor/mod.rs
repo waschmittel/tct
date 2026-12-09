@@ -8,6 +8,7 @@
 use std::cell::Cell;
 
 use crate::app::LoadedBoard;
+use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::id::{BoardId, CardId};
 use crate::model::list::{CardList, build_lists};
@@ -68,7 +69,14 @@ impl PendingWrite {
 
 impl BoardEditor {
     pub fn load(board_id: &BoardId) -> Result<Self, BoardEditorError> {
-        let meta = board_store::load_board(board_id)?;
+        Self::from_meta(board_store::load_board(board_id)?)
+    }
+
+    /// Load the Cards of a Board whose `board.json` the caller has already
+    /// read — the CLI finds it in the directory listing — so the file is read
+    /// once per run.
+    pub fn from_meta(meta: BoardMeta) -> Result<Self, BoardEditorError> {
+        let board_id = &meta.id;
         let mut cards = card_store::load_all_cards(board_id)?;
         let diagnostics = repair_references(board_id, &meta, &mut cards);
         let lists = build_lists(&meta, &cards, false);

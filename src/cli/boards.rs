@@ -3,6 +3,7 @@
 use super::lookup::{find_archived_board, find_board};
 use super::util::{board_summary_counts, flag_value, has_flag};
 use crate::board_directory;
+use crate::board_editor::BoardEditor;
 use crate::outln;
 
 pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
@@ -50,8 +51,10 @@ fn list_active() -> anyhow::Result<()> {
         return Ok(());
     }
     outln!("Active boards ({}):", boards.len());
-    for board in &boards {
-        let (lists, total_cards) = board_summary_counts(&board.id);
+    for meta in boards {
+        let editor = BoardEditor::from_meta(meta)?;
+        let board = &editor.board().meta;
+        let (lists, total_cards) = board_summary_counts(editor.board());
         outln!(
             "  [{}]  {:<30} {} lists, {} active cards",
             board.id,

@@ -37,6 +37,40 @@ fn load_strips_dangling_label_refs() {
     });
 }
 
+/// `from_meta` takes the board as the caller read it (`board.json` is not
+/// read again) and otherwise loads like `load`: cards, lists, repairs.
+#[test]
+fn from_meta_uses_the_given_meta_and_loads_like_load() {
+    with_temp_dir(|| {
+        let (mut meta, card_id) = seed_board_with_card();
+        let mut card = card_store::load_card(&meta.id, &card_id).unwrap();
+        card.label_ids = vec!["nolabel1".into()];
+        card_store::save_card(&meta.id, &card).unwrap();
+        let loaded = BoardEditor::load(&meta.id).unwrap();
+
+        meta.name = "As listed".into();
+        let editor = BoardEditor::from_meta(meta.clone()).unwrap();
+        assert_eq!(editor.board().meta.name, "As listed");
+        assert_eq!(board_store::load_board(&meta.id).unwrap().name, "Test");
+        let lists = |e: &BoardEditor| -> Vec<_> {
+            e.board()
+                .lists
+                .iter()
+                .map(|l| (l.id.clone(), l.card_ids.clone()))
+                .collect()
+        };
+        assert_eq!(lists(&editor), lists(&loaded));
+        assert_eq!(
+            lists(&editor),
+            vec![(meta.lists[0].id.clone(), vec![card_id.clone()])]
+        );
+        assert!(editor.board().cards[&card_id].label_ids.is_empty());
+        assert_eq!(loaded.diagnostics.len(), 1);
+        // Repaired on disk by the first load, so nothing is left to repair.
+        assert!(editor.diagnostics.is_empty());
+    });
+}
+
 #[test]
 fn load_clean_board_has_no_diagnostics() {
     with_temp_dir(|| {

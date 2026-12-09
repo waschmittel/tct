@@ -49,7 +49,7 @@ src/
     path.rs          # Default file name, typed-path resolution, directory suggestions
     web.rs           # Browser sessions: PDF sent through the terminal stream (OSC 7733)
   cli/
-    mod.rs           # CLI dispatch
+    mod.rs           # CLI dispatch; commands return errors to main (the only exit)
     help.rs          # `tct --help [topic]`: overview, cli/examples/env, embedded README + user guide (`--toc`, `--section`)
     boards.rs        # `tct boards`
     lists.rs         # `tct lists`
@@ -57,7 +57,7 @@ src/
     checklist.rs     # `tct checklist`
     labels.rs        # `tct labels`
     search.rs        # `tct search`
-    lookup.rs        # ID/name resolution shared by all subcommands
+    lookup.rs        # ID/name resolution; open_board: find + load once via BoardEditor
     util.rs          # Flag parsing + output formatting helpers
   model/
     board.rs         # BoardMeta (id derived from its directory), ListMeta (inline in board.json)

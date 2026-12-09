@@ -2,8 +2,8 @@
 
 use anyhow::{Context, bail};
 
-use super::lookup::{find_board, find_card_in_lists};
-use super::util::{check_mark, flag_value, fmt_progress, lists_and_cards, required_arg};
+use super::lookup::{find_card, open_board};
+use super::util::{check_mark, flag_value, fmt_progress, required_arg};
 use crate::board_editor::BoardEditor;
 use crate::command::Command;
 use crate::model::card::Card;
@@ -17,13 +17,13 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     )?;
     let card_partial = required_arg(args, 1, "Missing required argument: card name")?;
 
-    let board = find_board(board_partial, by_id)?;
-    let (lists, all_cards) = lists_and_cards(&board);
-    let find_card = || find_card_in_lists(&lists, &all_cards, card_partial, false, by_id);
+    let mut editor = open_board(board_partial, by_id)?;
+    let find = |editor: &BoardEditor| {
+        find_card(editor.board(), card_partial, by_id).map(|(_, card)| card.clone())
+    };
 
     if let Some(text) = flag_value(args, "--add") {
-        let (_, card) = find_card()?;
-        let mut editor = BoardEditor::load(&board.id)?;
+        let card = find(&editor)?;
         editor.apply(Command::AddChecklistItem {
             card_id: card.id,
             text: text.to_string(),
@@ -31,9 +31,8 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         outln!("Added checklist item '{}' to card '{}'.", text, card.title);
     } else if let Some(n_str) = flag_value(args, "--toggle") {
         let n = parse_item_number(n_str)?;
-        let (_, card) = find_card()?;
+        let card = find(&editor)?;
         let idx = item_index(n, &card)?;
-        let mut editor = BoardEditor::load(&board.id)?;
         editor.apply(Command::ToggleChecklistItem {
             card_id: card.id.clone(),
             item_idx: idx,
@@ -51,16 +50,15 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         );
     } else if let Some(n_str) = flag_value(args, "--delete") {
         let n = parse_item_number(n_str)?;
-        let (_, card) = find_card()?;
+        let card = find(&editor)?;
         let idx = item_index(n, &card)?;
-        let mut editor = BoardEditor::load(&board.id)?;
         editor.apply(Command::RemoveChecklistItem {
             card_id: card.id.clone(),
             item_idx: idx,
         })?;
         outln!("Deleted checklist item '{}'.", card.checklist[idx].text);
     } else {
-        let (_, card) = find_card()?;
+        let card = find(&editor)?;
         outln!("Card: {}  Checklist: {}", card.title, fmt_progress(&card));
         if card.checklist.is_empty() {
             outln!("  (no items)");

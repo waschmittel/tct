@@ -118,7 +118,7 @@ The help overlay is the single source of truth for keybindings — README.md no 
 5. The rendering site (`ui/board_view.rs`, `ui/board_selector.rs`, `ui/card_detail.rs`) keys off `handler.surface()` and `handler.title()`/`line_buffer()` automatically — no UI edits needed for line editors.
 
 ### New CLI subcommand
-1. Add a `<name>.rs` module in `src/cli/` with a `pub(super) fn run`
+1. Add a `<name>.rs` module in `src/cli/` with a `pub(super) fn run` returning `anyhow::Result` — never exit (`main::exit_on_error` is the one exit point; `cli::tests` pins it). A board-scoped command loads its board once with `lookup::open_board` (directory listing → `BoardEditor::from_meta`), reads via `editor.board()`, writes via `editor.apply(Command)`; board-collection operations go through `board_directory`
 2. Add `mod <name>;` in `src/cli/mod.rs`
 3. Wire the dispatch arm in `cli::run`'s `match sub`
 4. Add the command's usage block to the `CLI` string in `cli/help.rs` (`tct --help cli`, the full CLI reference; add a line to `EXAMPLES` if it belongs in the workflow — `help_examples_all_run` executes them — README.md only carries basic usage + an example workflow)

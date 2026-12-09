@@ -66,6 +66,47 @@ fn cards_archive_restore_delete() {
     assert!(out.contains("Permanently deleted card 'Fix bug'"), "{out}");
 }
 
+/// Archived cards are listed newest first, and active and archived lookups
+/// each see only their own cards.
+#[test]
+fn archived_cards_order_and_lookups() {
+    let tmp = TempDir::new().unwrap();
+    ok(&tmp, &["boards", "--create", "Proj"]);
+    ok(&tmp, &["lists", "Proj", "--create", "Tasks"]);
+    for title in ["Old one", "Kept", "New one"] {
+        ok(&tmp, &["cards", "Proj", "--create", "Tasks", title]);
+    }
+    ok(&tmp, &["cards", "Proj", "--archive", "Old"]);
+    ok(&tmp, &["cards", "Proj", "--archive", "New"]);
+
+    let out = ok(&tmp, &["cards", "Proj", "--archived"]);
+    let titles: Vec<_> = out
+        .lines()
+        .skip(1)
+        .map(|l| l.split("]  ").nth(1).unwrap().split("  (").next().unwrap())
+        .collect();
+    assert_eq!(titles, ["New one", "Old one"], "{out}");
+    assert!(out.contains("(archived cards: 2)"), "{out}");
+
+    let e = fail(&tmp, &["cards", "Proj", "--show", "Old"]);
+    assert!(e.contains("No card matches 'Old'"), "{e}");
+    let e = fail(&tmp, &["cards", "Proj", "--restore", "Kept"]);
+    assert!(e.contains("No archived card matches 'Kept'"), "{e}");
+    let e = fail(&tmp, &["cards", "Proj", "--delete", "one"]);
+    assert!(e.contains("Multiple archived cards match 'one'"), "{e}");
+
+    ok(&tmp, &["cards", "Proj", "--delete", "New"]);
+    ok(&tmp, &["cards", "Proj", "--restore", "Old"]);
+    let out = ok(&tmp, &["cards", "Proj", "--archived"]);
+    assert!(out.contains("(archived cards: 0)"), "{out}");
+    let out = ok(&tmp, &["cards", "Proj"]);
+    assert!(
+        out.contains("(2 active cards)") && !out.contains("New one"),
+        "{out}"
+    );
+    assert_eq!(card_files(&tmp).len(), 2);
+}
+
 #[test]
 fn cards_edit_no_fields_errors() {
     let tmp = TempDir::new().unwrap();

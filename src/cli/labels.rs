@@ -1,11 +1,14 @@
 //! `tct labels <board>` subcommand: list/create/delete/assign/remove board labels.
+//!
+//! Labels live in `board.json`, so only the commands that change something
+//! load the board's Cards (a corrupt card file does not hide the labels).
 
-use super::lookup::{find_board, find_card_in_lists, find_label};
-use super::util::{flag_value, flag_values2, label_color_name, lists_and_cards, required_arg};
+use super::lookup::{find_board, find_card, find_label};
+use super::util::{flag_value, flag_values2, label_color_name, required_arg};
 use crate::board_editor::BoardEditor;
 use crate::command::Command;
 use crate::model::board::BoardMeta;
-use crate::model::label::LabelColor;
+use crate::model::label::{Label, LabelColor};
 use crate::outln;
 
 pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
@@ -19,27 +22,21 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     if let Some(name) = flag_value(args, "--create") {
         let existing: Vec<_> = board.labels.iter().map(|l| l.color).collect();
         let color = LabelColor::generate_pastel(&existing);
-        let mut editor = BoardEditor::load(&board.id)?;
-        editor.apply(Command::DefineLabel {
+        let board_name = board.name.clone();
+        BoardEditor::from_meta(board)?.apply(Command::DefineLabel {
             name: name.to_string(),
             color,
         })?;
-        outln!("Created label '{name}' on board '{}'.", board.name);
+        outln!("Created label '{name}' on board '{board_name}'.");
     } else if let Some(label_partial) = flag_value(args, "--delete") {
-        let label = find_label(&board.labels, label_partial, by_id)?;
-        let mut editor = BoardEditor::load(&board.id)?;
-        editor.apply(Command::DeleteLabel {
-            label_id: label.id.clone(),
-        })?;
-        outln!(
-            "Deleted label '{}' from board '{}'.",
-            label.name,
-            board.name
-        );
+        let label = find_label(&board.labels, label_partial, by_id)?.clone();
+        let board_name = board.name.clone();
+        BoardEditor::from_meta(board)?.apply(Command::DeleteLabel { label_id: label.id })?;
+        outln!("Deleted label '{}' from board '{board_name}'.", label.name);
     } else if let Some((card_partial, label_partial)) = flag_values2(args, "--assign") {
-        set_label(&board, card_partial, label_partial, true, by_id)?;
+        set_label(board, card_partial, label_partial, true, by_id)?;
     } else if let Some((card_partial, label_partial)) = flag_values2(args, "--remove") {
-        set_label(&board, card_partial, label_partial, false, by_id)?;
+        set_label(board, card_partial, label_partial, false, by_id)?;
     } else {
         list_labels(&board);
     }
@@ -49,17 +46,21 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
 /// `--assign` (`assign == true`) or `--remove` a label on a card; a no-op
 /// that says so when the card already is in that state.
 fn set_label(
-    board: &BoardMeta,
+    board: BoardMeta,
     card_partial: &str,
     label_partial: &str,
     assign: bool,
     by_id: bool,
 ) -> anyhow::Result<()> {
-    let label = find_label(&board.labels, label_partial, by_id)?;
-    let (lists, all_cards) = lists_and_cards(board);
-    let (_, card) = find_card_in_lists(&lists, &all_cards, card_partial, false, by_id)?;
-    let (label_name, card_title) = (&label.name, &card.title);
-    if card.label_ids.contains(&label.id) == assign {
+    let Label {
+        id: label_id,
+        name: label_name,
+        ..
+    } = find_label(&board.labels, label_partial, by_id)?.clone();
+    let mut editor = BoardEditor::from_meta(board)?;
+    let (_, card) = find_card(editor.board(), card_partial, by_id)?;
+    let (card_id, card_title) = (card.id.clone(), card.title.clone());
+    if card.label_ids.contains(&label_id) == assign {
         if assign {
             outln!("Label '{label_name}' already assigned to card '{card_title}'.");
         } else {
@@ -67,11 +68,7 @@ fn set_label(
         }
         return Ok(());
     }
-    let mut editor = BoardEditor::load(&board.id)?;
-    editor.apply(Command::ToggleLabel {
-        card_id: card.id.clone(),
-        label_id: label.id.clone(),
-    })?;
+    editor.apply(Command::ToggleLabel { card_id, label_id })?;
     if assign {
         outln!("Assigned label '{label_name}' to card '{card_title}'.");
     } else {

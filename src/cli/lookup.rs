@@ -4,17 +4,21 @@
 //! present in the command, identifier args are matched as exact IDs
 //! instead. Multiple name matches produce an error listing all candidates
 //! so the user can re-run with `--by-id` and the unambiguous ID.
-
-use std::collections::HashMap;
+//!
+//! A Board is resolved from the [`board_directory`] listing and then loaded
+//! once ([`open_board`]); Lists, Cards and Labels are resolved in that one
+//! loaded board.
 
 use anyhow::bail;
 
+use super::util::{active_cards, archived_cards};
+use crate::app::LoadedBoard;
+use crate::board_directory;
+use crate::board_editor::BoardEditor;
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
-use crate::model::id::{BoardId, CardId};
 use crate::model::label::Label;
 use crate::model::list::CardList;
-use crate::storage::{board_store, card_store};
 
 /// Find one item from a borrowed slice by exact ID or by case-insensitive name substring.
 pub(super) fn resolve_one_ref<'a, T>(
@@ -90,7 +94,7 @@ fn single_match<T>(
 
 pub(super) fn find_board(partial: &str, by_id: bool) -> anyhow::Result<BoardMeta> {
     resolve_one_owned(
-        board_store::list_boards()?,
+        board_directory::list()?,
         partial,
         by_id,
         |b| &b.id,
@@ -99,9 +103,15 @@ pub(super) fn find_board(partial: &str, by_id: bool) -> anyhow::Result<BoardMeta
     )
 }
 
+/// The active Board `partial` names, loaded for the whole command: reads go
+/// through [`BoardEditor::board`], changes through [`BoardEditor::apply`].
+pub(super) fn open_board(partial: &str, by_id: bool) -> anyhow::Result<BoardEditor> {
+    Ok(BoardEditor::from_meta(find_board(partial, by_id)?)?)
+}
+
 pub(super) fn find_archived_board(partial: &str, by_id: bool) -> anyhow::Result<BoardMeta> {
     resolve_one_owned(
-        board_store::list_archived_boards()?,
+        board_directory::list_archived()?,
         partial,
         by_id,
         |b| &b.id,
@@ -118,43 +128,38 @@ pub(super) fn find_list<'a>(
     resolve_one_ref(lists, partial, by_id, |l| &l.id, |l| &l.name, "list")
 }
 
-pub(super) fn find_card_in_lists(
-    lists: &[CardList],
-    all_cards: &HashMap<CardId, Card>,
+/// The active Card `partial` names in an active List of `board`, with that List.
+pub(super) fn find_card<'a>(
+    board: &'a LoadedBoard,
     partial: &str,
-    include_archived: bool,
     by_id: bool,
-) -> anyhow::Result<(CardList, Card)> {
-    let mut candidates = lists.iter().flat_map(|list| {
-        list.card_ids
-            .iter()
-            .filter_map(|id| all_cards.get(id))
-            .filter(|card| include_archived || !card.archived)
+) -> anyhow::Result<(&'a CardList, &'a Card)> {
+    let mut candidates = board.lists.iter().flat_map(|list| {
+        active_cards(&list.card_ids, &board.cards)
+            .into_iter()
             .map(move |card| (list, card))
     });
-    let (list, card) = if by_id {
-        candidates
+    if by_id {
+        return candidates
             .find(|(_, card)| card.id == partial)
-            .ok_or_else(|| anyhow::anyhow!("No card with ID '{partial}'."))?
-    } else {
-        let q = name_query(partial);
-        let matches: Vec<_> = candidates
-            .filter(|(_, card)| card.title.to_lowercase().contains(&q))
-            .collect();
-        single_match(matches, partial, "card", |(_, c)| {
-            format!("{} [{}]", c.title, c.id)
-        })?
-    };
-    Ok((list.clone(), card.clone()))
+            .ok_or_else(|| anyhow::anyhow!("No card with ID '{partial}'."));
+    }
+    let q = name_query(partial);
+    let matches: Vec<_> = candidates
+        .filter(|(_, card)| card.title.to_lowercase().contains(&q))
+        .collect();
+    single_match(matches, partial, "card", |(_, c)| {
+        format!("{} [{}]", c.title, c.id)
+    })
 }
 
-pub(super) fn find_archived_card(
-    board_id: &BoardId,
+pub(super) fn find_archived_card<'a>(
+    board: &'a LoadedBoard,
     partial: &str,
     by_id: bool,
-) -> anyhow::Result<Card> {
+) -> anyhow::Result<&'a Card> {
     resolve_one_owned(
-        card_store::list_archived_cards(board_id)?,
+        archived_cards(board),
         partial,
         by_id,
         |c| &c.id,

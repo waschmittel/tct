@@ -362,17 +362,26 @@ sequenceDiagram
     participant Script as Script / User
     participant Main as main()
     participant CLI as cli::run()
-    participant Storage as storage/*
+    participant Dir as board_directory
+    participant Editor as BoardEditor
 
     Script->>Main: tct cards "Board" --create "To Do" "Fix bug"
     Main->>CLI: run(args)
-    CLI->>Storage: find_board("Board")
-    Storage-->>CLI: BoardMeta
-    CLI->>Storage: find_list("To Do")
-    Storage-->>CLI: CardList (derived)
-    CLI->>Storage: save_card(new Card with list_id + position)
+    CLI->>Dir: list()
+    Dir-->>CLI: BoardMeta (matched by name)
+    CLI->>Editor: from_meta(meta) (loads the cards once)
+    CLI->>CLI: find_list("To Do") in editor.board()
+    CLI->>Editor: apply(AddCard)
+    Editor-->>CLI: Ok (card saved with list_id + position)
     CLI-->>Script: stdout: "Created card 'Fix bug'..."
+    CLI-->>Main: Err(e) on any failure
+    Main-->>Script: stderr: "Error: …", exit 1
 ```
+
+A command resolves its Board once from the directory listing and loads it once
+through the Board Editor: reads use `editor.board()`, changes `editor.apply`.
+Errors are returned, never exit the process; `main` prints the one `Error:` line
+and exits 1.
 
 ### 6.3 Modal Input State Machine
 

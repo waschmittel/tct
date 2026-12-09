@@ -6,6 +6,11 @@
 //! runs before the data directory exists. The `--board <name>` flag
 //! (handled by [`resolve_board_flag`]) is the single exception — it opens
 //! the TUI on a board rather than running a headless command.
+//!
+//! The CLI is a thin layer over the aggregates: a board-scoped command loads
+//! its board once ([`lookup::open_board`]), reads `editor.board()` and changes
+//! it through `editor.apply`; the board collection is [`crate::board_directory`]'s.
+//! Every error is returned to `main`, which prints one `Error:` line and exits 1.
 
 mod boards;
 mod cards;
@@ -16,6 +21,8 @@ mod labels;
 mod lists;
 mod lookup;
 mod search;
+#[cfg(test)]
+mod tests;
 mod util;
 
 #[cfg(test)]

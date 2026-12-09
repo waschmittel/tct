@@ -4,14 +4,13 @@ use anyhow::{Context, bail};
 use regex::Regex;
 
 use super::lookup::name_query;
-use super::util::{
-    flag_value, flag_values_all, has_flag, lists_and_cards, print_card_line, required_arg,
-};
+use super::util::{flag_value, flag_values_all, has_flag, print_card_line, required_arg};
+use crate::board_directory;
+use crate::board_editor::BoardEditor;
 use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::label::Label;
 use crate::outln;
-use crate::storage::board_store;
 
 pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     let text = required_arg(
@@ -34,7 +33,7 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
         None
     };
 
-    let mut boards = board_store::list_boards()?;
+    let mut boards = board_directory::list()?;
     if !board_filters.is_empty() {
         boards.retain(|b| {
             let name = b.name.to_lowercase();
@@ -57,9 +56,11 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     };
 
     let mut total = 0usize;
-    for board in &boards {
-        let (lists, all_cards) = lists_and_cards(board);
-        let filtered_lists = lists.iter().filter(|list| {
+    for meta in boards {
+        let editor = BoardEditor::from_meta(meta)?;
+        let loaded = editor.board();
+        let board = &loaded.meta;
+        let filtered_lists = loaded.lists.iter().filter(|list| {
             list_filter
                 .as_ref()
                 .is_none_or(|f| list.name.to_lowercase().contains(f.as_str()))
@@ -68,7 +69,7 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
             let matching: Vec<&Card> = list
                 .card_ids
                 .iter()
-                .filter_map(|id| all_cards.get(id))
+                .filter_map(|id| loaded.cards.get(id))
                 .filter(|card| matches(card, board))
                 .collect();
             if matching.is_empty() {
