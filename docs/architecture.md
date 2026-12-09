@@ -5,10 +5,16 @@ see the [arc42 document](arc42.md); for design decisions see [docs/adr/](adr/).
 
 ```
 src/
-  footnote.rs        # Footnotes `[^x]` / `[^x]: …`: parsing, numbering, extraction (ADR-0017)
+  footnote.rs        # Footnotes `[^x]` / `[^x]: …`: numbering, renumbering, labels; found by the syntax tree (ADR-0017)
   alert.rs           # Alert kinds (`[!note]` …): parsing, colors, icons (ADR-0016)
   tabs.rs            # Tabs -> spaces to the next stop, one rule for editor, read view, PDF (ADR-0030)
-  code_fence.rs      # Fenced code: a line starting with ``` (no indent, no `~~~`), one rule for editor, read view, PDF
+  syntax/            # The markdown dialect as one lossless syntax tree; every consumer reads it (ADR-0032)
+    mod.rs           # `Tree`, `Node`, `Kind`; queries (row, enclosing, in_code, references, footnotes, position)
+    parse.rs         # Block parser: precedence, containers (code, `>>>` quotes, citations, tables, footnotes)
+    inline.rs        # Inline nodes: spans (inline_markup.rs) and footnote references
+    line.rs          # Line recognizers: fences, quote fences, citations, alerts, list markers, headings, footnotes
+    table.rs         # Table line syntax: cells, delimiter rows, pipes, matrix headers
+    tests.rs         # Lossless/nesting invariants over a random corpus, outline golden, structure cases
   inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
   app.rs             # App state, AppMode, LoadedBoard, on_tick reload
@@ -32,7 +38,7 @@ src/
   export/
     mod.rs           # Card export entry point (`card_pdf`)
     lang.rs          # Language detection (whichlang): quotes, fixed texts, alert titles (ADR-0018)
-    blocks.rs        # Description markdown -> blocks/runs for the PDF layout (`>>>` multiline quotes, ADR-0015; alerts, ADR-0016)
+    blocks.rs        # Syntax tree -> blocks/runs and notes for the PDF layout (`>>>` quotes, ADR-0015; alerts, ADR-0016; footnotes, ADR-0017)
     pdf/             # Layout + PDF/A-2b emission (krilla, bundled DejaVu fonts); Mono/Color themes (ADR-0014), matrix tables (ADR-0013)
       mod.rs         # Constants, draw ops, `Flow` state, `render`/`render_at`
       fonts.rs       # Bundled faces, glyph metrics
@@ -125,11 +131,10 @@ src/
     status_bar.rs    # Mode + hints + status messages
     markdown/        # Markdown read view; never moves characters (ADR-0015)
       mod.rs         # MarkdownRenderer: layout of classified lines (wrap, glyph substitution)
-      classify.rs    # Source line -> styled byte ranges (`Run`, `Glyph`, `Layout`), block state; also drives editor highlighting
+      classify.rs    # Syntax tree line -> styled byte ranges (`Run`, `Glyph`, `Layout`); also drives editor highlighting
       table.rs       # Pipe tables, matrix tables
-      quote.rs       # Citations, `>>>` quotes, alerts, list indent
       wrap.rs        # Span wrapping with hanging indent
-      inline.rs      # Line/inline runs (headings, lists, footnotes; spans via inline_markup.rs)
+      inline.rs      # Inline runs of a text node (spans, footnote references)
     snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/
     widgets/
       card_widget.rs # Individual card rendering

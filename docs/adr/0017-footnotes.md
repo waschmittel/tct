@@ -2,7 +2,7 @@
 
 ## Syntax
 
-As on GitHub/GitLab: a reference `text[^label]` and a definition line `[^label]: note`, anywhere in the text. Labels are any run without whitespace, `[`, `]`, `^`. A definition continues over following non-blank lines that start no other block (lazy continuation) and over paragraphs indented by four spaces after a blank line. Fenced code and inline code are never scanned. The first definition of a label wins; unreferenced definitions are not printed; references without definition stay literal.
+As on GitHub/GitLab: a reference `text[^label]` and a definition line `[^label]: note`, anywhere in the text. Labels are any run without whitespace, `[`, `]`, `^`. A definition continues over following non-blank lines that start no other block (lazy continuation) and over paragraphs indented by four spaces after a blank line. Fenced code and inline code are never scanned. (Since ADR-0032 the syntax tree finds definitions and references for every consumer; a definition also ends at a `>>>` line, and only real code spans — paired single backticks — hide references.) The first definition of a label wins; unreferenced definitions are not printed; references without definition stay literal.
 
 ## Rendering
 

@@ -236,8 +236,11 @@ graph TB
         end
 
         EVENT["event.rs<br>EventHandler (key, paste, tick polling)"]
+        SYNTAX["syntax/<br>Markdown syntax tree, read by every consumer (ADR-0032)"]
     end
 
+    MD_UI --> SYNTAX
+    INS_MD --> SYNTAX
     ENTRY --> CLI_MOD
     ENTRY --> APP_MOD
     ENTRY --> EVENT
@@ -303,7 +306,7 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `dialog.rs` | Confirmation, label picker, label manager, archive dialogs |
 | `search_bar.rs` | Search input bar |
 | `status_bar.rs` | Mode indicators + keyboard hints |
-| `markdown/` | Markdown classifier (styled byte ranges per source line, shared with the editor highlighting, ADR-0028) + read-view layout |
+| `markdown/` | Markdown classifier (the syntax tree as styled byte ranges per source line, shared with the editor highlighting, ADR-0028) + read-view layout |
 | `widgets/card_widget.rs` | Individual card rendering (title, labels, due, checklist progress) |
 | `widgets/list_widget.rs` | List column with card stack |
 | `widgets/date_picker.rs` | Calendar grid for the due-date picker |
@@ -633,7 +636,7 @@ Card description editing operates over `MarkdownEditor` with rich formatting, ne
 
 ### 8.11 Description Emphasis, Tables and PDF Export
 
-The description is Markdown text; two parsers read it and are kept in step: `ui/markdown/` (its classifier styles both the editor buffer and the read view, ADR-0028) and the PDF (`export/blocks.rs`, which re-parses the text in the same dialect). Emphasis is toggled by `insert/emphasis.rs` (`Ctrl+B` bold, `Ctrl+E` italic, ADR-0012) as an XOR on the run of `*` around the text (1 italic, 2 bold, 3 both); `***x***` renders as bold italic everywhere, in the PDF with the bundled `DejaVuSans-BoldOblique`.
+The description is Markdown text in tct's own dialect, parsed once into a lossless syntax tree (`src/syntax/`, ADR-0032) that every consumer reads: `ui/markdown/` styles its byte ranges (the classifier styles both the editor buffer and the read view, ADR-0028), the PDF (`export/blocks.rs`) maps its blocks, and the editor's list, table, alert and footnote operations ask it what surrounds the cursor. Emphasis is toggled by `insert/emphasis.rs` (`Ctrl+B` bold, `Ctrl+E` italic, ADR-0012) as an XOR on the run of `*` around the text (1 italic, 2 bold, 3 both); `***x***` renders as bold italic everywhere, in the PDF with the bundled `DejaVuSans-BoldOblique`.
 
 Pipe tables are modelled by `insert/table.rs` (`Table`), shared by the editor (live reformatting), the read view and the PDF. A table whose top-left cell is empty is a *matrix* (`Table::is_matrix`, ADR-0013): its first column is bold, the corner is open, and the PDF draws it with heavier label/content separators and its own thresholds for column and row lines.
 
@@ -668,6 +671,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0024](adr/0024-website-no-horizontal-scroll.md) | Website invariant: never allow horizontal page scroll at any viewport width (down to 320px) |
 | [0025](adr/0025-editor-find-and-replace.md) | In-editor Find and Find & Replace: docked bar, regex default, Tab-focusable chips, zero vendor patch |
 | [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
+| [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
 
 Foundational decisions not captured as ADRs:
 

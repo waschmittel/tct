@@ -271,6 +271,8 @@ In the PDF, `...` becomes `…` and straight quotes become typographic ones (`�
 | shift+tab | Un-nest list item (or selected lines) |
 | esc | Cancel (confirms if changed) |
 
+Inside a fenced code block the text is code, as the read view and the PDF show it: `enter`, `tab` and `shift+tab` type plain text there, and pipe lines are no table.
+
 Saving (`ctrl+s` / `ctrl+q`) normalizes the text (tables, list indents, numbering; not fenced code) and writes only if something changed, which keeps history and sync free of noise. The cursor position is stored in the card and restored on the next edit.
 
 On macOS, **Cmd** can substitute for `ctrl` in terminals that support it (kitty, Alacritty, WezTerm).
@@ -292,7 +294,7 @@ When a chip is focused, `enter` or `space` activates or toggles it. `esc` closes
 
 #### Tables
 
-A run of `|` lines whose second line is a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align) is a table, reformatted on every edit. `tab` / `shift+tab` walk the cells (`tab` in the last cell adds a row), `enter` goes down a row, `ctrl+t` inserts a skeleton, `alt+←↑↓→` / `alt+shift+←↑↓→` move and add/delete rows and columns (`f1` lists all).
+A `|` line followed by a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align), and the `|` lines after them, is a table, reformatted on every edit — except in a code block or a `>>>` quote, where pipe lines stay text. Bold, italic and code stay inside their cell. `tab` / `shift+tab` walk the cells (`tab` in the last cell adds a row), `enter` goes down a row, `ctrl+t` inserts a skeleton, `alt+←↑↓→` / `alt+shift+←↑↓→` move and add/delete rows and columns (`f1` lists all).
 
 **Matrices.** A table with an empty top-left cell is a *matrix*: labels on the left as well as on top. Its first column is bold like the header and the corner is left open:
 

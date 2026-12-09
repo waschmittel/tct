@@ -6,7 +6,7 @@ The details (read) view may restyle the Markdown source but must not change it s
 
 ## Multiline quotes
 
-A line that is just `>>>` opens a blockquote and the next such line closes it, as in GitLab-flavored Markdown (`is_quote_fence`, `src/ui/markdown/`). `citation_marker_len` excludes the fence, so the editor does not auto-continue it as a `>>>` citation.
+A line that is just `>>>` opens a blockquote and the next such line closes it, as in GitLab-flavored Markdown (`is_quote_fence`, `src/syntax/line.rs`; since ADR-0032 the syntax tree's `Quote` node). `citation_marker_len` excludes the fence, so the editor does not auto-continue it as a `>>>` citation.
 
 - **Editor:** unchanged apart from the fence; lines inside are ordinary text.
 - **Details view:** fences and inner lines are yellow, inner lines italic. No prefix or indent is added, so the text sits exactly where it was typed.
