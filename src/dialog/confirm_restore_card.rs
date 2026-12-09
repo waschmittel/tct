@@ -5,17 +5,24 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::archived_cards::ArchivedCards;
 use super::common::{self, Answer};
-use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect};
+use super::{Dialog, DialogHelp, DialogOutcome, Listing};
 use crate::app::LoadedBoard;
+use crate::command::Command;
 use crate::model::card::Card;
 
-/// Carries the Archived Cards listing it was opened from, to return to it.
+/// Returns to the Archived Cards listing it was opened from, at its row.
 pub struct ConfirmRestoreCard {
     pub card: Card,
-    pub cards: Vec<Card>,
     pub selected: usize,
+}
+
+impl ConfirmRestoreCard {
+    fn listing(&self) -> Listing {
+        Listing::ArchivedCards {
+            selected: self.selected,
+        }
+    }
 }
 
 impl Dialog for ConfirmRestoreCard {
@@ -26,15 +33,11 @@ impl Dialog for ConfirmRestoreCard {
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
         match Answer::of(key) {
-            Answer::Yes => {
-                let (cards, selected) = common::without_selected(&self.cards, self.selected);
-                DialogOutcome::side_effect(DialogSideEffect::StageAndRestoreCard {
-                    card: self.card.clone(),
-                })
-                .with_status(format!("Restored card '{}'", self.card.title))
-                .with_follow(ArchivedCards::reopen_or_close(cards, selected))
-            }
-            Answer::No => ArchivedCards::reopen_or_close(self.cards.clone(), self.selected).into(),
+            Answer::Yes => DialogOutcome::apply(Command::RestoreCard {
+                card_id: self.card.id.clone(),
+            })
+            .with_listing(self.listing()),
+            Answer::No => DialogOutcome::listing(self.listing()),
             Answer::Help => DialogOutcome::help(),
             Answer::Other => DialogOutcome::stay(),
         }
@@ -48,77 +51,56 @@ impl Dialog for ConfirmRestoreCard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialog::Follow;
     use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())
     }
 
-    #[test]
-    fn n_and_esc_reopen_archived_cards_without_restoring() {
-        let card = Card::new("Test".into());
-        let cards = vec![card.clone()];
-        for code in [KeyCode::Char('n'), KeyCode::Esc] {
-            let mut dialog = ConfirmRestoreCard {
-                card: card.clone(),
-                cards: cards.clone(),
-                selected: 0,
-            };
-            let out = dialog.handle_key(key(code), None);
-            assert!(out.side_effect.is_none());
-            assert!(matches!(out.follow, super::super::Follow::Open(_)));
+    fn dialog(selected: usize) -> ConfirmRestoreCard {
+        ConfirmRestoreCard {
+            card: Card::new("Test".into()),
+            selected,
         }
     }
 
     #[test]
-    fn y_applies_stage_and_restore_and_closes_when_empty() {
-        let card = Card::new("Test".into());
-        let cards = vec![card.clone()];
-        let mut dialog = ConfirmRestoreCard {
-            card: card.clone(),
-            cards,
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('y')), None);
-        assert!(matches!(
-            out.side_effect,
-            Some(DialogSideEffect::StageAndRestoreCard { .. })
-        ));
-        assert!(matches!(out.follow, super::super::Follow::Close));
-        assert_eq!(out.status, Some("Restored card 'Test'".into()));
+    fn n_and_esc_return_to_the_listing_without_restoring() {
+        for code in [KeyCode::Char('n'), KeyCode::Esc] {
+            let out = dialog(1).handle_key(key(code), None);
+            assert!(out.apply.is_none());
+            assert!(matches!(
+                out.follow,
+                Follow::Listing(Listing::ArchivedCards { selected: 1 })
+            ));
+        }
     }
 
+    /// A plain `RestoreCard`: the archived card is on the loaded board
+    /// already, nothing is staged into memory before the command runs.
     #[test]
-    fn y_reopens_archived_cards_when_more_cards_remain() {
-        let card1 = Card::new("Test 1".into());
-        let card2 = Card::new("Test 2".into());
-        let cards = vec![card1.clone(), card2.clone()];
-        let mut dialog = ConfirmRestoreCard {
-            card: card1,
-            cards,
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('y')), None);
+    fn y_restores_and_returns_to_the_listing_at_its_row() {
+        let mut d = dialog(1);
+        let out = d.handle_key(key(KeyCode::Char('y')), None);
+        assert!(out.side_effect.is_none());
         assert!(matches!(
-            out.side_effect,
-            Some(DialogSideEffect::StageAndRestoreCard { .. })
+            out.apply,
+            Some(Command::RestoreCard { ref card_id }) if *card_id == d.card.id
         ));
-        assert!(matches!(out.follow, super::super::Follow::Open(_)));
-        assert_eq!(out.status, Some("Restored card 'Test 1'".into()));
+        assert!(matches!(
+            out.follow,
+            Follow::Listing(Listing::ArchivedCards { selected: 1 })
+        ));
     }
 
     #[test]
     fn help_and_unrelated_keys() {
-        let card = Card::new("Test".into());
-        let mut dialog = ConfirmRestoreCard {
-            card: card.clone(),
-            cards: vec![card],
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('?')), None);
-        assert!(matches!(out.follow, super::super::Follow::Help));
-        let out = dialog.handle_key(key(KeyCode::Char('z')), None);
-        assert!(matches!(out.follow, super::super::Follow::Stay));
-        assert!(dialog.help().is_some());
+        let mut d = dialog(0);
+        let out = d.handle_key(key(KeyCode::Char('?')), None);
+        assert!(matches!(out.follow, Follow::Help));
+        let out = d.handle_key(key(KeyCode::Char('z')), None);
+        assert!(matches!(out.follow, Follow::Stay));
+        assert!(d.help().is_some());
     }
 }

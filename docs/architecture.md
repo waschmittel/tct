@@ -79,7 +79,7 @@ src/
     mod.rs           # StorageError, atomic_write
     paths.rs         # Data-dir resolution + path helpers (only BoardId/CardId build paths)
     board_store.rs   # Board CRUD + display order by position
-    card_store.rs    # Card CRUD + load_all_cards + archived listing
+    card_store.rs    # Card CRUD + load_all_cards
     version.rs       # .tct/.version gate; no on-load migrations (ADR-0009)
   input/
     mod.rs           # Input dispatch by AppMode, bracketed paste routing, `settle` (failure policy)
@@ -90,7 +90,8 @@ src/
     card_detail_input.rs   # Card detail keybindings
     board_selector_input.rs# Board selector keybindings
     insert.rs        # Insert-mode dispatch over the active InsertHandler, Help outcome
-    dialog_input.rs  # Dialog-mode dispatch + side effects
+    dialog_input.rs  # Dialog-mode dispatch + side effects; listings read after the effect (ADR-0033)
+    report.rs        # The toast for each confirmed Command, shared by insert and dialog dispatch (ADR-0033)
     command.rs       # `/` search command-mode input
   insert/            # InsertHandler trait, one struct per target (ADR-0003)
     mod.rs           # InsertHandler trait + InsertOutcome
@@ -112,8 +113,8 @@ src/
     line_input.rs    # Shared single-line buffer/cursor base
     text_area_input.rs # Shared multi-line buffer base; `jump` (usize → clamped textarea cursor)
   dialog/            # Dialog trait, one struct per dialog kind (ADR-0003)
-    mod.rs           # Dialog trait + DialogOutcome
-    common.rs        # Shared popup/row/confirm helpers (`draw_popup`, `Answer`, `confirm_help`, `without_selected`, `render_label_marks`)
+    mod.rs           # Dialog trait + DialogOutcome (what to do; `Follow::Listing` re-read after the effect)
+    common.rs        # Shared popup/row/confirm helpers (`draw_popup`, `Answer`, `confirm_help`, `render_label_marks`)
     confirm_*.rs     # Yes/no confirmations: archive, restore, delete, merge, clear due date, cancel edit
     label_picker.rs  # Assign/remove labels on a card
     label_manager.rs # Board label CRUD
@@ -156,3 +157,6 @@ recoverable failure becomes a toast and the session goes on — only the data di
 gate's refusals are fatal (ADR-0031). `BoardEditor::apply` rolls the board back
 (or re-reads it after a partly landed write), so the open board always shows
 what the disk has; an insert whose confirm failed stays open with its text.
+Dialog outcomes say what to do, not how it went: the dispatcher toasts the
+effect's own report (`input/report.rs` for commands) and builds a listing it
+returns to from the state after the effect (ADR-0033).

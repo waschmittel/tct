@@ -9,7 +9,7 @@ use ratatui::style::Color;
 
 use super::common::{self, Answer};
 use super::label_manager::LabelManager;
-use super::{Dialog, DialogHelp, DialogOutcome};
+use super::{Dialog, DialogHelp, DialogOutcome, Listing};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::label::Label;
@@ -54,8 +54,11 @@ impl Dialog for ConfirmDeleteLabel {
                 Some(label) => DialogOutcome::apply(Command::DeleteLabel {
                     label_id: label.id.clone(),
                 })
-                .with_status(format!("Deleted label '{}'", label.name))
-                .with_open(self.manager()),
+                .with_listing(Listing::Labels {
+                    select: vec![label.id.clone()],
+                    row: self.label_idx,
+                    from_picker: self.from_picker,
+                }),
                 None => DialogOutcome::open(self.manager()),
             },
             Answer::No => DialogOutcome::open(self.manager()),

@@ -8,7 +8,7 @@ use ratatui::style::Color;
 
 use super::common::{self, Answer};
 use super::label_manager::LabelManager;
-use super::{Dialog, DialogHelp, DialogOutcome};
+use super::{Dialog, DialogHelp, DialogOutcome, Listing};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::id::LabelId;
@@ -30,17 +30,14 @@ impl ConfirmMergeLabel {
         })
     }
 
-    /// The surviving label's index once the renamed one is merged away: it
-    /// moves up by one if it sat below the removed label.
-    fn survivor_idx_after_merge(&self, board: Option<&LoadedBoard>) -> usize {
-        board
-            .and_then(|b| {
-                b.meta
-                    .labels
-                    .iter()
-                    .position(|l| l.id != self.label_id && l.name == self.name)
-            })
-            .map_or(0, |i| if i > self.label_idx { i - 1 } else { i })
+    /// The label that already has the new name, which the renamed one merges into.
+    fn survivor(&self, board: Option<&LoadedBoard>) -> Option<LabelId> {
+        board?
+            .meta
+            .labels
+            .iter()
+            .find(|l| l.id != self.label_id && l.name == self.name)
+            .map(|l| l.id.clone())
     }
 }
 
@@ -63,8 +60,15 @@ impl Dialog for ConfirmMergeLabel {
                 label_id: self.label_id.clone(),
                 name: self.name.clone(),
             })
-            .with_status(format!("Merged into label '{}'", self.name))
-            .with_open(self.manager(self.survivor_idx_after_merge(board))),
+            .with_listing(Listing::Labels {
+                // The renamed label while it exists (the merge failed).
+                select: [Some(self.label_id.clone()), self.survivor(board)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                row: self.label_idx,
+                from_picker: self.from_picker,
+            }),
             Answer::No => DialogOutcome::open(self.manager(self.label_idx)),
             Answer::Help => DialogOutcome::help(),
             Answer::Other => DialogOutcome::stay(),

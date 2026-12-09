@@ -5,8 +5,8 @@ use chrono::NaiveDate;
 
 use super::lookup::{find_archived_card, find_card, find_list, open_board};
 use super::util::{
-    active_cards, archived_cards, flag_value, flag_values2, has_flag, print_card_detail,
-    print_card_line, required_arg,
+    active_cards, flag_value, flag_values2, has_flag, print_card_detail, print_card_line,
+    required_arg,
 };
 use crate::app::LoadedBoard;
 use crate::board_editor::BoardEditor;
@@ -56,7 +56,7 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
 }
 
 fn list_archived(board: &LoadedBoard) {
-    let archived = archived_cards(board);
+    let archived = board.archived_cards();
     outln!(
         "Board: {} [{}]  (archived cards: {})",
         board.meta.name,

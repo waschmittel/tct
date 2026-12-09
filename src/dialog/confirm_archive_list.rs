@@ -35,8 +35,7 @@ impl Dialog for ConfirmArchiveList {
             Answer::Yes => match selected_list(board) {
                 Some(list) => DialogOutcome::apply_and_close(Command::ArchiveList {
                     list_id: list.id.clone(),
-                })
-                .with_status(format!("Archived list '{}'", list.name)),
+                }),
                 None => DialogOutcome::close(),
             },
             Answer::No => DialogOutcome::close(),

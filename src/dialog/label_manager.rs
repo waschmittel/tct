@@ -11,9 +11,11 @@ use ratatui::widgets::{Block, Paragraph};
 use super::color_picker::ColorPicker;
 use super::confirm_delete_label::ConfirmDeleteLabel;
 use super::label_picker::LabelPicker;
-use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, common};
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, Listing, common};
 use crate::app::LoadedBoard;
 use crate::command::Command;
+use crate::model::id::LabelId;
+use crate::model::label::Label;
 
 pub struct LabelManager {
     pub selected_idx: usize,
@@ -23,10 +25,36 @@ pub struct LabelManager {
 }
 
 impl LabelManager {
-    /// Moves the selected label to `to` in the palette; the selection follows it.
-    fn move_selected_label(&mut self, to: usize) -> DialogOutcome {
-        let from = std::mem::replace(&mut self.selected_idx, to);
-        DialogOutcome::side_effect(DialogSideEffect::ReorderLabels { from, to })
+    /// Moves the selected label to `to` in the palette; the selection
+    /// follows the label, wherever the move left it.
+    fn move_selected_label(&self, label: &Label, to: usize) -> DialogOutcome {
+        DialogOutcome::apply(Command::ReorderLabels {
+            from: self.selected_idx,
+            to,
+        })
+        .with_listing(Listing::Labels {
+            select: vec![label.id.clone()],
+            row: self.selected_idx,
+            from_picker: self.from_picker,
+        })
+    }
+
+    /// The manager on the first label of `select` in `labels`, else on row
+    /// `row` (clamped).
+    pub(crate) fn selecting(
+        labels: &[Label],
+        select: &[LabelId],
+        row: usize,
+        from_picker: bool,
+    ) -> Self {
+        let selected_idx = select
+            .iter()
+            .find_map(|id| labels.iter().position(|l| l.id == *id))
+            .unwrap_or_else(|| row.min(labels.len().saturating_sub(1)));
+        Self {
+            selected_idx,
+            from_picker,
+        }
     }
 }
 
@@ -86,12 +114,14 @@ impl Dialog for LabelManager {
                 self.selected_idx -= 1;
                 DialogOutcome::stay()
             }
-            (KeyCode::Down, true) if self.selected_idx + 1 < label_count => {
-                self.move_selected_label(self.selected_idx + 1)
-            }
-            (KeyCode::Up, true) if self.selected_idx > 0 => {
-                self.move_selected_label(self.selected_idx - 1)
-            }
+            (KeyCode::Down, true) if self.selected_idx + 1 < label_count => match selected_label {
+                Some(label) => self.move_selected_label(label, self.selected_idx + 1),
+                None => DialogOutcome::stay(),
+            },
+            (KeyCode::Up, true) if self.selected_idx > 0 => match selected_label {
+                Some(label) => self.move_selected_label(label, self.selected_idx - 1),
+                None => DialogOutcome::stay(),
+            },
             (KeyCode::Char('n'), _) => {
                 DialogOutcome::side_effect(DialogSideEffect::StartNewLabelInsert {
                     from_picker: self.from_picker,
@@ -171,6 +201,25 @@ mod tests {
 
     fn press(mgr: &mut LabelManager, code: KeyCode, board: Option<&LoadedBoard>) -> DialogOutcome {
         mgr.handle_key(KeyEvent::new(code, KeyModifiers::empty()), board)
+    }
+
+    #[test]
+    fn selecting_prefers_the_first_label_still_there_else_the_clamped_row() {
+        let labels = vec![
+            Label::new("bug".into(), LabelColor::Red),
+            Label::new("defect".into(), LabelColor::Green),
+        ];
+        let gone = Label::new("gone".into(), LabelColor::Blue).id;
+        let pick = |select: &[LabelId], row| LabelManager::selecting(&labels, select, row, true);
+        let both = [gone.clone(), labels[1].id.clone(), labels[0].id.clone()];
+        assert_eq!(pick(&both, 0).selected_idx, 1);
+        assert_eq!(pick(&[gone], 5).selected_idx, 1, "clamped to the last row");
+        assert!(pick(&[], 0).from_picker);
+        assert_eq!(
+            LabelManager::selecting(&[], &[], 3, false).selected_idx,
+            0,
+            "no labels"
+        );
     }
 
     #[test]

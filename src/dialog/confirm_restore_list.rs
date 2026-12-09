@@ -5,18 +5,24 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::archived_lists::ArchivedLists;
 use super::common::{self, Answer};
-use super::{Dialog, DialogHelp, DialogOutcome};
+use super::{Dialog, DialogHelp, DialogOutcome, Listing};
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::list::CardList;
 
-/// Carries the Archived Lists listing it was opened from, to return to it.
+/// Returns to the Archived Lists listing it was opened from, at its row.
 pub struct ConfirmRestoreList {
     pub list: CardList,
-    pub lists: Vec<CardList>,
     pub selected: usize,
+}
+
+impl ConfirmRestoreList {
+    fn listing(&self) -> Listing {
+        Listing::ArchivedLists {
+            selected: self.selected,
+        }
+    }
 }
 
 impl Dialog for ConfirmRestoreList {
@@ -27,15 +33,11 @@ impl Dialog for ConfirmRestoreList {
 
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
         match Answer::of(key) {
-            Answer::Yes => {
-                let (lists, selected) = common::without_selected(&self.lists, self.selected);
-                DialogOutcome::apply(Command::RestoreList {
-                    list_id: self.list.id.clone(),
-                })
-                .with_status(format!("Restored list '{}'", self.list.name))
-                .with_follow(ArchivedLists::reopen_or_close(lists, selected))
-            }
-            Answer::No => ArchivedLists::reopen_or_close(self.lists.clone(), self.selected).into(),
+            Answer::Yes => DialogOutcome::apply(Command::RestoreList {
+                list_id: self.list.id.clone(),
+            })
+            .with_listing(self.listing()),
+            Answer::No => DialogOutcome::listing(self.listing()),
             Answer::Help => DialogOutcome::help(),
             Answer::Other => DialogOutcome::stay(),
         }
@@ -49,71 +51,53 @@ impl Dialog for ConfirmRestoreList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialog::Follow;
     use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::empty())
     }
 
-    #[test]
-    fn n_and_esc_reopen_archived_lists_without_restoring() {
-        let list = CardList::new("List A".into());
-        let lists = vec![list.clone()];
-        for code in [KeyCode::Char('n'), KeyCode::Esc] {
-            let mut dialog = ConfirmRestoreList {
-                list: list.clone(),
-                lists: lists.clone(),
-                selected: 0,
-            };
-            let out = dialog.handle_key(key(code), None);
-            assert!(out.apply.is_none());
-            assert!(matches!(out.follow, super::super::Follow::Open(_)));
+    fn dialog(selected: usize) -> ConfirmRestoreList {
+        ConfirmRestoreList {
+            list: CardList::new("List A".into()),
+            selected,
         }
     }
 
     #[test]
-    fn y_applies_restore_command_and_closes_when_empty() {
-        let list = CardList::new("List A".into());
-        let lists = vec![list.clone()];
-        let mut dialog = ConfirmRestoreList {
-            list: list.clone(),
-            lists,
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('y')), None);
-        assert!(matches!(out.apply, Some(Command::RestoreList { .. })));
-        assert!(matches!(out.follow, super::super::Follow::Close));
-        assert_eq!(out.status, Some("Restored list 'List A'".into()));
+    fn n_and_esc_return_to_the_listing_without_restoring() {
+        for code in [KeyCode::Char('n'), KeyCode::Esc] {
+            let out = dialog(1).handle_key(key(code), None);
+            assert!(out.apply.is_none());
+            assert!(matches!(
+                out.follow,
+                Follow::Listing(Listing::ArchivedLists { selected: 1 })
+            ));
+        }
     }
 
     #[test]
-    fn y_reopens_archived_lists_when_more_lists_remain() {
-        let l1 = CardList::new("List 1".into());
-        let l2 = CardList::new("List 2".into());
-        let lists = vec![l1.clone(), l2.clone()];
-        let mut dialog = ConfirmRestoreList {
-            list: l1,
-            lists,
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('y')), None);
-        assert!(matches!(out.apply, Some(Command::RestoreList { .. })));
-        assert!(matches!(out.follow, super::super::Follow::Open(_)));
-        assert_eq!(out.status, Some("Restored list 'List 1'".into()));
+    fn y_restores_and_returns_to_the_listing_at_its_row() {
+        let mut d = dialog(1);
+        let out = d.handle_key(key(KeyCode::Char('y')), None);
+        assert!(matches!(
+            out.apply,
+            Some(Command::RestoreList { ref list_id }) if *list_id == d.list.id
+        ));
+        assert!(matches!(
+            out.follow,
+            Follow::Listing(Listing::ArchivedLists { selected: 1 })
+        ));
     }
 
     #[test]
     fn help_and_unrelated_keys() {
-        let list = CardList::new("List A".into());
-        let mut dialog = ConfirmRestoreList {
-            list: list.clone(),
-            lists: vec![list],
-            selected: 0,
-        };
-        let out = dialog.handle_key(key(KeyCode::Char('?')), None);
-        assert!(matches!(out.follow, super::super::Follow::Help));
-        let out = dialog.handle_key(key(KeyCode::Char('z')), None);
-        assert!(matches!(out.follow, super::super::Follow::Stay));
-        assert!(dialog.help().is_some());
+        let mut d = dialog(0);
+        let out = d.handle_key(key(KeyCode::Char('?')), None);
+        assert!(matches!(out.follow, Follow::Help));
+        let out = d.handle_key(key(KeyCode::Char('z')), None);
+        assert!(matches!(out.follow, Follow::Stay));
+        assert!(d.help().is_some());
     }
 }

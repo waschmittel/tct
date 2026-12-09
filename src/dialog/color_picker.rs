@@ -138,13 +138,11 @@ impl ColorPicker {
                     color,
                     new_card_position: self.new_card_position.unwrap_or_default(),
                 })
-                .with_status("Board configuration saved".to_string())
             }
             ColorTarget::Label { label_id, .. } => DialogOutcome::apply(Command::SetLabelColor {
                 label_id: label_id.clone(),
                 color,
-            })
-            .with_status(format!("Label color set to {}", color.display_name())),
+            }),
         }
     }
 
@@ -448,7 +446,6 @@ mod tests {
             }
             _ => panic!("Expected ConfigureSelectedBoard side effect"),
         }
-        assert_eq!(out.status.as_deref(), Some("Board configuration saved"));
     }
 
     #[test]

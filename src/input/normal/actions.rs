@@ -1,5 +1,3 @@
-use anyhow::Context;
-
 use crate::app::{App, AppMode};
 use crate::command::{Command, MoveDir};
 use crate::dialog::{
@@ -119,10 +117,8 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             }
         }
         Action::ViewArchivedCards => {
-            if let Some(editor) = &app.editor {
-                let archived = editor
-                    .archived_cards()
-                    .context("Could not list archived cards")?;
+            if let Some(board) = app.board() {
+                let archived: Vec<_> = board.archived_cards().into_iter().cloned().collect();
                 if archived.is_empty() {
                     app.set_status("No archived cards".into());
                 } else {

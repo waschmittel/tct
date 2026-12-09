@@ -146,6 +146,13 @@ impl LoadedBoard {
             .collect()
     }
 
+    /// The board's archived Cards, newest first (ties by id, so the order is total).
+    pub fn archived_cards(&self) -> Vec<&Card> {
+        let mut cards: Vec<&Card> = self.cards.values().filter(|c| c.archived).collect();
+        cards.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
+        cards
+    }
+
     pub fn visible_card_count(&self, list_idx: usize) -> usize {
         self.visible_cards(list_idx, None).len()
     }

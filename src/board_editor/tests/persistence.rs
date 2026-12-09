@@ -642,7 +642,7 @@ fn deleting_an_archived_list_deletes_its_cards() {
             list_id: lid.clone(),
         })
         .unwrap();
-        ed.delete_archived_list(&lid, &ids).unwrap();
+        ed.delete_archived_list(&lid).unwrap();
         let board_id = ed.board().meta.id.clone();
         assert!(
             ids.iter()
@@ -651,6 +651,38 @@ fn deleting_an_archived_list_deletes_its_cards() {
         let reloaded = BoardEditor::load(&board_id).unwrap();
         assert!(reloaded.board().meta.lists.iter().all(|l| l.id != lid));
         assert!(reloaded.board().cards.is_empty());
+    });
+}
+
+/// The card leaves its list's derived membership too, as a reload has it.
+#[test]
+fn deleting_an_archived_card_drops_it_from_its_list() {
+    with_temp_dir(|| {
+        let (mut ed, _, ids) = editor_with_cards(&["keep", "gone"]);
+        ed.apply(Command::ArchiveCard {
+            card_id: ids[1].clone(),
+        })
+        .unwrap();
+        ed.delete_archived_card(&ids[1]).unwrap();
+        assert_eq!(ed.board().lists[0].card_ids, [ids[0].clone()]);
+        let reloaded = BoardEditor::load(&ed.board().meta.id).unwrap();
+        assert_eq!(
+            reloaded.board().lists[0].card_ids,
+            ed.board().lists[0].card_ids
+        );
+    });
+}
+
+/// The hard delete is for archived lists only; it finds their cards itself.
+#[test]
+fn an_active_list_is_not_deleted() {
+    with_temp_dir(|| {
+        let (mut ed, lid, ids) = editor_with_cards(&["a"]);
+        let err = ed.delete_archived_list(&lid).unwrap_err();
+        assert!(matches!(err, BoardEditorError::NotFound { .. }), "{err}");
+        let board_id = ed.board().meta.id.clone();
+        assert!(paths::card_path(&board_id, &ids[0]).exists());
+        assert_eq!(ed.board().lists.len(), 1);
     });
 }
 
@@ -669,7 +701,7 @@ fn a_card_file_that_cannot_be_deleted_keeps_its_archived_list() {
         std::fs::remove_file(&stuck).unwrap();
         std::fs::create_dir(&stuck).unwrap();
 
-        assert!(ed.delete_archived_list(&lid, &ids).is_err());
+        assert!(ed.delete_archived_list(&lid).is_err());
         let meta = board_store::load_board(&board_id).unwrap();
         let list = meta.lists.iter().find(|l| l.id == lid);
         assert!(list.is_some_and(|l| l.archived), "the list stays archived");

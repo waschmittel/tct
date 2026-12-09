@@ -60,7 +60,7 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     } else if let Some(list_partial) = flag_value(args, "--delete") {
         let archived = editor.archived_lists();
         let list = find_list(&archived, list_partial, by_id)?;
-        editor.delete_archived_list(&list.id, &list.card_ids)?;
+        editor.delete_archived_list(&list.id)?;
         outln!("Permanently deleted list '{}' and its cards.", list.name);
     } else {
         list_active(board);

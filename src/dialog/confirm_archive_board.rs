@@ -29,8 +29,7 @@ impl Dialog for ConfirmArchiveBoard {
     fn handle_key(&mut self, key: KeyEvent, _board: Option<&LoadedBoard>) -> DialogOutcome {
         match Answer::of(key) {
             Answer::Yes => DialogOutcome::side_effect(DialogSideEffect::ArchiveSelectedBoard)
-                .with_close_to(AppMode::BoardSelector)
-                .with_status(format!("Archived board '{}'", self.board_name)),
+                .with_close_to(AppMode::BoardSelector),
             Answer::No => DialogOutcome::close_to(AppMode::BoardSelector),
             Answer::Help => DialogOutcome::help(),
             Answer::Other => DialogOutcome::stay(),

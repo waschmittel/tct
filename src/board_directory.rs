@@ -32,14 +32,21 @@ pub fn create(name: String) -> anyhow::Result<BoardMeta> {
     Ok(meta)
 }
 
-/// Load the Board and apply `cmd` to it — Board changes go through the
-/// Board Editor like every other domain mutation.
-fn apply_to(board_id: &BoardId, cmd: Command) -> anyhow::Result<()> {
-    BoardEditor::load(board_id)?.apply(cmd)?;
-    Ok(())
+/// One Board's settings, archived or not.
+pub fn load(board_id: &BoardId) -> anyhow::Result<BoardMeta> {
+    Ok(board_store::load_board(board_id)?)
 }
 
-pub fn archive(board_id: &BoardId) -> anyhow::Result<()> {
+/// Load the Board and apply `cmd` to it — Board changes go through the
+/// Board Editor like every other domain mutation. Returns the Board's name.
+fn apply_to(board_id: &BoardId, cmd: Command) -> anyhow::Result<String> {
+    let mut editor = BoardEditor::load(board_id)?;
+    editor.apply(cmd)?;
+    Ok(editor.board().meta.name.clone())
+}
+
+/// Archive the Board; returns its name.
+pub fn archive(board_id: &BoardId) -> anyhow::Result<String> {
     apply_to(
         board_id,
         Command::ArchiveBoard {
@@ -48,7 +55,8 @@ pub fn archive(board_id: &BoardId) -> anyhow::Result<()> {
     )
 }
 
-pub fn restore(board_id: &BoardId) -> anyhow::Result<()> {
+/// Restore the archived Board; returns its name.
+pub fn restore(board_id: &BoardId) -> anyhow::Result<String> {
     apply_to(
         board_id,
         Command::RestoreBoard {

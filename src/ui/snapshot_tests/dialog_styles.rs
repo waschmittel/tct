@@ -305,7 +305,6 @@ fn confirm_dialogs(board: &BoardMeta, label_id: LabelId) -> Vec<(&'static str, B
             "delete_board",
             Box::new(ConfirmDeleteBoard {
                 board: board.clone(),
-                boards: vec![board.clone()],
                 selected: 0,
             }),
         ),
@@ -329,7 +328,6 @@ fn confirm_dialogs(board: &BoardMeta, label_id: LabelId) -> Vec<(&'static str, B
             "restore_board",
             Box::new(ConfirmRestoreBoard {
                 board: board.clone(),
-                boards: vec![board.clone()],
                 selected: 0,
             }),
         ),
@@ -337,7 +335,6 @@ fn confirm_dialogs(board: &BoardMeta, label_id: LabelId) -> Vec<(&'static str, B
             "restore_card",
             Box::new(ConfirmRestoreCard {
                 card: Card::new("Old card".into()),
-                cards: vec![],
                 selected: 0,
             }),
         ),
@@ -345,7 +342,6 @@ fn confirm_dialogs(board: &BoardMeta, label_id: LabelId) -> Vec<(&'static str, B
             "restore_list",
             Box::new(ConfirmRestoreList {
                 list: CardList::new("Old list".into()),
-                lists: vec![],
                 selected: 0,
             }),
         ),

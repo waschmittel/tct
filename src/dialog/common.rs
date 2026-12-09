@@ -157,14 +157,3 @@ pub fn confirm_help(title: &'static str, yes: &'static str) -> Option<DialogHelp
         rows: vec![("y", yes), ("n / esc", "cancel")],
     })
 }
-
-/// `items` without the entry at `selected`, and the selection moved onto
-/// the entry that took its place (the new last one if it was the last).
-pub fn without_selected<T: Clone>(items: &[T], selected: usize) -> (Vec<T>, usize) {
-    let mut rest = items.to_vec();
-    if selected < rest.len() {
-        rest.remove(selected);
-    }
-    let selected = selected.min(rest.len().saturating_sub(1));
-    (rest, selected)
-}

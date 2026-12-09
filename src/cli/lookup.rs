@@ -11,7 +11,7 @@
 
 use anyhow::bail;
 
-use super::util::{active_cards, archived_cards};
+use super::util::active_cards;
 use crate::app::LoadedBoard;
 use crate::board_directory;
 use crate::board_editor::BoardEditor;
@@ -159,7 +159,7 @@ pub(super) fn find_archived_card<'a>(
     by_id: bool,
 ) -> anyhow::Result<&'a Card> {
     resolve_one_owned(
-        archived_cards(board),
+        board.archived_cards(),
         partial,
         by_id,
         |c| &c.id,

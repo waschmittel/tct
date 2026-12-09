@@ -6,6 +6,7 @@ mod failure;
 mod insert;
 pub mod keymap;
 pub mod normal;
+mod report;
 mod shared_actions;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};

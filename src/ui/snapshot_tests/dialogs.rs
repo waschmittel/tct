@@ -426,22 +426,18 @@ fn dialog_help_pages_are_compact_and_unwrapped() {
             Box::new(ConfirmClearDueDate),
             Box::new(ConfirmRestoreCard {
                 card: Card::new("Test card".into()),
-                cards: vec![],
                 selected: 0,
             }),
             Box::new(ConfirmRestoreList {
                 list: CardList::new("Test list".into()),
-                lists: vec![],
                 selected: 0,
             }),
             Box::new(ConfirmRestoreBoard {
                 board: BoardMeta::new("Test board".into()),
-                boards: vec![],
                 selected: 0,
             }),
             Box::new(ConfirmDeleteBoard {
                 board: BoardMeta::new("Test board".into()),
-                boards: vec![],
                 selected: 0,
             }),
             Box::new(CardHistory::new()),

@@ -61,16 +61,17 @@ fn card_ids_on_disk(board_id: &BoardId) -> Vec<CardId> {
         .collect()
 }
 
-/// Read every Card of a board through [`load_card`] (so each gets its id from
-/// its file name and goes through the symlink check), keeping those `keep`
-/// selects. An unreadable card fails the whole load unless `TCT_SKIP_CORRUPT`
-/// is set, in which case it is skipped with a warning.
-fn read_cards(board_id: &BoardId, keep: impl Fn(&Card) -> bool) -> Result<Vec<Card>> {
-    let mut cards = Vec::new();
+/// Every Card stored for a board, keyed by id, each read through [`load_card`]
+/// (so it gets its id from its file name and goes through the symlink check).
+/// An unreadable card fails the whole load unless `TCT_SKIP_CORRUPT` is set,
+/// in which case it is skipped with a warning.
+pub fn load_all_cards(board_id: &BoardId) -> Result<HashMap<CardId, Card>> {
+    let mut cards = HashMap::new();
     for id in card_ids_on_disk(board_id) {
         match load_card(board_id, &id) {
-            Ok(card) if keep(&card) => cards.push(card),
-            Ok(_) => {}
+            Ok(card) => {
+                cards.insert(id, card);
+            }
             Err(e) if super::skip_corrupt() => {
                 errln!(
                     "tct: skipping {}: {e}",
@@ -80,21 +81,6 @@ fn read_cards(board_id: &BoardId, keep: impl Fn(&Card) -> bool) -> Result<Vec<Ca
             Err(e) => return Err(e),
         }
     }
-    Ok(cards)
-}
-
-/// Every Card stored for a board, keyed by id.
-pub fn load_all_cards(board_id: &BoardId) -> Result<HashMap<CardId, Card>> {
-    Ok(read_cards(board_id, |_| true)?
-        .into_iter()
-        .map(|card| (card.id.clone(), card))
-        .collect())
-}
-
-/// Archived Cards of a board, newest first.
-pub fn list_archived_cards(board_id: &BoardId) -> Result<Vec<Card>> {
-    let mut cards = read_cards(board_id, |card| card.archived)?;
-    cards.sort_by_key(|c| std::cmp::Reverse(c.updated_at));
     Ok(cards)
 }
 
@@ -226,22 +212,6 @@ mod tests {
             save_card(&board.id, &card).unwrap();
             let loaded = load_card(&board.id, &card.id).unwrap();
             assert_eq!(loaded.title, "Second");
-        });
-    }
-
-    #[test]
-    fn list_archived_cards_filters() {
-        with_temp_dir(|| {
-            let board = make_board();
-            let active = Card::new("Active".into());
-            let mut archived = Card::new("Archived".into());
-            archived.archived = true;
-            save_card(&board.id, &active).unwrap();
-            save_card(&board.id, &archived).unwrap();
-
-            let list = list_archived_cards(&board.id).unwrap();
-            assert_eq!(list.len(), 1);
-            assert_eq!(list[0].title, "Archived");
         });
     }
 

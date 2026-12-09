@@ -1,18 +1,25 @@
 //! Dialog mode key dispatcher.
 //!
 //! Routes the event to the active `Box<dyn Dialog>` on `App` and
-//! interprets its [`DialogOutcome`](crate::dialog::DialogOutcome) — applies
-//! commands, side effects, status messages, and follow-up navigation.
+//! interprets its [`DialogOutcome`](crate::dialog::DialogOutcome): runs the
+//! command and side effect, toasts what they report, then follows up — a
+//! listing as the state is after the effect (ADR-0033).
 
 use std::path::Path;
 
 use anyhow::Context;
 use crossterm::event::KeyEvent;
 
+use super::report;
 use crate::app::{App, AppMode};
 use crate::board_directory;
+use crate::board_editor::BoardEditor;
 use crate::command::Command;
-use crate::dialog::{DialogSideEffect, Follow};
+use crate::dialog::archived_boards::ArchivedBoards;
+use crate::dialog::archived_cards::ArchivedCards;
+use crate::dialog::archived_lists::ArchivedLists;
+use crate::dialog::label_manager::LabelManager;
+use crate::dialog::{DialogSideEffect, Follow, Listing};
 use crate::export::Theme;
 use crate::insert::line_editor;
 use crate::model::board::NewCardPosition;
@@ -30,119 +37,172 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     app.dialog = Some(dialog);
 
     let result = run_effects(app, outcome.apply, outcome.side_effect);
-    if result.is_ok()
-        && let Some(status) = outcome.status
-    {
-        app.set_status(status);
-    }
     // The follow-up runs on failure too (ADR-0031): a dialog holds no typed
-    // work, and it may have updated itself already (the archived lists drop
-    // the row before the delete runs). The error's toast tells what failed.
-    match outcome.follow {
-        Follow::Stay => {}
-        Follow::Close => app.close_dialog(),
-        Follow::CloseTo(target) => app.close_dialog_to(target),
-        // Mode stays `Dialog`.
-        Follow::Open(next) => app.dialog = Some(next),
-        // The dialog stays alive on `app.dialog`; Help-Esc returns to it.
-        Follow::Help => app.mode = AppMode::Help,
-    }
-    result
+    // work, and a listing is read only now, so it shows what the effect left.
+    let followed = follow(app, outcome.follow);
+    result.and(followed)
 }
 
-/// The command, then the side effect — which is skipped if the command failed.
+/// The command, then the side effect — which is skipped if the command
+/// failed. Each toasts its own report once it landed.
 fn run_effects(
     app: &mut App,
     cmd: Option<Command>,
     effect: Option<DialogSideEffect>,
 ) -> anyhow::Result<()> {
     if let Some(cmd) = cmd {
-        app.apply(cmd)?;
+        report::apply(app, cmd)?;
     }
-    if let Some(effect) = effect {
-        apply_side_effect(app, effect)?;
+    if let Some(effect) = effect
+        && let Some(report) = apply_side_effect(app, effect)?
+    {
+        app.set_status(report);
     }
     Ok(())
 }
 
-fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<()> {
-    match effect {
+fn follow(app: &mut App, follow: Follow) -> anyhow::Result<()> {
+    match follow {
+        Follow::Stay => {}
+        Follow::Close => app.close_dialog(),
+        Follow::CloseTo(target) => app.close_dialog_to(target),
+        // Mode stays `Dialog`.
+        Follow::Open(next) => app.dialog = Some(next),
+        Follow::Listing(listing) => open_listing(app, listing)?,
+        // The dialog stays alive on `app.dialog`; Help-Esc returns to it.
+        Follow::Help => app.mode = AppMode::Help,
+    }
+    Ok(())
+}
+
+/// Opens `listing` with its content read now. The board's own listings come
+/// from the Board Editor, which is as the disk has it (ADR-0031); archived
+/// boards are not loaded, so they are read from disk — if that fails, the
+/// listing closes as if empty.
+fn open_listing(app: &mut App, listing: Listing) -> anyhow::Result<()> {
+    let next = match listing {
+        Listing::ArchivedBoards { selected } => {
+            match board_directory::list_archived().context("Could not list archived boards") {
+                Ok(boards) => ArchivedBoards::reopen_or_close(boards, selected),
+                Err(e) => {
+                    app.close_dialog_to(AppMode::BoardSelector);
+                    return Err(e);
+                }
+            }
+        }
+        Listing::ArchivedLists { selected } => {
+            let lists = app
+                .editor
+                .as_ref()
+                .map(BoardEditor::archived_lists)
+                .unwrap_or_default();
+            ArchivedLists::reopen_or_close(lists, selected)
+        }
+        Listing::ArchivedCards { selected } => {
+            let cards = app
+                .board()
+                .map(|b| b.archived_cards().into_iter().cloned().collect())
+                .unwrap_or_default();
+            ArchivedCards::reopen_or_close(cards, selected)
+        }
+        Listing::Labels {
+            select,
+            row,
+            from_picker,
+        } => {
+            let labels = app.board().map_or(&[][..], |b| b.meta.labels.as_slice());
+            let manager = LabelManager::selecting(labels, &select, row, from_picker);
+            Follow::Open(Box::new(manager))
+        }
+    };
+    follow(app, next)
+}
+
+/// Runs `effect`; the result is the toast for what it did, if anything. The
+/// targets are looked up here, in the current state, so that the toast and
+/// a failure's context can name them.
+fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<Option<String>> {
+    let report = match effect {
         DialogSideEffect::SetLabelFilter { label_id } => {
             if let Some(editor) = &mut app.editor {
                 editor.set_label_filter(label_id);
             }
+            None
         }
-        DialogSideEffect::DeleteArchivedBoard { board_id, name } => {
+        DialogSideEffect::DeleteArchivedBoard { board_id } => {
+            let name = board_directory::load(&board_id)
+                .context("Could not delete board")?
+                .name;
             board_directory::delete(&board_id)
                 .with_context(|| format!("Could not delete board '{name}'"))?;
-            app.set_status(format!("Deleted board '{name}'"));
+            Some(format!("Deleted board '{name}'"))
         }
-        DialogSideEffect::DeleteArchivedList {
-            list_id,
-            name,
-            card_ids,
-        } => {
-            let Some(editor) = &mut app.editor else {
-                return Ok(());
-            };
+        DialogSideEffect::DeleteArchivedList { list_id } => {
+            let editor = open_editor(app)?;
+            let name = editor
+                .archived_lists()
+                .into_iter()
+                .find(|l| l.id == list_id)
+                .map(|l| l.name)
+                .context("Could not delete list: it is not archived")?;
             // On failure the list stays archived with the cards that could
             // not be deleted.
             editor
-                .delete_archived_list(&list_id, &card_ids)
+                .delete_archived_list(&list_id)
                 .with_context(|| format!("Could not delete list '{name}'"))?;
-            app.set_status(format!("Deleted list '{name}'"));
+            Some(format!("Deleted list '{name}'"))
         }
         DialogSideEffect::ExportCardPdf {
             card_id,
             path,
             theme,
-        } => export_card_pdf(app, &card_id, &path, theme),
-        DialogSideEffect::DeleteArchivedCard { card_id, title } => {
-            let Some(editor) = &mut app.editor else {
-                return Ok(());
-            };
+        } => export_card_pdf(app, &card_id, &path, theme)?,
+        DialogSideEffect::DeleteArchivedCard { card_id } => {
+            let editor = open_editor(app)?;
+            let title = editor
+                .board()
+                .cards
+                .get(&card_id)
+                .filter(|c| c.archived)
+                .map(|c| c.title.clone())
+                .context("Could not delete card: it is not archived")?;
             editor
                 .delete_archived_card(&card_id)
                 .with_context(|| format!("Could not delete card '{title}'"))?;
-            app.set_status(format!("Deleted card '{title}'"));
+            Some(format!("Deleted card '{title}'"))
         }
         DialogSideEffect::RestoreArchivedBoard { board_id } => {
-            board_directory::restore(&board_id).context("Could not restore board")?;
+            let name = board_directory::restore(&board_id).context("Could not restore board")?;
             app.reload_boards()?;
+            Some(format!("Restored board '{name}'"))
         }
         DialogSideEffect::ArchiveSelectedBoard => archive_selected_board(app)?,
         DialogSideEffect::ConfigureSelectedBoard {
             color,
             new_card_position,
         } => configure_selected_board(app, color, new_card_position)?,
-        DialogSideEffect::StageAndRestoreCard { card } => {
-            let card_id = card.id.clone();
-            if let Some(editor) = &mut app.editor {
-                editor.with_extra_card(card);
-            }
-            app.apply(Command::RestoreCard { card_id })?;
-        }
         DialogSideEffect::DiscardDescriptionEdit => {
             app.insert = None;
             app.dialog = None;
             app.mode = app.take_return_mode();
+            None
         }
         DialogSideEffect::ResumeDescriptionEdit => {
             // The MarkdownEditor handler is still on `app.insert`.
             app.dialog = None;
             app.mode = AppMode::Insert;
-        }
-        DialogSideEffect::ReorderLabels { from, to } => {
-            app.apply(Command::ReorderLabels { from, to })?;
+            None
         }
         DialogSideEffect::StartNewLabelInsert { from_picker } => {
             // The insert's confirm reopens the LabelManager.
             app.dialog = None;
             app.start_insert(Box::new(line_editor::NewLabelName::new(from_picker)));
+            None
         }
         DialogSideEffect::StartNewListInsert => {
             app.dialog = None;
             app.start_insert(Box::new(line_editor::NewListName::new()));
+            None
         }
         DialogSideEffect::StartRenameLabelInsert {
             label_idx,
@@ -162,53 +222,61 @@ fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<
                     from_picker,
                 )));
             }
+            None
         }
-    }
-    Ok(())
+    };
+    Ok(report)
 }
 
-/// Export failures are shown as a toast; they are not worth crashing the TUI for.
-fn export_card_pdf(app: &mut App, card_id: &CardId, path: &Path, theme: Theme) {
-    let Some(board) = app.board() else { return };
+fn open_editor(app: &mut App) -> anyhow::Result<&mut BoardEditor> {
+    app.editor
+        .as_mut()
+        .ok_or_else(|| anyhow::anyhow!("no board loaded"))
+}
+
+fn export_card_pdf(
+    app: &mut App,
+    card_id: &CardId,
+    path: &Path,
+    theme: Theme,
+) -> anyhow::Result<Option<String>> {
+    let Some(board) = app.board() else {
+        return Ok(None);
+    };
     let Some(card) = board.cards.get(card_id) else {
-        return;
+        return Ok(None);
     };
     let list = board
         .lists
         .iter()
         .find(|l| l.id == card.list_id)
         .map_or("", |l| l.name.as_str());
-    let written = crate::export::card_pdf(&board.meta, list, card, theme)
-        .and_then(|pdf| std::fs::write(path, pdf).map_err(Into::into));
-    match written {
-        Ok(()) => {
-            app.export_dir = path.parent().map(Path::to_path_buf);
-            app.set_status(format!("Exported PDF to {}", path.display()));
-        }
-        Err(e) => app.set_status(format!("Export failed: {e}")),
-    }
+    let pdf = crate::export::card_pdf(&board.meta, list, card, theme).context("Export failed")?;
+    std::fs::write(path, pdf).context("Export failed")?;
+    app.export_dir = path.parent().map(Path::to_path_buf);
+    Ok(Some(format!("Exported PDF to {}", path.display())))
 }
 
-fn archive_selected_board(app: &mut App) -> anyhow::Result<()> {
+fn archive_selected_board(app: &mut App) -> anyhow::Result<Option<String>> {
     let Some(id) = app.selected_board().map(|b| b.id.clone()) else {
-        return Ok(());
+        return Ok(None);
     };
-    board_directory::archive(&id).context("Could not archive board")?;
+    let name = board_directory::archive(&id).context("Could not archive board")?;
     app.reload_boards()?;
     // Keep the cursor in range, also when no board is left.
     app.selected_board_idx = app
         .selected_board_idx
         .min(app.boards.len().saturating_sub(1));
-    Ok(())
+    Ok(Some(format!("Archived board '{name}'")))
 }
 
 fn configure_selected_board(
     app: &mut App,
     color: LabelColor,
     new_card_position: NewCardPosition,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<String>> {
     let Some(id) = app.selected_board().map(|b| b.id.clone()) else {
-        return Ok(());
+        return Ok(None);
     };
     board_directory::configure_board(&id, color, new_card_position)
         .context("Could not configure board")?;
@@ -222,7 +290,7 @@ fn configure_selected_board(
     {
         editor.reload()?;
     }
-    Ok(())
+    Ok(Some("Board configuration saved".into()))
 }
 
 #[cfg(test)]
@@ -245,138 +313,6 @@ mod tests {
         let mut card = Card::new(title.into());
         crate::test_support::put_cards(&meta.id, &list, std::slice::from_mut(&mut card));
         App::new(Some(meta.id)).unwrap()
-    }
-
-    /// The board's only list archived, then `V` (archived lists) and `x`.
-    fn delete_archived_list(app: &mut App) {
-        let list_id = app.board().unwrap().lists[0].id.clone();
-        app.apply(crate::command::Command::ArchiveList { list_id })
-            .unwrap();
-        press(app, KeyCode::Char('V'));
-        assert_eq!(app.mode, AppMode::Dialog);
-        press(app, KeyCode::Char('x'));
-    }
-
-    fn status(app: &App) -> &str {
-        &app.status_message.as_ref().unwrap().0
-    }
-
-    #[test]
-    fn x_on_an_archived_list_deletes_it_and_says_so() {
-        with_temp_dir(|| {
-            let mut app = app_with_card("Card");
-            delete_archived_list(&mut app);
-            assert_eq!(status(&app), "Deleted list 'To Do'");
-            assert!(app.editor.as_ref().unwrap().archived_lists().is_empty());
-        });
-    }
-
-    #[test]
-    fn a_failed_archived_list_delete_toasts_instead_of_quitting() {
-        with_temp_dir(|| {
-            let mut app = app_with_card("Card");
-            let board = app.board().unwrap();
-            let card_path = crate::storage::paths::card_path(
-                &board.meta.id,
-                board.cards.keys().next().unwrap(),
-            );
-            // A directory in the card file's place cannot be removed as a file.
-            std::fs::remove_file(&card_path).unwrap();
-            std::fs::create_dir(&card_path).unwrap();
-
-            delete_archived_list(&mut app);
-            assert!(
-                status(&app).starts_with("Could not delete list 'To Do': "),
-                "{}",
-                status(&app)
-            );
-            assert_eq!(app.editor.as_ref().unwrap().archived_lists().len(), 1);
-        });
-    }
-
-    /// The card archived, then `v` (archived cards) and `x`.
-    fn delete_archived_card(app: &mut App) {
-        let card_id = app.board().unwrap().current_card_id().unwrap().clone();
-        app.apply(crate::command::Command::ArchiveCard { card_id })
-            .unwrap();
-        press(app, KeyCode::Char('v'));
-        assert_eq!(app.mode, AppMode::Dialog);
-        press(app, KeyCode::Char('x'));
-    }
-
-    fn card_path(app: &App) -> std::path::PathBuf {
-        let board = app.board().unwrap();
-        crate::storage::paths::card_path(&board.meta.id, board.cards.keys().next().unwrap())
-    }
-
-    #[test]
-    fn x_on_an_archived_card_deletes_it_and_says_so() {
-        with_temp_dir(|| {
-            let mut app = app_with_card("Card");
-            let path = card_path(&app);
-            delete_archived_card(&mut app);
-            assert_eq!(status(&app), "Deleted card 'Card'");
-            assert!(!path.exists());
-        });
-    }
-
-    #[test]
-    fn a_failed_archived_card_delete_toasts_instead_of_quitting() {
-        with_temp_dir(|| {
-            let mut app = app_with_card("Card");
-            let card_id = app.board().unwrap().current_card_id().unwrap().clone();
-            app.apply(crate::command::Command::ArchiveCard { card_id })
-                .unwrap();
-            press(&mut app, KeyCode::Char('v'));
-            // A directory in the card file's place cannot be removed as a file.
-            let path = card_path(&app);
-            std::fs::remove_file(&path).unwrap();
-            std::fs::create_dir(&path).unwrap();
-            press(&mut app, KeyCode::Char('x'));
-            assert!(
-                status(&app).starts_with("Could not delete card 'Card': "),
-                "{}",
-                status(&app)
-            );
-        });
-    }
-
-    /// An archived board, its delete confirmation open in the board selector.
-    fn confirm_deleting_archived_board() -> (App, std::path::PathBuf) {
-        let meta = board_store::create_board("Old".into()).unwrap();
-        crate::board_directory::archive(&meta.id).unwrap();
-        let mut app = App::new(None).unwrap();
-        assert_eq!(app.mode, AppMode::BoardSelector);
-        press(&mut app, KeyCode::Char('v'));
-        press(&mut app, KeyCode::Char('x'));
-        (app, crate::storage::paths::board_dir(&meta.id))
-    }
-
-    #[test]
-    fn deleting_an_archived_board_says_so() {
-        with_temp_dir(|| {
-            let (mut app, dir) = confirm_deleting_archived_board();
-            press(&mut app, KeyCode::Char('y'));
-            assert_eq!(status(&app), "Deleted board 'Old'");
-            assert!(!dir.exists());
-        });
-    }
-
-    #[test]
-    fn a_failed_archived_board_delete_toasts_instead_of_quitting() {
-        with_temp_dir(|| {
-            let (mut app, dir) = confirm_deleting_archived_board();
-            // A file in the board directory's place: removing it as a
-            // directory fails, even as root.
-            std::fs::remove_dir_all(&dir).unwrap();
-            std::fs::write(&dir, "").unwrap();
-            press(&mut app, KeyCode::Char('y'));
-            assert!(
-                status(&app).starts_with("Could not delete board 'Old': "),
-                "{}",
-                status(&app)
-            );
-        });
     }
 
     #[test]
@@ -586,6 +522,27 @@ mod tests {
                 AppMode::Dialog,
                 "folder check keeps the dialog open"
             );
+        });
+    }
+
+    /// A dangling symlink passes the dialog's checks; the write fails (even
+    /// as root) and the failure policy names it.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_export_toasts_and_keeps_the_last_folder() {
+        with_temp_dir(|| {
+            let out = tempfile::tempdir().unwrap();
+            let mut app = app_with_card("Card");
+            let target = out.path().join("card.pdf");
+            std::os::unix::fs::symlink(out.path().join("gone/card.pdf"), &target).unwrap();
+            app.export_dir = Some(out.path().to_path_buf());
+            press(&mut app, KeyCode::Char('p'));
+            app.export_dir = None;
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.mode, AppMode::Normal);
+            let status = &app.status_message.as_ref().unwrap().0;
+            assert!(status.starts_with("Export failed: "), "{status}");
+            assert_eq!(app.export_dir, None, "only a landed export is remembered");
         });
     }
 }

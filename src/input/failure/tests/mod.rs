@@ -14,6 +14,7 @@ use crate::model::card::Card;
 use crate::storage::{board_store, paths};
 
 mod classify;
+mod dialogs;
 mod session;
 
 /// A board "Test" with the lists "To Do" (one card "Card") and "Done",

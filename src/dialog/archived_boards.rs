@@ -21,12 +21,13 @@ pub struct ArchivedBoards {
 }
 
 impl ArchivedBoards {
-    /// Back to this listing after a confirmation, unless nothing is left in
-    /// it — then back to the Board Selector it was opened from.
-    pub(super) fn reopen_or_close(boards: Vec<BoardMeta>, selected: usize) -> Follow {
+    /// This listing of `boards` at row `selected` (clamped), unless it is
+    /// empty — then back to the Board Selector it was opened from.
+    pub(crate) fn reopen_or_close(boards: Vec<BoardMeta>, selected: usize) -> Follow {
         if boards.is_empty() {
             Follow::CloseTo(AppMode::BoardSelector)
         } else {
+            let selected = selected.min(boards.len() - 1);
             Follow::Open(Box::new(Self { boards, selected }))
         }
     }
@@ -81,13 +82,11 @@ impl Dialog for ArchivedBoards {
             }
             KeyCode::Enter if has_selection => DialogOutcome::open(Box::new(ConfirmRestoreBoard {
                 board: self.boards[self.selected].clone(),
-                boards: self.boards.clone(),
                 selected: self.selected,
             })),
             KeyCode::Char('x') if has_selection => {
                 DialogOutcome::open(Box::new(ConfirmDeleteBoard {
                     board: self.boards[self.selected].clone(),
-                    boards: self.boards.clone(),
                     selected: self.selected,
                 }))
             }
@@ -144,6 +143,18 @@ mod tests {
         assert!(out.side_effect.is_none());
         assert!(matches!(out.follow, super::super::Follow::Open(_)));
         assert_eq!(dialog.boards.len(), 1);
+    }
+
+    #[test]
+    fn reopening_closes_an_emptied_listing_to_the_selector() {
+        let Follow::Open(_) = ArchivedBoards::reopen_or_close(vec![BoardMeta::new("A".into())], 3)
+        else {
+            panic!("expected the listing");
+        };
+        assert!(matches!(
+            ArchivedBoards::reopen_or_close(vec![], 0),
+            Follow::CloseTo(AppMode::BoardSelector)
+        ));
     }
 
     #[test]

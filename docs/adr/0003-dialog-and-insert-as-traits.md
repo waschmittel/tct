@@ -19,3 +19,4 @@ Each enum variant had its render in `ui/`, its input handling in `input/`, and i
 - New Insert Target = new struct in `src/insert/` (grouped by widget kind: `line_editor`, `markdown_editor`, `date_picker`, `picker`).
 - Insert Handlers share `LineInput` / `TextAreaInput` base structs to avoid buffer/cursor boilerplate.
 - Confirmation dialogs store raw IDs and build a `Command` at `Enter`, not the `Command` itself, so they can refresh from the current Board Editor state at confirmation time.
+- An outcome says what to do, not how it went: the dispatcher toasts the effect's own report and reads any listing it returns to after the effect (ADR-0033).

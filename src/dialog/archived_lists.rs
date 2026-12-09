@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Paragraph};
 
 use super::common::{self, row_marker};
 use super::confirm_restore_list::ConfirmRestoreList;
-use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, Follow};
+use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, Follow, Listing};
 use crate::app::LoadedBoard;
 use crate::model::list::CardList;
 
@@ -20,11 +20,12 @@ pub struct ArchivedLists {
 }
 
 impl ArchivedLists {
-    /// Back to this listing after a confirmation, unless nothing is left in it.
-    pub(super) fn reopen_or_close(lists: Vec<CardList>, selected: usize) -> Follow {
+    /// This listing of `lists` at row `selected` (clamped), unless it is empty.
+    pub(crate) fn reopen_or_close(lists: Vec<CardList>, selected: usize) -> Follow {
         if lists.is_empty() {
             Follow::Close
         } else {
+            let selected = selected.min(lists.len() - 1);
             Follow::Open(Box::new(Self { lists, selected }))
         }
     }
@@ -82,22 +83,15 @@ impl Dialog for ArchivedLists {
             }
             KeyCode::Enter if has_selection => DialogOutcome::open(Box::new(ConfirmRestoreList {
                 list: self.lists[self.selected].clone(),
-                lists: self.lists.clone(),
                 selected: self.selected,
             })),
             KeyCode::Char('x') if has_selection => {
-                let list = self.lists.remove(self.selected);
-                self.selected = self.selected.min(self.lists.len().saturating_sub(1));
-                let out = DialogOutcome::side_effect(DialogSideEffect::DeleteArchivedList {
-                    list_id: list.id,
-                    name: list.name,
-                    card_ids: list.card_ids,
-                });
-                if self.lists.is_empty() {
-                    out.with_close()
-                } else {
-                    out
-                }
+                DialogOutcome::side_effect(DialogSideEffect::DeleteArchivedList {
+                    list_id: self.lists[self.selected].id.clone(),
+                })
+                .with_listing(Listing::ArchivedLists {
+                    selected: self.selected,
+                })
             }
             KeyCode::Char('?') => DialogOutcome::help(),
             KeyCode::Esc => DialogOutcome::close(),
@@ -136,6 +130,27 @@ mod tests {
         };
         let out = dialog.handle_key(key(KeyCode::Enter), None);
         assert!(matches!(out.follow, super::super::Follow::Open(_)));
+    }
+
+    /// The listing does not drop the row itself: it is re-read after the
+    /// delete, which can fail.
+    #[test]
+    fn x_deletes_the_selected_list_and_relists() {
+        let lists = vec![CardList::new("One".into()), CardList::new("Two".into())];
+        let mut dialog = ArchivedLists {
+            lists: lists.clone(),
+            selected: 1,
+        };
+        let out = dialog.handle_key(key(KeyCode::Char('x')), None);
+        assert!(matches!(
+            out.side_effect,
+            Some(DialogSideEffect::DeleteArchivedList { ref list_id }) if *list_id == lists[1].id
+        ));
+        assert!(matches!(
+            out.follow,
+            Follow::Listing(Listing::ArchivedLists { selected: 1 })
+        ));
+        assert_eq!(dialog.lists.len(), 2);
     }
 
     #[test]

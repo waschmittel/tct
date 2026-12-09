@@ -28,8 +28,7 @@ impl Dialog for ConfirmArchiveCard {
             Answer::Yes => match board.and_then(|b| b.current_card()) {
                 Some(card) => DialogOutcome::apply_and_close(Command::ArchiveCard {
                     card_id: card.id.clone(),
-                })
-                .with_status(format!("Archived card '{}'", card.title)),
+                }),
                 None => DialogOutcome::close(),
             },
             Answer::No => DialogOutcome::close(),

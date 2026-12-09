@@ -133,13 +133,13 @@ fn a_partly_written_command_is_re_read_from_disk() {
 #[test]
 fn a_failed_archived_list_delete_keeps_the_list() {
     with_temp_dir(|| {
-        let (mut ed, lid, ids) = editor_with_cards(&["a"]);
+        let (mut ed, lid, _) = editor_with_cards(&["a"]);
         ed.apply(Command::ArchiveList {
             list_id: lid.clone(),
         })
         .unwrap();
         let blocked = block(&paths::board_meta_path(&ed.board().meta.id));
-        assert!(ed.delete_archived_list(&lid, &ids).is_err());
+        assert!(ed.delete_archived_list(&lid).is_err());
         assert_eq!(ed.archived_lists().len(), 1, "the board still has it");
         blocked.lift();
         assert_matches_disk(&ed);

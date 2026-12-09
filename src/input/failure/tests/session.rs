@@ -236,6 +236,7 @@ fn failed_board_rename_keeps_the_name_input() {
         assert_mode(&app, AppMode::BoardSelector);
         assert_eq!(board_store::load_board(&id).unwrap().name, "Test!");
         assert_eq!(app.boards[0].name, "Test!");
+        assert_eq!(status(&app), "Renamed board to 'Test!'");
     });
 }
 

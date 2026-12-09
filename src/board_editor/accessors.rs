@@ -1,23 +1,9 @@
 use super::*;
-use crate::model::card::Card;
 use crate::model::id::{CardId, ListId};
 use crate::model::list::CardList;
 use crate::storage::{board_store, card_store};
 
 impl BoardEditor {
-    /// Stage a card into the in-memory model without staging a write. Used
-    /// when callers need to bring an archived card into scope before
-    /// applying a command that touches it (e.g. `RestoreCard`).
-    pub fn with_extra_card(&mut self, card: Card) {
-        self.board.cards.insert(card.id.clone(), card);
-    }
-
-    /// Archived Cards of this board, read from disk. Errors if a card file is
-    /// corrupt (unless `TCT_SKIP_CORRUPT` is set).
-    pub fn archived_cards(&self) -> Result<Vec<Card>, BoardEditorError> {
-        Ok(card_store::list_archived_cards(&self.board.meta.id)?)
-    }
-
     /// Archived Lists of this board, built from the board's `ListMeta`s and the
     /// in-memory Card map (Cards keep their `list_id` when their List is archived).
     pub fn archived_lists(&self) -> Vec<CardList> {
@@ -29,6 +15,10 @@ impl BoardEditor {
     pub fn delete_archived_card(&mut self, card_id: &CardId) -> Result<(), BoardEditorError> {
         card_store::delete_card(&self.board.meta.id, card_id)?;
         self.board.cards.remove(card_id);
+        // Archived cards keep their list membership (ADR-0006).
+        for list in &mut self.board.lists {
+            list.card_ids.retain(|id| id != card_id);
+        }
         Ok(())
     }
 
@@ -36,12 +26,13 @@ impl BoardEditor {
     /// Card files and the `ListMeta`, then persists the board. If a Card file
     /// cannot be deleted, the List stays: without it the file would come back
     /// on the next load, reattached to the first List.
-    pub fn delete_archived_list(
-        &mut self,
-        list_id: &ListId,
-        card_ids: &[CardId],
-    ) -> Result<(), BoardEditorError> {
-        for cid in card_ids {
+    pub fn delete_archived_list(&mut self, list_id: &ListId) -> Result<(), BoardEditorError> {
+        let list = self
+            .archived_lists()
+            .into_iter()
+            .find(|l| &l.id == list_id)
+            .ok_or_else(|| BoardEditorError::not_found("archived list", list_id))?;
+        for cid in &list.card_ids {
             card_store::delete_card(&self.board.meta.id, cid)?;
             self.board.cards.remove(cid);
         }

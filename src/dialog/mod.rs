@@ -17,7 +17,6 @@ use crate::app::{AppMode, LoadedBoard};
 use crate::command::Command;
 use crate::export::Theme;
 use crate::model::board::NewCardPosition;
-use crate::model::card::Card;
 use crate::model::id::{BoardId, CardId, LabelId, ListId};
 use crate::model::label::LabelColor;
 
@@ -58,15 +57,17 @@ pub enum DialogBackground {
     BoardSelector,
 }
 
-/// Outcome of dispatching a key event to a dialog.
+/// Outcome of dispatching a key event to a dialog: what to do, never what
+/// the screen looks like afterwards (ADR-0033).
 ///
-/// Composed by the dialog, interpreted by the dispatcher
-/// (`input/dialog_input.rs`) in field order: apply the command, run the
-/// side effect, show the status, then follow up.
+/// Interpreted by the dispatcher (`input/dialog_input.rs`) in field order:
+/// apply the command, run the side effect, then follow up. The dispatcher
+/// toasts the effect's own report on success and leaves failures to the
+/// failure policy (ADR-0031); a [`Follow::Listing`] is read from the state
+/// the effect left behind.
 pub struct DialogOutcome {
     pub apply: Option<Command>,
     pub side_effect: Option<DialogSideEffect>,
-    pub status: Option<String>,
     pub follow: Follow,
 }
 
@@ -80,10 +81,34 @@ pub enum Follow {
     CloseTo(AppMode),
     /// Replace this dialog with another.
     Open(Box<dyn Dialog>),
+    /// Replace this dialog with a listing read *after* the effect ran, so it
+    /// shows what is there, whether the effect succeeded or not.
+    Listing(Listing),
     /// Show the Help overlay for this dialog (the dialog stays alive on
     /// `App.dialog`; Esc in Help returns to it). Only meaningful for
     /// dialogs that implement [`Dialog::help`].
     Help,
+}
+
+/// A listing dialog to (re)open from the current state. Selection is a row
+/// index, clamped to what is left; an emptied archive listing closes.
+pub enum Listing {
+    ArchivedBoards {
+        selected: usize,
+    },
+    ArchivedLists {
+        selected: usize,
+    },
+    ArchivedCards {
+        selected: usize,
+    },
+    /// The Label Manager on the first label of `select` still there, else
+    /// on row `row`.
+    Labels {
+        select: Vec<LabelId>,
+        row: usize,
+        from_picker: bool,
+    },
 }
 
 impl From<Follow> for DialogOutcome {
@@ -91,7 +116,6 @@ impl From<Follow> for DialogOutcome {
         Self {
             apply: None,
             side_effect: None,
-            status: None,
             follow,
         }
     }
@@ -109,6 +133,9 @@ impl DialogOutcome {
     }
     pub fn open(dialog: Box<dyn Dialog>) -> Self {
         Follow::Open(dialog).into()
+    }
+    pub fn listing(listing: Listing) -> Self {
+        Follow::Listing(listing).into()
     }
     pub fn help() -> Self {
         Follow::Help.into()
@@ -130,10 +157,6 @@ impl DialogOutcome {
             ..Self::stay()
         }
     }
-    pub fn with_status(mut self, status: String) -> Self {
-        self.status = Some(status);
-        self
-    }
     pub fn with_follow(mut self, follow: Follow) -> Self {
         self.follow = follow;
         self
@@ -144,26 +167,22 @@ impl DialogOutcome {
     pub fn with_close_to(self, mode: AppMode) -> Self {
         self.with_follow(Follow::CloseTo(mode))
     }
-    pub fn with_open(self, dialog: Box<dyn Dialog>) -> Self {
-        self.with_follow(Follow::Open(dialog))
+    pub fn with_listing(self, listing: Listing) -> Self {
+        self.with_follow(Follow::Listing(listing))
     }
 }
 
 /// Direct side effects a dialog can request when the operation can't be
 /// expressed as a `Command` (e.g. hard-deleting an archived board file).
+/// Each carries only what identifies its target: the dispatcher reports
+/// what the effect did, from the effect's own result.
 pub enum DialogSideEffect {
     /// Filter the board view by a label (`None` clears the label filter).
     SetLabelFilter { label_id: Option<LabelId> },
     /// Hard-delete an archived board's directory.
-    /// Toasts the outcome (by `name`), since deleting files can fail.
-    DeleteArchivedBoard { board_id: BoardId, name: String },
-    /// Hard-delete an archived list and all its cards; toasts the outcome
-    /// (by `name`), since deleting files can fail.
-    DeleteArchivedList {
-        list_id: ListId,
-        name: String,
-        card_ids: Vec<CardId>,
-    },
+    DeleteArchivedBoard { board_id: BoardId },
+    /// Hard-delete an archived list and all its cards.
+    DeleteArchivedList { list_id: ListId },
     /// Write the PDF of a card to `path` and remember its folder for the
     /// next export.
     ExportCardPdf {
@@ -172,8 +191,7 @@ pub enum DialogSideEffect {
         theme: Theme,
     },
     /// Hard-delete an archived card.
-    /// Toasts the outcome (by `title`), since deleting a file can fail.
-    DeleteArchivedCard { card_id: CardId, title: String },
+    DeleteArchivedCard { card_id: CardId },
     /// Restore an archived board: apply the RestoreBoard command via a
     /// fresh editor (board is not loaded) AND re-add to board order.
     RestoreArchivedBoard { board_id: BoardId },
@@ -187,19 +205,12 @@ pub enum DialogSideEffect {
         color: LabelColor,
         new_card_position: NewCardPosition,
     },
-    /// Stage an archived card into the loaded board's cache before
-    /// applying RestoreCard. Used by the archived-cards dialog.
-    StageAndRestoreCard { card: Card },
     /// Discard the in-progress description edit and return to the
     /// previous mode. Used by ConfirmCancelEdit on `Yes`.
     DiscardDescriptionEdit,
     /// Resume the in-progress description edit (close cancel dialog,
     /// go back to Insert mode).
     ResumeDescriptionEdit,
-    /// Reorder labels in the board's label palette (direct mutation +
-    /// persist; not a `Command` per ADR-0002 — label reorder is tied to
-    /// UI selection).
-    ReorderLabels { from: usize, to: usize },
     /// Start an Insert handler for a new label name. Opens the
     /// Insert mode; the resulting label will trigger a follow-up
     /// LabelManager dialog on confirm. `from_picker` is threaded

@@ -111,15 +111,13 @@ impl CardHistory {
         let Some(index) = history_index(card, self.selected) else {
             return DialogOutcome::stay();
         };
-        // The row now under the cursor is the next older entry; when the
-        // oldest history entry goes, fall onto "Created".
-        self.selected = self.selected.min(row_count(card) - 2);
+        // The selection stays on its row: once the entry is gone, that is the
+        // next older one (or "Created"); if the delete fails, the same one.
         self.detail_scroll = 0;
         DialogOutcome::apply(Command::DeleteHistoryEntry {
             card_id: card.id.clone(),
             index,
         })
-        .with_status("Deleted history entry".to_string())
     }
 
     fn render_summary(&self, frame: &mut Frame, area: Rect, card: &Card, accent: Color) {
@@ -640,7 +638,7 @@ mod tests {
                 out.apply,
                 Some(Command::DeleteHistoryEntry { index: 0, .. })
             ));
-            assert_eq!(out.status.as_deref(), Some("Deleted history entry"));
+            // Row 1 stays selected: the "Created" row once the entry is gone.
             assert_eq!(d.selected, 1);
         });
     }

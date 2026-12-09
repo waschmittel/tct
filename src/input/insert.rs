@@ -1,17 +1,16 @@
 //! Insert mode key dispatcher.
 //!
 //! Routes the event to the active `Box<dyn InsertHandler>` on `App` and
-//! interprets its [`InsertOutcome`] — applies commands, side effects,
-//! and follow-up navigation.
+//! interprets its [`InsertOutcome`] — applies commands and side effects,
+//! toasts what they report, and follows up.
 
 use anyhow::Context;
 use crossterm::event::KeyEvent;
 
+use super::report;
 use crate::app::{App, AppMode};
 use crate::board_directory;
-use crate::command::Command;
 use crate::insert::{InsertOutcome, InsertSideEffect};
-use crate::model::id::CardId;
 
 pub fn handle_paste(app: &mut App, text: &str) -> anyhow::Result<()> {
     let Some(mut handler) = app.insert.take() else {
@@ -38,7 +37,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         InsertOutcome::StayWithStatus(None) => app.status_message = None,
         InsertOutcome::Cancel => app.cancel_insert(),
         InsertOutcome::Save(cmd) => {
-            apply_and_report(app, cmd)?;
+            report::apply(app, cmd)?;
             if let Some(handler) = &mut app.insert {
                 handler.saved();
             }
@@ -46,11 +45,11 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         InsertOutcome::Confirm(cmd) => {
             // Selection-follow for Add* commands happens inside
             // BoardEditor::apply.
-            apply_and_report(app, cmd)?;
+            report::apply(app, cmd)?;
             app.cancel_insert();
         }
         InsertOutcome::ConfirmAndOpenDialog(cmd, dialog) => {
-            apply_and_report(app, cmd)?;
+            report::apply(app, cmd)?;
             app.insert = None;
             app.open_dialog(dialog);
         }
@@ -59,76 +58,42 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
             app.open_dialog(dialog);
         }
         InsertOutcome::OpenDialogOverInsert(dialog) => app.open_dialog_over_insert(dialog),
-        InsertOutcome::ConfirmSideEffect(effect) => apply_side_effect(app, *effect)?,
+        InsertOutcome::ConfirmSideEffect(effect) => {
+            if let Some(report) = apply_side_effect(app, *effect)? {
+                app.set_status(report);
+            }
+        }
         // The handler stays alive on `app.insert`; Help-Esc returns to it.
         InsertOutcome::Help => app.mode = AppMode::Help,
     }
     Ok(())
 }
 
-/// Applies an insert's command and toasts what it did.
-fn apply_and_report(app: &mut App, cmd: Command) -> anyhow::Result<()> {
-    let status = status_for(app, &cmd);
-    app.apply(cmd)?;
-    if let Some(status) = status {
-        app.set_status(status);
-    }
-    Ok(())
-}
-
-/// The toast for a command an insert handler confirmed; `None` for commands
-/// without one.
-fn status_for(app: &App, cmd: &Command) -> Option<String> {
-    let status = match cmd {
-        Command::AddCard { title, .. } => format!("Added card '{title}'"),
-        Command::EditCardTitle { title, .. } => format!("Renamed card to '{title}'"),
-        Command::EditCardDescription { card_id, .. } => {
-            format!("Saved description of '{}'", card_title(app, card_id))
-        }
-        Command::SetDueDate { card_id, date } => {
-            format!("Due date of '{}' set to {date}", card_title(app, card_id))
-        }
-        Command::ClearDueDate { card_id } => {
-            format!("Cleared due date of '{}'", card_title(app, card_id))
-        }
-        Command::AddChecklistItem { text, .. } => format!("Added item '{text}'"),
-        Command::EditChecklistItem { text, .. } => format!("Saved item '{text}'"),
-        Command::AddList { name } => format!("Added list '{name}'"),
-        Command::RenameList { name, .. } => format!("Renamed list to '{name}'"),
-        Command::DefineLabel { name, .. } => format!("Created label '{name}'"),
-        _ => return None,
-    };
-    Some(status)
-}
-
-/// Title of a card on the loaded board, for status messages.
-fn card_title(app: &App, card_id: &CardId) -> String {
-    app.board()
-        .and_then(|b| b.cards.get(card_id))
-        .map_or_else(|| "card".into(), |c| c.title.clone())
-}
-
 /// Runs the effect and closes the insert once it is on disk — before the
 /// follow-up re-listing, so a failing re-list cannot invite a second create.
-fn apply_side_effect(app: &mut App, effect: InsertSideEffect) -> anyhow::Result<()> {
-    match effect {
+/// The result is the toast for what it did, if anything (ADR-0033).
+fn apply_side_effect(app: &mut App, effect: InsertSideEffect) -> anyhow::Result<Option<String>> {
+    let report = match effect {
         InsertSideEffect::CreateBoard { name } => {
             let meta = board_directory::create(name).context("Could not create board")?;
             app.cancel_insert();
-            app.set_status(format!("Created board '{}'", meta.name));
             app.reload_boards()?;
+            Some(format!("Created board '{}'", meta.name))
         }
         InsertSideEffect::RenameSelectedBoard { new_name } => {
-            if let Some(board) = app.selected_board_mut() {
-                board.name = board_directory::rename(&board.id, new_name)
-                    .context("Could not rename board")?;
-                let status = format!("Renamed board to '{}'", board.name);
-                app.set_status(status);
-            }
+            let report = match app.selected_board_mut() {
+                Some(board) => {
+                    board.name = board_directory::rename(&board.id, new_name)
+                        .context("Could not rename board")?;
+                    Some(format!("Renamed board to '{}'", board.name))
+                }
+                None => None,
+            };
             app.cancel_insert();
+            report
         }
-    }
-    Ok(())
+    };
+    Ok(report)
 }
 
 #[cfg(test)]

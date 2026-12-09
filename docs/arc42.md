@@ -203,6 +203,7 @@ graph TB
             DETAIL_I["card_detail_input.rs<br>Card detail keys"]
             INSERT_I["insert.rs<br>Insert dispatch to active InsertHandler + paste"]
             DIALOG_I["dialog_input.rs<br>Dialog dispatch + side effects"]
+            REPORT_I["report.rs<br>Toast per confirmed Command (ADR-0033)"]
             BSEL_I["board_selector_input.rs<br>Board selector keys"]
             CMD_I["command.rs<br>Search command"]
         end
@@ -293,7 +294,8 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `card_detail_input.rs` | `CardDetail` |
 | `keymap.rs` | Generic `Binding` table + `lookup`/`help_rows`, shared by the three table-driven modes (ADR-0005) |
 | `insert.rs` | `Insert` — dispatches keys and bracketed paste to the active `Box<dyn InsertHandler>` (handlers live in `src/insert/`) |
-| `dialog_input.rs` | `Dialog` — dispatches to the active `Box<dyn Dialog>` and applies side effects (dialogs live in `src/dialog/`) |
+| `dialog_input.rs` | `Dialog` — dispatches to the active `Box<dyn Dialog>`, applies side effects, toasts their reports and re-reads the listing it returns to (dialogs live in `src/dialog/`, ADR-0033) |
+| `report.rs` | — the toast for each confirmed `Command`, shared by the insert and dialog dispatchers (ADR-0033) |
 | `command.rs` | `Command` (search bar) |
 
 #### ui/ — Rendering (View)
@@ -538,7 +540,7 @@ This ensures no partial writes are visible even on crash.
 
 ### 8.1a Failed Operations Do Not End the Session
 
-`input::handle_input` / `handle_paste` decide in one place what a failure means (`input/failure/`, ADR-0031). Handlers propagate with `?`; a recoverable error — the default: storage, I/O, Board Editor, git, export — becomes a one-line toast and the session goes on. Only the data dir gate's refusals (newer/older/unreadable format, foreign owner) are fatal; terminal I/O ends the session from the event loop itself. After a failure the open board is as the disk has it (`BoardEditor::apply` rolls back, or re-reads after a partly landed write), an open insert keeps its text (the description editor counts a save as done only once it landed), and the board list is re-read.
+`input::handle_input` / `handle_paste` decide in one place what a failure means (`input/failure/`, ADR-0031). Handlers propagate with `?`; a recoverable error — the default: storage, I/O, Board Editor, git, export — becomes a one-line toast and the session goes on. Only the data dir gate's refusals (newer/older/unreadable format, foreign owner) are fatal; terminal I/O ends the session from the event loop itself. After a failure the open board is as the disk has it (`BoardEditor::apply` rolls back, or re-reads after a partly landed write), an open insert keeps its text (the description editor counts a save as done only once it landed), a dialog that returns to a listing reads it after the effect, so a failed delete or restore still lists its row (ADR-0033), and the board list is re-read.
 
 ### 8.2 Modal Input Architecture
 
@@ -672,6 +674,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0025](adr/0025-editor-find-and-replace.md) | In-editor Find and Find & Replace: docked bar, regex default, Tab-focusable chips, zero vendor patch |
 | [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
 | [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
+| [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, nothing is staged |
 
 Foundational decisions not captured as ADRs:
 

@@ -68,13 +68,6 @@ pub(super) fn count_active(card_ids: &[CardId], cards: &HashMap<CardId, Card>) -
     active_cards(card_ids, cards).len()
 }
 
-/// The board's archived Cards, newest first (ties by id, so the order is total).
-pub(super) fn archived_cards(board: &LoadedBoard) -> Vec<&Card> {
-    let mut cards: Vec<&Card> = board.cards.values().filter(|c| c.archived).collect();
-    cards.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
-    cards
-}
-
 /// `(active lists, active cards)` of a loaded board.
 pub(super) fn board_summary_counts(board: &LoadedBoard) -> (usize, usize) {
     let total = board
