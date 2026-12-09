@@ -7,7 +7,7 @@ use crate::insert::{InsertSurface, line_editor};
 use crate::model::id::CardId;
 
 use super::keymap::{self, Binding};
-use super::shared_actions;
+use super::{report, shared_actions};
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -307,32 +307,41 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             if let Some(item) = selected_item(app)
                 && item.idx + 1 < item.count
             {
-                app.apply(Command::ReorderChecklistItem {
-                    card_id: item.card_id,
-                    from: item.idx,
-                    to: item.idx + 1,
-                })?;
+                report::apply(
+                    app,
+                    Command::ReorderChecklistItem {
+                        card_id: item.card_id,
+                        from: item.idx,
+                        to: item.idx + 1,
+                    },
+                )?;
             }
         }
         Action::ReorderItemUp => {
             if let Some(item) = selected_item(app)
                 && item.idx > 0
             {
-                app.apply(Command::ReorderChecklistItem {
-                    card_id: item.card_id,
-                    from: item.idx,
-                    to: item.idx - 1,
-                })?;
+                report::apply(
+                    app,
+                    Command::ReorderChecklistItem {
+                        card_id: item.card_id,
+                        from: item.idx,
+                        to: item.idx - 1,
+                    },
+                )?;
             }
         }
         Action::ToggleItem => {
             if let Some(item) = selected_item(app)
                 && item.exists()
             {
-                app.apply(Command::ToggleChecklistItem {
-                    card_id: item.card_id,
-                    item_idx: item.idx,
-                })?;
+                report::apply(
+                    app,
+                    Command::ToggleChecklistItem {
+                        card_id: item.card_id,
+                        item_idx: item.idx,
+                    },
+                )?;
             }
         }
         Action::AddItem => {
@@ -344,10 +353,13 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             if let Some(item) = selected_item(app)
                 && item.exists()
             {
-                app.apply(Command::RemoveChecklistItem {
-                    card_id: item.card_id,
-                    item_idx: item.idx,
-                })?;
+                report::apply(
+                    app,
+                    Command::RemoveChecklistItem {
+                        card_id: item.card_id,
+                        item_idx: item.idx,
+                    },
+                )?;
             }
         }
         Action::EditItem => {

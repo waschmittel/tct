@@ -8,6 +8,7 @@ use crate::dialog::{
 use crate::export::Theme;
 use crate::insert::{InsertSurface, line_editor};
 
+use super::super::report;
 use super::super::shared_actions::{self, has_selected_card};
 use super::bindings::Action;
 
@@ -212,14 +213,12 @@ fn move_list_in_direction(app: &mut App, direction: MoveDir) -> anyhow::Result<(
     else {
         return Ok(());
     };
-    app.apply(Command::MoveList { list_id, direction })?;
-    Ok(())
+    report::apply(app, Command::MoveList { list_id, direction })
 }
 
 pub(super) fn move_card_in_direction(app: &mut App, direction: MoveDir) -> anyhow::Result<()> {
     let Some(card_id) = app.board().and_then(|b| b.current_card_id()).cloned() else {
         return Ok(());
     };
-    app.apply(Command::MoveCard { card_id, direction })?;
-    Ok(())
+    report::apply(app, Command::MoveCard { card_id, direction })
 }

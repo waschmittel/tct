@@ -94,7 +94,7 @@ src/
     board_selector_input.rs# Board selector keybindings
     insert.rs        # Insert-mode dispatch over the active InsertHandler, Help outcome
     dialog_input.rs  # Dialog-mode dispatch + side effects; listings read after the effect (ADR-0033)
-    report.rs        # The toast for each confirmed Command, shared by insert and dialog dispatch (ADR-0033)
+    report.rs        # `apply`: the TUI's only way to run a Command, toasting its one text on success (ADR-0033)
     command.rs       # `/` search command-mode input
   insert/            # InsertHandler trait, one struct per target (ADR-0003)
     mod.rs           # InsertHandler trait + InsertOutcome

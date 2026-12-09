@@ -203,7 +203,7 @@ graph TB
             DETAIL_I["card_detail_input.rs<br>Card detail keys"]
             INSERT_I["insert.rs<br>Insert dispatch to active InsertHandler + paste"]
             DIALOG_I["dialog_input.rs<br>Dialog dispatch + side effects"]
-            REPORT_I["report.rs<br>Toast per confirmed Command (ADR-0033)"]
+            REPORT_I["report.rs<br>Applies a Command, toasts its one text (ADR-0033)"]
             BSEL_I["board_selector_input.rs<br>Board selector keys"]
             CMD_I["command.rs<br>Search command"]
         end
@@ -295,7 +295,7 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `keymap.rs` | Generic `Binding` table + `lookup`/`help_rows`, shared by the three table-driven modes (ADR-0005) |
 | `insert.rs` | `Insert` — dispatches keys and bracketed paste to the active `Box<dyn InsertHandler>` (handlers live in `src/insert/`) |
 | `dialog_input.rs` | `Dialog` — dispatches to the active `Box<dyn Dialog>`, applies side effects, toasts their reports and re-reads the listing it returns to (dialogs live in `src/dialog/`, ADR-0033) |
-| `report.rs` | — the toast for each confirmed `Command`, shared by the insert and dialog dispatchers (ADR-0033) |
+| `report.rs` | — `apply`: the TUI's only way to run a `Command`; toasts the command's one text once it landed, for keys, inserts and dialogs alike (ADR-0033) |
 | `command.rs` | `Command` (search bar) |
 
 #### ui/ — Rendering (View)

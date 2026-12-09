@@ -10,6 +10,8 @@ use crate::dialog::{
 };
 use crate::insert::{InsertSurface, date_picker::DatePicker, line_editor};
 
+use super::report;
+
 /// The date picker's text form of a due date.
 const DUE_DATE_FORMAT: &str = "%Y-%m-%d";
 
@@ -79,9 +81,7 @@ pub(super) fn toggle_created_date(app: &mut App) -> anyhow::Result<()> {
         return Ok(());
     };
     let show = !board.meta.show_created_date;
-    app.apply(Command::SetShowCreatedDate { show })?;
-    app.set_status(format!("Created dates {}", shown_or_hidden(show)));
-    Ok(())
+    report::apply(app, Command::SetShowCreatedDate { show })
 }
 
 pub(super) fn toggle_updated_date(app: &mut App) -> anyhow::Result<()> {
@@ -89,13 +89,7 @@ pub(super) fn toggle_updated_date(app: &mut App) -> anyhow::Result<()> {
         return Ok(());
     };
     let show = !board.meta.show_updated_date;
-    app.apply(Command::SetShowUpdatedDate { show })?;
-    app.set_status(format!("Updated dates {}", shown_or_hidden(show)));
-    Ok(())
-}
-
-fn shown_or_hidden(show: bool) -> &'static str {
-    if show { "shown" } else { "hidden" }
+    report::apply(app, Command::SetShowUpdatedDate { show })
 }
 
 pub(super) fn has_selected_card(app: &App) -> bool {

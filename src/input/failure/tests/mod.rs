@@ -13,6 +13,7 @@ use crate::insert::markdown_editor::MarkdownEditor;
 use crate::model::card::Card;
 use crate::storage::{board_store, paths};
 
+mod actions;
 mod classify;
 mod dialogs;
 mod session;
