@@ -26,10 +26,15 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     if let Some(text) = flag_value(args, "--add") {
         let card = find(&editor)?;
         editor.apply(Command::AddChecklistItem {
-            card_id: card.id,
+            card_id: card.id.clone(),
             text: text.to_string(),
         })?;
-        outln!("Added checklist item '{}' to card '{}'.", text, card.title);
+        // The item as stored (tabs expanded, ADR-0030), not as typed.
+        let stored = editor.board().cards.get(&card.id);
+        let text = stored
+            .and_then(|c| c.checklist.last())
+            .map_or(text, |item| item.text.as_str());
+        outln!("Added checklist item '{text}' to card '{}'.", card.title);
     } else if let Some(n_str) = flag_value(args, "--toggle") {
         let n = parse_item_number(n_str)?;
         let card = find(&editor)?;

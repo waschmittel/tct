@@ -37,14 +37,25 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         editor.apply(Command::AddList {
             name: name.to_string(),
         })?;
+        // Names as stored (tabs expanded, ADR-0030), not as typed.
+        let name = editor
+            .board()
+            .lists
+            .last()
+            .map_or(name, |l| l.name.as_str());
         outln!("Created list '{name}' on board '{board_name}'.");
     } else if let Some((list_partial, new_name)) = flag_values2(args, "--rename") {
         let list = find_list(&board.lists, list_partial, by_id)?;
         let (list_id, old_name) = (list.id.clone(), list.name.clone());
         editor.apply(Command::RenameList {
-            list_id,
+            list_id: list_id.clone(),
             name: new_name.to_string(),
         })?;
+        let lists = &editor.board().lists;
+        let new_name = lists
+            .iter()
+            .find(|l| l.id == list_id)
+            .map_or(new_name, |l| l.name.as_str());
         outln!("Renamed list '{old_name}' to '{new_name}'.");
     } else if let Some(list_partial) = flag_value(args, "--archive") {
         let list = find_list(&board.lists, list_partial, by_id)?;

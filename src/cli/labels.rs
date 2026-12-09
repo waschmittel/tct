@@ -23,10 +23,14 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         let existing: Vec<_> = board.labels.iter().map(|l| l.color).collect();
         let color = LabelColor::generate_pastel(&existing);
         let board_name = board.name.clone();
-        BoardEditor::from_meta(board)?.apply(Command::DefineLabel {
+        let mut editor = BoardEditor::from_meta(board)?;
+        editor.apply(Command::DefineLabel {
             name: name.to_string(),
             color,
         })?;
+        // The name as stored (tabs expanded, ADR-0030), not as typed.
+        let labels = &editor.board().meta.labels;
+        let name = labels.last().map_or(name, |l| l.name.as_str());
         outln!("Created label '{name}' on board '{board_name}'.");
     } else if let Some(label_partial) = flag_value(args, "--delete") {
         let label = find_label(&board.labels, label_partial, by_id)?.clone();

@@ -253,7 +253,8 @@ fn tabs_in_titles_and_checklist_items_become_spaces() {
         &["cards", "Proj", "--edit", "ab  c", "--title", "x\ty"],
     );
     assert!(out.contains("x   y"), "{out}");
-    ok(&tmp, &["checklist", "Proj", "x   y", "--add", "日\tz"]);
+    let out = ok(&tmp, &["checklist", "Proj", "x   y", "--add", "日\tz"]);
+    assert_eq!(out, "Added checklist item '日  z' to card 'x   y'.\n");
     let out = ok(&tmp, &["checklist", "Proj", "x   y"]);
     assert!(out.contains("[ ] 日  z"), "{out}");
     assert!(!out.contains('\t'), "{out:?}");
@@ -312,11 +313,14 @@ fn tabs_in_names_queries_and_descriptions_are_spaces_in_the_cli() {
     let tmp = TempDir::new().unwrap();
     let out = ok(&tmp, &["boards", "--create", "Pro\tj"]);
     assert!(out.contains("Pro j"), "{out}");
-    // Lookups expand the query like the stored name.
-    ok(&tmp, &["lists", "Pro\tj", "--create", "To\tDo"]);
-    ok(&tmp, &["lists", "Pro j", "--rename", "To\tDo", "Do\tNow"]);
+    // Lookups expand the query like the stored name; the echo shows it so.
+    let out = ok(&tmp, &["lists", "Pro\tj", "--create", "To\tDo"]);
+    assert_eq!(out, "Created list 'To  Do' on board 'Pro j'.\n");
+    let out = ok(&tmp, &["lists", "Pro j", "--rename", "To\tDo", "Do\tNow"]);
+    assert_eq!(out, "Renamed list 'To  Do' to 'Do  Now'.\n");
     ok(&tmp, &["cards", "Pro j", "--create", "Do  Now", "Card"]);
-    ok(&tmp, &["labels", "Pro j", "--create", "日\tbug"]);
+    let out = ok(&tmp, &["labels", "Pro j", "--create", "日\tbug"]);
+    assert_eq!(out, "Created label '日  bug' on board 'Pro j'.\n");
     ok(&tmp, &["labels", "Pro j", "--assign", "Card", "日\tbug"]);
     ok(
         &tmp,
