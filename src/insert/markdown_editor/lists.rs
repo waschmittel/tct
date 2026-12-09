@@ -4,22 +4,16 @@
 use tui_textarea::{CursorMove, TextArea};
 
 use super::NEST_INDENT;
-use crate::insert::text_area_input::jump;
 use crate::syntax::line::{ListMarker, citation_marker_len, list_marker};
 use crate::syntax::{Kind, Tree};
-
-/// Leading whitespace in chars, the unit of cursor columns (`trim_start`
-/// strips the same chars; a byte count would be off for e.g. U+00A0).
-pub(super) fn indent_chars(line: &str) -> usize {
-    line.chars().take_while(|c| c.is_whitespace()).count()
-}
+use crate::text_units::{CharCol, Cursor, Pos};
 
 /// Enter outside a table: continue the list item or quote under the cursor
 /// on a new line, or end the list / quote when the item is empty.
 pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
-    let (row, col) = textarea.cursor();
+    let Pos { row, col } = textarea.pos();
 
-    if (row, col) == (0, 0) {
+    if (row, col) == (0, CharCol::ZERO) {
         textarea.insert_newline();
         textarea.move_cursor(CursorMove::Up);
         return;
@@ -40,8 +34,8 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
         return;
     }
 
-    let indent = indent_chars(&current_line);
-    let pad = " ".repeat(indent);
+    let indent = CharCol::indent(&current_line);
+    let pad = " ".repeat(indent.get());
 
     if let Some(marker_len) = citation_marker_len(trimmed) {
         let marker = &trimmed[..marker_len];
@@ -49,7 +43,7 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
         continue_item(
             textarea,
             col,
-            indent + marker_len,
+            indent + CharCol::count(marker),
             &format!("{pad}{marker}{space}"),
         );
         return;
@@ -58,21 +52,21 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
     match list_marker(trimmed) {
         Some((ListMarker::Bullet(_), len)) => {
             let prefix = format!("{pad}{}", &trimmed[..len]);
-            continue_item(textarea, col, prefix.chars().count(), &prefix);
+            continue_item(textarea, col, CharCol::count(&prefix), &prefix);
         }
         Some((ListMarker::Numbered(_), len)) => {
-            let marker_end = indent + len;
+            let marker_end = indent + CharCol::count(&trimmed[..len]);
             continue_item(textarea, col, marker_end, &format!("{pad}1. "));
             renumber_all(textarea);
             if col >= marker_end {
                 // Right after the (possibly renumbered) marker of the new item.
                 let new_row = row + 1;
-                let new_col = textarea.lines().get(new_row).map_or(0, |l| {
+                let new_col = textarea.lines().get(new_row).map_or(CharCol::ZERO, |l| {
                     let trimmed = l.trim_start();
                     let len = list_marker(trimmed).map_or(0, |(_, len)| len);
-                    l[..l.len() - trimmed.len() + len].chars().count()
+                    CharCol::of_byte(l, l.len() - trimmed.len() + len)
                 });
-                jump(textarea, new_row, new_col);
+                textarea.jump(Pos::new(new_row, new_col));
             }
         }
         None => textarea.insert_newline(),
@@ -90,10 +84,15 @@ fn is_empty_item(trimmed: &str) -> bool {
     bullet || numbered || quote
 }
 
-/// Enter on an item whose marker ends at char column `marker_end`: a cursor
-/// inside the marker just pushes the item down a line; else the text behind
-/// the cursor moves into a new item starting with `prefix`.
-fn continue_item(textarea: &mut TextArea<'static>, col: usize, marker_end: usize, prefix: &str) {
+/// Enter on an item whose marker ends at `marker_end`: a cursor inside the
+/// marker just pushes the item down a line; else the text behind the cursor
+/// moves into a new item starting with `prefix`.
+fn continue_item(
+    textarea: &mut TextArea<'static>,
+    col: CharCol,
+    marker_end: CharCol,
+    prefix: &str,
+) {
     if col < marker_end {
         textarea.insert_newline();
     } else {
@@ -101,10 +100,10 @@ fn continue_item(textarea: &mut TextArea<'static>, col: usize, marker_end: usize
     }
 }
 
-/// `trimmed` starts with `<number>. `: the byte length of the number and its value.
-fn numbered_prefix(trimmed: &str) -> Option<(usize, u64)> {
+/// `trimmed` starts with `<number>. `: the length of the number and its value.
+fn numbered_prefix(trimmed: &str) -> Option<(CharCol, u64)> {
     match list_marker(trimmed)? {
-        (ListMarker::Numbered(n), len) => Some((len - ". ".len(), n)),
+        (ListMarker::Numbered(n), len) => Some((CharCol::count(&trimmed[..len - ". ".len()]), n)),
         _ => None,
     }
 }
@@ -112,15 +111,15 @@ fn numbered_prefix(trimmed: &str) -> Option<(usize, u64)> {
 /// Break the current line at the cursor (`col`) and start the new line with
 /// `prefix`, moving the text after the cursor into the new list item. Spaces
 /// right after the cursor are dropped so the item text doesn't start with a gap.
-fn split_line_for_new_item(textarea: &mut TextArea<'static>, col: usize, prefix: &str) {
-    let (row, _) = textarea.cursor();
+fn split_line_for_new_item(textarea: &mut TextArea<'static>, col: CharCol, prefix: &str) {
+    let row = textarea.pos().row;
     let leading_spaces = textarea
         .lines()
         .get(row)
-        .map(|l| l.chars().skip(col).take_while(|c| *c == ' ').count())
+        .map(|l| l.chars().skip(col.get()).take_while(|c| *c == ' ').count())
         .unwrap_or(0);
     if leading_spaces > 0 {
-        textarea.delete_str(leading_spaces);
+        textarea.delete_chars(CharCol::new(leading_spaces));
     }
     textarea.insert_newline();
     textarea.insert_str(prefix);
@@ -146,64 +145,67 @@ pub(super) fn handle_shift_tab_unnest(textarea: &mut TextArea<'static>) {
 /// marker so the line is no longer a list item or citation.
 /// The cursor stays on the same character. Returns whether the line was shiftable.
 fn shift_list_item(textarea: &mut TextArea<'static>, nest: bool) -> bool {
-    let (row, col) = textarea.cursor();
+    let Pos { row, col } = textarea.pos();
     let Some(line) = textarea.lines().get(row).cloned() else {
         return false;
     };
     let trimmed = line.trim_start();
-    let indent = indent_chars(&line);
+    let indent = CharCol::indent(&line);
     let Some((current, old_marker_len)) = parse_marker(trimmed).filter(|_| !in_code(textarea, row))
     else {
         return false;
     };
 
-    if !nest && indent == 0 {
-        unnest_top_level(textarea, (row, col), trimmed, current, old_marker_len);
+    if !nest && indent == CharCol::ZERO {
+        unnest_top_level(
+            textarea,
+            Pos::new(row, col),
+            trimmed,
+            current,
+            old_marker_len,
+        );
         return true;
     }
 
+    let level = indent.get() / NEST_INDENT.get();
     let new_indent = if nest {
-        (indent / NEST_INDENT + 1) * NEST_INDENT
+        CharCol::new((level + 1) * NEST_INDENT.get())
     } else {
-        (indent.saturating_sub(1) / NEST_INDENT) * NEST_INDENT
+        CharCol::new(indent.get().saturating_sub(1) / NEST_INDENT.get() * NEST_INDENT.get())
     };
 
-    jump(textarea, row, 0);
-    if indent > 0 {
-        textarea.delete_str(indent);
+    textarea.jump(Pos::line_start(row));
+    if indent > CharCol::ZERO {
+        textarea.delete_chars(indent);
     }
-    if new_indent > 0 {
-        textarea.insert_str(" ".repeat(new_indent));
+    if new_indent > CharCol::ZERO {
+        textarea.insert_str(" ".repeat(new_indent.get()));
     }
 
     let sibling = sibling_marker(textarea.lines(), row, new_indent);
     let mut new_marker_len = old_marker_len;
     if let Some(marker) = continued_marker(current, sibling, nest) {
-        jump(textarea, row, new_indent);
-        textarea.delete_str(old_marker_len);
-        new_marker_len = marker.chars().count();
+        textarea.jump(Pos::new(row, new_indent));
+        textarea.delete_chars(old_marker_len);
+        new_marker_len = CharCol::count(&marker);
         textarea.insert_str(marker);
     }
 
-    let len_before_renumber = line_chars(textarea, row);
+    let len_before_renumber = textarea.line_end(row);
     renumber_all(textarea);
-    let new_line_len = line_chars(textarea, row);
+    let new_line_len = textarea.line_end(row);
 
     // Keep the cursor on the same character: shift for the indent change, the
     // marker rewrite (if the cursor was past the marker) and renumbering.
-    let indent_delta = new_indent as isize - indent as isize;
     let target_col = if col >= indent + old_marker_len {
-        col as isize
-            + indent_delta
-            + (new_marker_len as isize - old_marker_len as isize)
-            + (new_line_len as isize - len_before_renumber as isize)
+        (col + new_indent + new_marker_len + new_line_len)
+            .saturating_sub(indent + old_marker_len + len_before_renumber)
     } else if col >= indent {
-        new_indent as isize + (col as isize - indent as isize)
+        new_indent + (col - indent)
     } else {
-        col as isize + indent_delta
+        (col + new_indent).saturating_sub(indent)
     };
-    let target_col = (target_col.max(0) as usize).min(new_line_len);
-    jump(textarea, row, target_col);
+    textarea.jump(Pos::new(row, target_col.min(new_line_len)));
     true
 }
 
@@ -212,19 +214,19 @@ fn shift_list_item(textarea: &mut TextArea<'static>, nest: bool) -> bool {
 /// stays on the same character.
 fn unnest_top_level(
     textarea: &mut TextArea<'static>,
-    (row, col): (usize, usize),
+    Pos { row, col }: Pos,
     trimmed: &str,
     kind: Marker,
-    marker_len: usize,
+    marker_len: CharCol,
 ) {
     if kind == Marker::Citation {
-        let marker = &trimmed[..marker_len];
+        let marker = &trimmed[..marker_len.byte_in(trimmed)];
         if marker.chars().filter(|&c| c == '>').count() > 1 {
-            let removed = if marker.starts_with("> ") { 2 } else { 1 };
-            jump(textarea, row, 0);
-            textarea.delete_str(removed);
-            let target_col = col.saturating_sub(removed).min(line_chars(textarea, row));
-            jump(textarea, row, target_col);
+            let removed = CharCol::new(if marker.starts_with("> ") { 2 } else { 1 });
+            textarea.jump(Pos::line_start(row));
+            textarea.delete_chars(removed);
+            let target_col = col.saturating_sub(removed).min(textarea.line_end(row));
+            textarea.jump(Pos::new(row, target_col));
             return;
         }
     }
@@ -236,16 +238,14 @@ fn unnest_top_level(
             .and_then(|n| n.parse::<u64>().ok()),
         _ => None,
     };
-    jump(textarea, row, 0);
-    textarea.delete_str(marker_len);
+    textarea.jump(Pos::line_start(row));
+    textarea.delete_chars(marker_len);
     if let Some(n) = number {
         hand_over_number(textarea, row, n);
     }
     renumber_all(textarea);
-    let target_col = col
-        .saturating_sub(marker_len)
-        .min(line_chars(textarea, row));
-    jump(textarea, row, target_col);
+    let target_col = col.saturating_sub(marker_len).min(textarea.line_end(row));
+    textarea.jump(Pos::new(row, target_col));
 }
 
 /// The marker an item of kind `current` takes when it lands next to `sibling`
@@ -266,10 +266,6 @@ fn in_code(textarea: &TextArea<'static>, row: usize) -> bool {
     Tree::from_lines(textarea.lines()).in_code(row)
 }
 
-fn line_chars(textarea: &TextArea<'static>, row: usize) -> usize {
-    textarea.lines().get(row).map_or(0, |l| l.chars().count())
-}
-
 /// The numbered item at `row` just stopped being one: the next numbered item at
 /// the same level below it takes over its number `n`, so the remaining items
 /// stay gapless (`renumber_all` then continues from it).
@@ -288,9 +284,10 @@ fn hand_over_number(textarea: &mut TextArea<'static>, row: usize, n: u64) {
         .filter(|(_, line)| matches!(parse_marker(line.trim_start()), Some((Marker::Numbered, _))))
         .map(|(r, _)| r);
     if let Some(r) = next {
-        let digits = textarea.lines()[r].find('.').unwrap_or(0);
-        jump(textarea, r, 0);
-        textarea.delete_str(digits);
+        let line = &textarea.lines()[r];
+        let digits = CharCol::of_byte(line, line.find('.').unwrap_or(0));
+        textarea.jump(Pos::line_start(r));
+        textarea.delete_chars(digits);
         textarea.insert_str(n.to_string());
     }
 }
@@ -303,39 +300,36 @@ pub(super) enum Marker {
 }
 
 /// Parse a list or citation marker at the start of `trimmed`: its kind and
-/// length in chars. Besides the dialect's markers (`crate::syntax::line`),
-/// an item being typed counts: a bare `-`, `*` or `12.` at the line end.
-pub(super) fn parse_marker(trimmed: &str) -> Option<(Marker, usize)> {
-    match list_marker(trimmed) {
-        Some((ListMarker::Bullet(c), len)) => return Some((Marker::Bullet(c), len)),
-        Some((ListMarker::Numbered(_), len)) => return Some((Marker::Numbered, len)),
-        None => {}
-    }
-    if trimmed == "-" || trimmed == "*" {
-        return Some((Marker::Bullet(trimmed.chars().next()?), 1));
-    }
-    if let Some(num_str) = trimmed
-        .strip_suffix('.')
-        .filter(|s| s.parse::<u64>().is_ok())
-    {
-        return Some((Marker::Numbered, num_str.chars().count() + 1));
-    }
-    if let Some(marker_len) = citation_marker_len(trimmed) {
-        return Some((Marker::Citation, marker_len));
-    }
-    None
+/// length. Besides the dialect's markers (`crate::syntax::line`), an item
+/// being typed counts: a bare `-`, `*` or `12.` at the line end.
+pub(super) fn parse_marker(trimmed: &str) -> Option<(Marker, CharCol)> {
+    let (marker, bytes) = match list_marker(trimmed) {
+        Some((ListMarker::Bullet(c), len)) => (Marker::Bullet(c), len),
+        Some((ListMarker::Numbered(_), len)) => (Marker::Numbered, len),
+        None if trimmed == "-" || trimmed == "*" => {
+            (Marker::Bullet(trimmed.chars().next()?), trimmed.len())
+        }
+        None if trimmed
+            .strip_suffix('.')
+            .is_some_and(|s| s.parse::<u64>().is_ok()) =>
+        {
+            (Marker::Numbered, trimmed.len())
+        }
+        None => (Marker::Citation, citation_marker_len(trimmed)?),
+    };
+    Some((marker, CharCol::count(&trimmed[..bytes])))
 }
 
 /// Marker of the nearest list item above `row` at exactly `indent` (the list
 /// an item at that indent would continue), skipping deeper (child) lines and
 /// stopping at a blank, shallower or unrelated line.
-fn sibling_marker(lines: &[String], row: usize, indent: usize) -> Option<Marker> {
+fn sibling_marker(lines: &[String], row: usize, indent: CharCol) -> Option<Marker> {
     for line in lines[..row].iter().rev() {
         if line.trim().is_empty() {
             return None;
         }
         let trimmed = line.trim_start();
-        let line_indent = indent_chars(line);
+        let line_indent = CharCol::indent(line);
         if line_indent > indent {
             continue;
         }
@@ -352,18 +346,18 @@ fn sibling_marker(lines: &[String], row: usize, indent: usize) -> Option<Marker>
 /// empty line, or at a line that is not a numbered item at its indent or less.
 pub(super) fn renumber_all(textarea: &mut TextArea<'static>) {
     let lines = textarea.lines().to_vec();
-    let saved = textarea.cursor();
+    let saved = textarea.pos();
     let tree = Tree::from_lines(&lines);
 
     // Open runs, outermost first: (indent, number the next item gets).
-    let mut runs: Vec<(usize, u64)> = Vec::new();
+    let mut runs: Vec<(CharCol, u64)> = Vec::new();
 
     for (r, line) in lines.iter().enumerate() {
         if tree.in_code(r) || line.is_empty() {
             runs.clear();
             continue;
         }
-        let indent = indent_chars(line);
+        let indent = CharCol::indent(line);
         let item = matches!(
             tree.kind(tree.row(r)),
             Kind::ListItem(ListMarker::Numbered(_))
@@ -395,14 +389,13 @@ pub(super) fn renumber_all(textarea: &mut TextArea<'static>) {
             }
         };
         if expected != n {
-            jump(textarea, r, indent);
-            // The number is ASCII digits: its byte length is its char count.
-            textarea.delete_str(digits);
+            textarea.jump(Pos::new(r, indent));
+            textarea.delete_chars(digits);
             textarea.insert_str(expected.to_string());
         }
     }
 
-    jump(textarea, saved.0, saved.1);
+    textarea.jump(saved);
 }
 
 /// Tab / Shift+Tab with a selection: shift every selected line like a single
@@ -411,33 +404,29 @@ pub(super) fn renumber_all(textarea: &mut TextArea<'static>) {
 /// always counts, even at column 0; an anchor there does not. The selection
 /// stays on the same text. Returns `false` (nothing done) without one.
 pub(super) fn shift_selection(textarea: &mut TextArea<'static>, nest: bool) -> bool {
-    let Some(((r0, c0), (r1, c1))) = textarea.selection_range() else {
+    let Some((start, end)) = textarea.selection() else {
         return false;
     };
-    if (r0, c0) == (r1, c1) {
+    if start == end {
         // An empty selection is none; left active it would swallow the edit.
         textarea.cancel_selection();
         return false;
     }
-    let cursor = textarea.cursor();
+    let cursor = textarea.pos();
     // The cursor's row always counts; an anchor at column 0 of a later row does not.
-    let last = if c1 == 0 && r1 > r0 && cursor.0 != r1 {
-        r1 - 1
+    let last = if end.col == CharCol::ZERO && end.row > start.row && cursor.row != end.row {
+        end.row - 1
     } else {
-        r1
+        end.row
     };
-    let anchor = if cursor == (r0, c0) {
-        (r1, c1)
-    } else {
-        (r0, c0)
-    };
+    let anchor = if cursor == start { end } else { start };
     // Selection endpoints as movable positions, restored as anchor + cursor.
     let mut ends = [anchor, cursor];
     textarea.cancel_selection();
 
     // Shifting changes no line's kind: code stays code, tables stay tables.
     let tree = Tree::from_lines(textarea.lines());
-    for row in r0..=last {
+    for row in start.row..=last {
         let line = textarea.lines()[row].clone();
         let trimmed = line.trim_start();
         let table = matches!(
@@ -447,36 +436,37 @@ pub(super) fn shift_selection(textarea: &mut TextArea<'static>, nest: bool) -> b
         if trimmed.is_empty() || table {
             continue;
         }
-        let lens_before = ends.map(|(er, _)| line_chars(textarea, er));
+        let lens_before = ends.map(|end| textarea.line_end(end.row));
         let marker = parse_marker(trimmed).filter(|_| !tree.in_code(row));
-        let prefix = marker.map_or(0, |(_, len)| indent_chars(&line) + len);
-        jump(textarea, row, 0);
+        let prefix = marker.map_or(CharCol::ZERO, |(_, len)| CharCol::indent(&line) + len);
+        textarea.jump(Pos::line_start(row));
         if marker.is_some() {
             shift_list_item(textarea, nest);
         } else if nest {
-            textarea.insert_str(" ".repeat(NEST_INDENT));
+            textarea.insert_str(" ".repeat(NEST_INDENT.get()));
         } else {
             let n = line
                 .chars()
-                .take(NEST_INDENT)
+                .take(NEST_INDENT.get())
                 .take_while(|c| *c == ' ')
                 .count();
-            textarea.delete_str(n);
+            textarea.delete_chars(CharCol::new(n));
         }
         // Follow the edit: columns behind the changed prefix move with the text.
-        for ((er, ec), before) in ends.iter_mut().zip(lens_before) {
-            let new = line_chars(textarea, *er);
-            let guard = if *er == row { prefix.max(1) } else { 1 };
-            if *ec >= guard {
-                *ec = (*ec as isize + new as isize - before as isize).max(0) as usize;
+        for (end, before) in ends.iter_mut().zip(lens_before) {
+            let new = textarea.line_end(end.row);
+            let one = CharCol::new(1);
+            let guard = if end.row == row { prefix.max(one) } else { one };
+            if end.col >= guard {
+                end.col = (end.col + new).saturating_sub(before);
             }
-            *ec = (*ec).min(new);
+            end.col = end.col.min(new);
         }
     }
 
-    let [(ar, ac), (cr, cc)] = ends;
-    jump(textarea, ar, ac);
+    let [anchor, cursor] = ends;
+    textarea.jump(anchor);
     textarea.start_selection();
-    jump(textarea, cr, cc);
+    textarea.jump(cursor);
     true
 }

@@ -103,6 +103,7 @@ mod tests {
     use crate::app::{App, AppMode};
     use crate::input::handle_input;
     use crate::model::card::Card;
+    use crate::text_units::Cursor;
 
     use crate::storage::board_store;
     use crate::test_support::with_temp_dir;
@@ -250,7 +251,8 @@ mod tests {
             .unwrap()
             .input
             .textarea
-            .cursor()
+            .pos()
+            .into()
     }
 
     /// Editor open on a card with a 3-line description, cursor moved to (1, 2).

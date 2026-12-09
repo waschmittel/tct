@@ -1,6 +1,7 @@
 use ratatui::style::Color;
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
+
+use crate::text_units::DisplayCol;
 
 mod classify;
 mod inline;
@@ -19,14 +20,15 @@ use table::*;
 use wrap::wrap_spans;
 pub(super) use wrap::wrap_spans_with_indent;
 
-pub const WRAP_WIDTH: usize = 80;
+/// The read view wraps here; the editor caps its text width to it.
+pub const WRAP_WIDTH: DisplayCol = DisplayCol::new(80);
 
 /// Renders markdown text into the read view's styled, word-wrapped visual
 /// lines (the editor highlights its buffer with [`classify`] instead). List
 /// indentation is detected per source line; callers don't pass it in.
 pub struct MarkdownRenderer<'a> {
     text: &'a str,
-    width: usize,
+    width: DisplayCol,
     accent: Color,
 }
 
@@ -38,7 +40,7 @@ pub struct Rendered {
 impl<'a> MarkdownRenderer<'a> {
     /// Build a renderer over raw markdown text. Source lines are split with
     /// `str::lines()`, so a trailing '\n' adds no empty line.
-    pub fn new(text: &'a str, width: usize, accent: Color) -> Self {
+    pub fn new(text: &'a str, width: DisplayCol, accent: Color) -> Self {
         Self {
             text,
             width,
@@ -68,7 +70,7 @@ impl<'a> MarkdownRenderer<'a> {
 }
 
 /// The read view's visual lines for one classified source line.
-fn layout(line: &str, styled: &StyledLine, width: usize) -> Vec<Line<'static>> {
+fn layout(line: &str, styled: &StyledLine, width: DisplayCol) -> Vec<Line<'static>> {
     let mut spans = spans(line, &styled.runs);
     match styled.layout {
         Layout::Verbatim => vec![Line::from(spans)],
@@ -92,7 +94,7 @@ fn spans(line: &str, runs: &[Run]) -> Vec<Span<'static>> {
                 Glyph::Blank => " ".repeat(text.len()),
                 Glyph::Pipe => "│".to_string(),
                 Glyph::Rule { matrix } => rule_text(text, matrix),
-                Glyph::AlertTag(alert) => alert.header(text.trim_end().width()),
+                Glyph::AlertTag(alert) => alert.header(DisplayCol::of(text.trim_end())),
             };
             Span::styled(content, run.style)
         })

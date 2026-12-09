@@ -21,6 +21,7 @@ mod term_caps;
 mod term_out;
 mod terminal_guard;
 mod text_diff;
+mod text_units;
 mod ui;
 mod watch;
 

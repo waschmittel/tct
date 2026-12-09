@@ -11,7 +11,7 @@ use super::alert_edit;
 use super::emphasis;
 use super::line_input::has_ctrl_or_cmd;
 use super::table_edit::{self, grouped};
-use super::text_area_input::{TextAreaInput, jump};
+use super::text_area_input::TextAreaInput;
 use super::{InsertHandler, InsertOutcome, InsertSurface};
 use crate::app::LoadedBoard;
 use crate::command::Command;
@@ -19,6 +19,7 @@ use crate::dialog::confirm_cancel_edit::ConfirmCancelEdit;
 use crate::footnote;
 use crate::model::id::CardId;
 use crate::tabs;
+use crate::text_units::{CharCol, Cursor, Pos};
 pub use find::{FindFocus, FindState};
 use find::{FindHistory, repeat_search};
 use footnotes::insert_footnote;
@@ -36,7 +37,7 @@ mod normalize;
 mod tests;
 
 /// Spaces per list nesting level.
-const NEST_INDENT: usize = 3;
+const NEST_INDENT: CharCol = CharCol::new(3);
 
 pub struct MarkdownEditor {
     pub input: TextAreaInput,
@@ -82,9 +83,9 @@ impl MarkdownEditor {
         self.find.as_ref()
     }
 
-    /// Put the cursor at `(row, col)` (clamped if the text got shorter).
+    /// Put the cursor at `(row, char column)` (clamped if the text got shorter).
     pub fn restore(&mut self, (row, col): (usize, usize)) {
-        jump(&mut self.input.textarea, row, col);
+        self.input.textarea.jump(Pos::new(row, CharCol::new(col)));
     }
 
     pub fn paste_mode(&self) -> bool {
@@ -134,7 +135,7 @@ impl MarkdownEditor {
         Command::EditCardDescription {
             card_id: self.card_id.clone(),
             body,
-            cursor: Some(self.input.textarea.cursor()),
+            cursor: Some(self.input.textarea.pos().into()),
         }
     }
 }
@@ -201,9 +202,10 @@ impl MarkdownEditor {
         let raw = self.paste_mode;
         grouped(&mut self.input.textarea, None, |ta| {
             // Tabs become spaces from the column the paste lands at.
-            let (row, col) = ta.selection_range().map_or(ta.cursor(), |(start, _)| start);
-            let before: String = ta.lines()[row].chars().take(col).collect();
-            ta.set_yank_text(tabs::expand_from(&normalized, tabs::columns(&before)));
+            let at = ta.selection().map_or(ta.pos(), |(start, _)| start);
+            let line = &ta.lines()[at.row];
+            let before = &line[..at.col.byte_in(line)];
+            ta.set_yank_text(tabs::expand_from(&normalized, tabs::columns(before)));
             ta.paste();
             if !raw {
                 renumber_and_reflow(ta);
@@ -356,9 +358,9 @@ impl MarkdownEditor {
     /// bottom, ready to type.
     fn footnote(&mut self) -> InsertOutcome {
         let ta = &mut self.input.textarea;
-        let (row, _) = ta.cursor();
+        let row = ta.pos().row;
         if let Some(def) = footnote::definition_at(ta.lines(), row) {
-            let Some((r, c)) = footnote::first_ref(ta.lines(), &def.label) else {
+            let Some(at) = footnote::first_ref(ta.lines(), &def.label) else {
                 return InsertOutcome::StayWithStatus(Some(format!(
                     "No reference to [^{}]",
                     def.label
@@ -366,8 +368,8 @@ impl MarkdownEditor {
             };
             ta.cancel_selection();
             // Behind the reference's closing bracket.
-            let end = c + "[^]".len() + def.label.chars().count();
-            jump(ta, r, end);
+            let end = at.col + CharCol::count(&format!("[^{}]", def.label));
+            ta.jump(Pos::new(at.row, end));
             return InsertOutcome::Stay;
         }
         grouped(ta, None, insert_footnote);

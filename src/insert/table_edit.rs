@@ -9,13 +9,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tui_textarea::TextArea;
 
 use super::table::{Edit, Table, is_table_line, line_of_row, locate, row_of_line, split_cells};
-use super::text_area_input::jump;
+use crate::syntax::table::cell_text;
 use crate::syntax::{Kind, NodeId, Tree};
+use crate::text_units::{CharCol, Cursor, Pos};
 
 type Area = TextArea<'static>;
 
 /// Cursor offset meaning "end of the cell text".
-const END: usize = usize::MAX;
+const END: CharCol = CharCol::new(usize::MAX);
 
 /// Hint shown while the `Ctrl+T` chord waits for its key.
 pub const CHORD_HINT: &str = "Table: r/c add row/column after, R/C before, x/X delete row/column, arrows swap, a align, t transpose matrix, T delete table";
@@ -120,7 +121,7 @@ struct Context {
     line: usize,
     cell: usize,
     /// Cursor offset into the cell text; beyond it counts spaces typed after the text.
-    off: usize,
+    off: CharCol,
 }
 
 impl Context {
@@ -130,13 +131,13 @@ impl Context {
 }
 
 fn context(ta: &Area) -> Option<Context> {
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
     let lines = ta.lines();
     let span = span_at(lines, row)?;
     let table = Table::parse(&lines[span.start..=span.end])?;
     let line = row - span.start;
     let (cell, off) = locate(&lines[row], col);
-    let off = if line == 1 { 0 } else { off };
+    let off = if line == 1 { CharCol::ZERO } else { off };
     Some(Context {
         span,
         cell: cell.min(table.cols() - 1),
@@ -147,7 +148,7 @@ fn context(ta: &Area) -> Option<Context> {
 }
 
 pub(crate) fn in_table(ta: &Area) -> bool {
-    span_at(ta.lines(), ta.cursor().0).is_some()
+    span_at(ta.lines(), ta.pos().row).is_some()
 }
 
 /// Identifies the cell under the cursor, to join typing in it into one undo step.
@@ -163,7 +164,7 @@ pub(crate) fn cell_key(ta: &Area) -> Option<u64> {
 /// one, or in front of the opening one) would add a cell or break the row, so it
 /// moves into the nearest cell's text.
 pub(crate) fn snap_into_row(ta: &mut Area) {
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
     let lines = ta.lines();
     if span_at(lines, row).is_none() {
         return;
@@ -173,7 +174,7 @@ pub(crate) fn snap_into_row(ta: &mut Area) {
     let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
         return;
     };
-    let closed = line.chars().nth(last.end) == Some('|');
+    let closed = line[last.end.byte_in(line)..].starts_with('|');
     let target = if col < first.start {
         first.text_start
     } else if closed && col > last.end {
@@ -181,7 +182,7 @@ pub(crate) fn snap_into_row(ta: &mut Area) {
     } else {
         return;
     };
-    jump(ta, row, target);
+    ta.jump(Pos::new(row, target));
 }
 
 /// Where `put` leaves the cursor: a line within the table, a cell, an offset
@@ -189,7 +190,7 @@ pub(crate) fn snap_into_row(ta: &mut Area) {
 struct Target {
     line: usize,
     cell: usize,
-    off: usize,
+    off: CharCol,
 }
 
 impl Target {
@@ -215,12 +216,12 @@ fn put(ta: &mut Area, span: Span, table: &Table, target: Target) -> Span {
     let starts = &rendered.text_starts[target.line];
     let cell = target.cell.min(starts.len() - 1);
     let text_len = if target.line == 1 {
-        0
+        CharCol::ZERO
     } else {
-        table.rows[row_of_line(target.line)][cell].chars().count()
+        CharCol::count(&table.rows[row_of_line(target.line)][cell])
     };
     let col = starts[cell] + target.off.min(text_len);
-    jump(ta, new_span.start + target.line, col);
+    ta.jump(Pos::new(new_span.start + target.line, col));
     new_span
 }
 
@@ -246,15 +247,14 @@ fn replace_lines(ta: &mut Area, span: Span, new: &[String]) {
     if old_mid.len() == new_mid.len() {
         for (k, (o, n)) in old_mid.iter().zip(new_mid).enumerate() {
             if o != n {
-                jump(ta, at + k, 0);
-                ta.delete_str(o.chars().count());
+                ta.jump(Pos::line_start(at + k));
+                ta.delete_chars(CharCol::count(o));
                 ta.insert_str(n);
             }
         }
     } else if !old_mid.is_empty() && !new_mid.is_empty() {
-        let chars = old_mid.iter().map(|l| l.chars().count()).sum::<usize>() + old_mid.len() - 1;
-        jump(ta, at, 0);
-        ta.delete_str(chars);
+        ta.jump(Pos::line_start(at));
+        ta.delete_chars(CharCol::count(&old_mid.join("\n")));
         ta.insert_str(new_mid.join("\n"));
     } else {
         delete_lines(ta, at, old_mid);
@@ -266,20 +266,20 @@ fn delete_lines(ta: &mut Area, at: usize, lines: &[String]) {
     if lines.is_empty() {
         return;
     }
-    let chars = lines.iter().map(|l| l.chars().count()).sum::<usize>() + lines.len();
+    // The lines and their line breaks.
+    let chars = CharCol::count(&lines.join("\n")) + CharCol::new(1);
     let total = ta.lines().len();
     if at + lines.len() < total {
-        jump(ta, at, 0);
-        ta.delete_str(chars);
+        ta.jump(Pos::line_start(at));
+        ta.delete_chars(chars);
     } else if at > 0 {
         // The lines end the text: take the line break in front of them instead.
-        let prev_len = ta.lines()[at - 1].chars().count();
-        jump(ta, at - 1, prev_len);
-        ta.delete_str(chars);
+        ta.jump(Pos::new(at - 1, ta.line_end(at - 1)));
+        ta.delete_chars(chars);
     } else {
         // They are the whole text: one line (empty) must remain.
-        jump(ta, 0, 0);
-        ta.delete_str(chars - 1);
+        ta.jump(Pos::line_start(0));
+        ta.delete_chars(chars - CharCol::new(1));
     }
 }
 
@@ -290,11 +290,10 @@ fn insert_lines(ta: &mut Area, at: usize, lines: &[String]) {
     let text = lines.join("\n");
     let total = ta.lines().len();
     if at < total {
-        jump(ta, at, 0);
+        ta.jump(Pos::line_start(at));
         ta.insert_str(format!("{text}\n"));
     } else {
-        let last_len = ta.lines()[total - 1].chars().count();
-        jump(ta, total - 1, last_len);
+        ta.jump(Pos::new(total - 1, ta.line_end(total - 1)));
         ta.insert_str(format!("\n{text}"));
     }
 }
@@ -309,9 +308,9 @@ pub(crate) fn reformat_at_cursor(ta: &mut Area) -> bool {
     if ctx.line != 1 {
         let row = ctx.row();
         let text = &mut ctx.table.rows[row][ctx.cell];
-        let len = text.chars().count();
+        let len = CharCol::count(text);
         if ctx.off > len {
-            text.push_str(&" ".repeat(ctx.off - len));
+            text.push_str(&" ".repeat((ctx.off - len).get()));
         }
     }
     put(
@@ -329,7 +328,7 @@ pub(crate) fn reformat_at_cursor(ta: &mut Area) -> bool {
 
 /// Reformat every table; the cursor stays on its text.
 pub(crate) fn reformat_all(ta: &mut Area) {
-    let cursor = ta.cursor();
+    let cursor = ta.pos();
     let tree = Tree::from_lines(ta.lines());
     let tables = tree
         .walk()
@@ -339,14 +338,14 @@ pub(crate) fn reformat_all(ta: &mut Area) {
     for span in spans {
         // The cursor's table is reformatted last, by `reformat_at_cursor`,
         // which keeps the spaces typed after a cell's text.
-        if (span.start..=span.end).contains(&cursor.0) {
+        if (span.start..=span.end).contains(&cursor.row) {
             continue;
         }
         if let Some(table) = Table::parse(&ta.lines()[span.start..=span.end]) {
             replace_lines(ta, span, &table.render().lines);
         }
     }
-    jump(ta, cursor.0, cursor.1);
+    ta.jump(cursor);
     reformat_at_cursor(ta);
 }
 
@@ -377,10 +376,9 @@ pub(crate) fn map_cell_text(ta: &mut Area, f: impl FnOnce(&str) -> Option<String
 /// table ends the description (a blank line keeps following text out of the table).
 fn leave_below(ta: &mut Area, span: Span) {
     if span.end + 1 < ta.lines().len() {
-        jump(ta, span.end + 1, 0);
+        ta.jump(Pos::line_start(span.end + 1));
     } else {
-        let len = ta.lines()[span.end].chars().count();
-        jump(ta, span.end, len);
+        ta.jump(Pos::new(span.end, ta.line_end(span.end)));
         ta.insert_newline();
         ta.insert_newline();
     }
@@ -429,8 +427,7 @@ pub(crate) fn tab(ta: &mut Area, backwards: bool) -> bool {
 fn leave_above(ta: &mut Area, span: Span, table: &Table) {
     put(ta, span, table, Target::cell_end(0, 0));
     if span.start > 0 {
-        let len = ta.lines()[span.start - 1].chars().count();
-        jump(ta, span.start - 1, len);
+        ta.jump(Pos::new(span.start - 1, ta.line_end(span.start - 1)));
     }
 }
 
@@ -458,7 +455,7 @@ pub(crate) fn enter(ta: &mut Area) -> bool {
 /// A lone `| a | b |` line (no pipe line below) becomes the header of a new
 /// table, cursor in its first body cell. Returns whether it did.
 fn header_to_table(ta: &mut Area) -> bool {
-    let (row, _) = ta.cursor();
+    let row = ta.pos().row;
     let lines = ta.lines();
     let tree = Tree::from_lines(lines);
     if tree.in_code(row) || tree.in_quote(row) {
@@ -473,13 +470,9 @@ fn header_to_table(ta: &mut Area) -> bool {
     if cells.is_empty() {
         return false;
     }
-    let chars: Vec<char> = line.chars().collect();
-    let header = cells
-        .iter()
-        .map(|c| chars[c.text_start..c.text_end].iter().collect::<String>())
-        .collect();
-    let indent: String = chars.iter().take_while(|c| c.is_whitespace()).collect();
-    let table = Table::from_header(&indent, header);
+    let header = cells.iter().map(|c| cell_text(line, c)).collect();
+    let indent = &line[..line.len() - line.trim_start().len()];
+    let table = Table::from_header(indent, header);
     let first_body_cell = Target::cell_end(line_of_row(1), 0);
     grouped(ta, None, |ta| {
         put(
@@ -499,7 +492,7 @@ fn header_to_table(ta: &mut Area) -> bool {
 /// separated from neighbouring text by blank lines.
 pub(crate) fn insert_skeleton(ta: &mut Area) {
     grouped(ta, None, |ta| {
-        let (row, _) = ta.cursor();
+        let row = ta.pos().row;
         let lines = ta.lines();
         let on_blank = lines[row].trim().is_empty();
         let text_follows = lines.get(row + 1).is_some_and(|l| !l.trim().is_empty());
@@ -509,15 +502,15 @@ pub(crate) fn insert_skeleton(ta: &mut Area) {
             text.push('\n');
         }
         let table_row = if on_blank {
-            jump(ta, row, 0);
+            ta.jump(Pos::line_start(row));
             row
         } else {
-            jump(ta, row, lines[row].chars().count());
+            ta.jump(Pos::new(row, ta.line_end(row)));
             text.insert_str(0, "\n\n");
             row + 2
         };
         ta.insert_str(text);
-        jump(ta, table_row, rendered.text_starts[0][0]);
+        ta.jump(Pos::new(table_row, rendered.text_starts[0][0]));
     });
 }
 
@@ -578,7 +571,7 @@ pub(crate) fn run_op(ta: &mut Area, op: TableOp) -> Option<String> {
 fn remove_table(ta: &mut Area, span: Span) {
     replace_lines(ta, span, &[]);
     let row = span.start.min(ta.lines().len() - 1);
-    jump(ta, row, 0);
+    ta.jump(Pos::line_start(row));
 }
 
 #[cfg(test)]

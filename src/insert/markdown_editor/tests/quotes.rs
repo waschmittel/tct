@@ -16,7 +16,7 @@ fn ctrl_g_chord_turns_a_quote_into_an_alert_in_one_undo_step() {
 #[test]
 fn ctrl_g_chord_in_multiline_quote_and_removal() {
     let mut e = make_editor(">>>\ntext\n>>>");
-    e.input.textarea.move_cursor(CursorMove::Jump(1, 0));
+    cursor_at(&mut e, 1, 0);
     ctrl(&mut e, 'g');
     plain(&mut e, 'c');
     assert_eq!(editor_lines(&e), vec![">>> [!caution]", "text", ">>>"]);

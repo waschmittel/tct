@@ -18,6 +18,7 @@ use std::ops::Range;
 
 use crate::alert::Alert;
 use crate::inline_markup::Mark;
+use crate::text_units::{CharCol, Pos};
 pub use line::ListMarker;
 
 mod inline;
@@ -302,10 +303,10 @@ impl<'a> Tree<'a> {
             .any(|a| matches!(self.kind(a), Kind::Footnote { .. }))
     }
 
-    /// Byte `at` as (row, char column) — the editor's cursor unit.
-    pub fn position(&self, at: usize) -> (usize, usize) {
+    /// Byte `at` as a position in the editor's unit (row, char column).
+    pub fn position(&self, at: usize) -> Pos {
         let row = self.row_at(at);
         let start = self.rows.get(row).map_or(0, |r| r.start);
-        (row, self.text[start..at].chars().count())
+        Pos::new(row, CharCol::of_byte(&self.text[start..], at - start))
     }
 }

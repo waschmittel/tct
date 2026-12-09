@@ -9,6 +9,7 @@
 //! module numbers, renumbers and names them.
 
 use crate::syntax::{Kind, NodeId, Tree};
+use crate::text_units::{CharCol, Pos};
 
 /// Wrap a footnote number in the text handed to the inline parser (private-use
 /// characters, stripped from user text first so they cannot be forged).
@@ -24,26 +25,25 @@ pub fn def_start(line: &str) -> Option<(String, usize, String)> {
     Some((label, chars, line[marker..].trim().to_string()))
 }
 
-/// A reference: where it starts (row, char column), its length in chars,
-/// its label.
-type Ref = ((usize, usize), usize, String);
+/// A reference: where it starts, its length, its label.
+type Ref = (Pos, CharCol, String);
 
 /// The references of `tree` in document order, definitions included.
 fn refs_of(tree: &Tree) -> Vec<Ref> {
     tree.references()
         .map(|(id, label)| {
             let at = tree.position(tree.span(id).start);
-            (at, tree.str(id).chars().count(), label.to_string())
+            (at, CharCol::count(tree.str(id)), label.to_string())
         })
         .collect()
 }
 
-/// References in a line as (start col in chars, length in chars, label),
-/// skipping code spans and the label of a definition line.
-pub fn refs(line: &str) -> Vec<(usize, usize, String)> {
+/// References in a line as (start, length, label), skipping code spans and
+/// the label of a definition line.
+pub fn refs(line: &str) -> Vec<(CharCol, CharCol, String)> {
     refs_of(&Tree::parse(line))
         .into_iter()
-        .map(|((_, col), len, label)| (col, len, label))
+        .map(|(at, len, label)| (at.col, len, label))
         .collect()
 }
 
@@ -95,7 +95,7 @@ pub fn definition_at<S: AsRef<str>>(lines: &[S], row: usize) -> Option<Def> {
 
 /// Position of the first reference to `label`, preferring text outside
 /// definitions.
-pub fn first_ref<S: AsRef<str>>(lines: &[S], label: &str) -> Option<(usize, usize)> {
+pub fn first_ref<S: AsRef<str>>(lines: &[S], label: &str) -> Option<Pos> {
     let tree = Tree::from_lines(lines);
     let find = |outside: bool| {
         tree.references()
@@ -258,7 +258,8 @@ mod tests {
         assert_eq!(found("a[^1] b[^my-note]."), ["1", "my-note"]);
         assert_eq!(found("`x[^1]` y[^2]"), ["2"]);
         assert!(found("[^] [^a b] [^a[b] [^^] [ ^1]").is_empty());
-        assert_eq!(refs("é[^é]")[0], (1, 4, "é".into()));
+        let col = CharCol::new;
+        assert_eq!(refs("é[^é]")[0], (col(1), col(4), "é".into()));
     }
 
     #[test]
@@ -320,11 +321,12 @@ mod tests {
         let lines = v("a[^1] b\n[^2]: n\ncont\nc[^2] d[^1]\n[^1]: m");
         assert_eq!(definition_at(&lines, 2).unwrap().label, "2");
         assert!(definition_at(&lines, 0).is_none());
-        assert_eq!(first_ref(&lines, "1"), Some((0, 1)));
-        assert_eq!(first_ref(&lines, "2"), Some((3, 1)));
+        let at = |row, col| Some(Pos::new(row, CharCol::new(col)));
+        assert_eq!(first_ref(&lines, "1"), at(0, 1));
+        assert_eq!(first_ref(&lines, "2"), at(3, 1));
         assert_eq!(first_ref(&lines, "9"), None);
         // Only referenced from another definition: fall back to it.
-        assert_eq!(first_ref(&v("[^a]: x[^b]\n[^b]: y"), "b"), Some((0, 7)));
+        assert_eq!(first_ref(&v("[^a]: x[^b]\n[^b]: y"), "b"), at(0, 7));
     }
 
     #[test]

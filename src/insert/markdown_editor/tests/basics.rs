@@ -52,7 +52,7 @@ fn help_keys_return_help_outcome() {
 #[test]
 fn test_copy_and_paste_with_selection() {
     let mut e = make_editor("hello world");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 6));
+    cursor_at(&mut e, 0, 6);
     for _ in 0..5 {
         e.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -77,7 +77,7 @@ fn test_copy_and_paste_with_selection() {
 #[test]
 fn test_cut_and_paste_with_selection() {
     let mut e = make_editor("hello world");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 5));
+    cursor_at(&mut e, 0, 5);
     for _ in 0..6 {
         e.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -103,7 +103,7 @@ fn test_cut_and_paste_with_selection() {
 fn test_paste_over_selection_replaces_it() {
     let mut e = make_editor("hello world");
     crate::app::copy_to_system_clipboard("everyone");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 6));
+    cursor_at(&mut e, 0, 6);
     for _ in 0..5 {
         e.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -123,7 +123,7 @@ fn test_cut_copy_paste_keys_and_super_modifier() {
     assert_eq!(editor_lines(&e), vec!["abc def".to_string()]);
 
     // Select "def"
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 4));
+    cursor_at(&mut e, 0, 4);
     for _ in 0..3 {
         e.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -140,7 +140,7 @@ fn test_cut_copy_paste_keys_and_super_modifier() {
 #[test]
 fn test_internal_clipboard_fallback_across_instances() {
     let mut e1 = make_editor("source text");
-    e1.input.textarea.move_cursor(CursorMove::Jump(0, 0));
+    cursor_at(&mut e1, 0, 0);
     for _ in 0..6 {
         e1.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -157,7 +157,7 @@ fn test_internal_clipboard_fallback_across_instances() {
 #[test]
 fn test_highlight_and_wrap_selection() {
     let mut e = make_editor("format me please");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 7));
+    cursor_at(&mut e, 0, 7);
     for _ in 0..2 {
         e.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT), None);
     }
@@ -173,9 +173,9 @@ fn test_highlight_and_wrap_selection() {
 #[test]
 fn bold_selection_skips_surrounding_whitespace() {
     let mut e = make_editor("one two three four");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 3));
+    cursor_at(&mut e, 0, 3);
     e.input.textarea.start_selection();
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 14));
+    cursor_at(&mut e, 0, 14);
     ctrl(&mut e, 'b');
     assert_eq!(editor_lines(&e), vec!["one **two three** four".to_string()]);
 }
@@ -183,7 +183,7 @@ fn bold_selection_skips_surrounding_whitespace() {
 #[test]
 fn bold_inside_bold_removes_it() {
     let mut e = make_editor("a **bold** b");
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 6));
+    cursor_at(&mut e, 0, 6);
     ctrl(&mut e, 'b');
     assert_eq!(editor_lines(&e), vec!["a bold b".to_string()]);
     assert_eq!(editor_cursor(&e), (0, 4));
@@ -192,7 +192,7 @@ fn bold_inside_bold_removes_it() {
 #[test]
 fn emphasis_without_selection_in_table_cell_formats_cell_and_reformats() {
     let mut e = make_editor("| a | b |\n|---|---|\n| one | two |");
-    e.input.textarea.move_cursor(CursorMove::Jump(2, 3));
+    cursor_at(&mut e, 2, 3);
     ctrl(&mut e, 'b');
     let lines = editor_lines(&e);
     assert!(lines[2].contains("**one**"), "{lines:?}");

@@ -1,15 +1,15 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
-use unicode_width::UnicodeWidthStr;
 
 use super::classify::{Glyph, Run, local, styled_line};
 use super::inline::text_runs;
 use super::layout;
 use crate::insert::table::Table;
 use crate::syntax::{Kind, NodeId, Tree};
+use crate::text_units::DisplayCol;
 
 /// Display width of the widest pipe-table line, so the detail popup can grow to fit it.
-pub fn widest_table_line(description: &str) -> usize {
+pub fn widest_table_line(description: &str) -> DisplayCol {
     let text = crate::tabs::expand(description);
     let tree = Tree::parse(&text);
     (0..tree.row_count())
@@ -19,9 +19,9 @@ pub fn widest_table_line(description: &str) -> usize {
                 Kind::TableRow { .. } | Kind::DelimiterRow
             )
         })
-        .map(|r| tree.row_str(r).width())
+        .map(|r| DisplayCol::of(tree.row_str(r)))
         .max()
-        .unwrap_or(0)
+        .unwrap_or_default()
 }
 
 /// A pipe table re-aligned to its cells (box pipes are glyph substitutions),
@@ -36,7 +36,13 @@ pub(super) fn render_table(tree: &Tree, table: NodeId, accent: Color) -> Vec<Lin
     let rendered = table.render().lines.join("\n");
     let tree = Tree::parse(&rendered);
     (0..tree.row_count())
-        .flat_map(|row| layout(tree.row_str(row), &styled_line(&tree, row, accent), 0))
+        .flat_map(|row| {
+            layout(
+                tree.row_str(row),
+                &styled_line(&tree, row, accent),
+                DisplayCol::ZERO,
+            )
+        })
         .collect()
 }
 

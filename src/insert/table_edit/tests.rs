@@ -4,7 +4,7 @@ use crate::insert::markdown_editor::MarkdownEditor;
 
 fn editor(text: &str, row: usize, col: usize) -> MarkdownEditor {
     let mut e = MarkdownEditor::new("card1".into(), text, ratatui::style::Color::Cyan);
-    jump(&mut e.input.textarea, row, col);
+    e.input.textarea.jump(Pos::new(row, CharCol::new(col)));
     e
 }
 
@@ -27,7 +27,7 @@ fn lines(e: &MarkdownEditor) -> Vec<String> {
 }
 
 fn cursor(e: &MarkdownEditor) -> (usize, usize) {
-    e.input.textarea.cursor()
+    e.input.textarea.pos().into()
 }
 
 fn chord(e: &mut MarkdownEditor, code: KeyCode) {

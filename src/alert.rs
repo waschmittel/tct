@@ -2,8 +2,8 @@
 //! `[!important]`, `[!caution]` or `[!warning]` (`> [!note]`, or `>>> [!note]`
 //! opening a multiline quote). Shared by the editor, the read view and the PDF.
 
+use crate::text_units::DisplayCol;
 use ratatui::style::Color;
-use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Alert {
@@ -86,10 +86,10 @@ impl Alert {
 
     /// Read-view stand-in for the tag (the kind in capitals), padded to the
     /// tag's display width so that no character after it moves (ADR-0015).
-    pub fn header(self, tag_width: usize) -> String {
+    pub fn header(self, tag_width: DisplayCol) -> String {
         let text = self.name().to_uppercase();
-        let pad = tag_width.saturating_sub(text.width());
-        format!("{text}{}", " ".repeat(pad))
+        let pad = tag_width.saturating_sub(DisplayCol::of(&text));
+        format!("{text}{}", " ".repeat(pad.get()))
     }
 }
 
@@ -121,8 +121,8 @@ mod tests {
     #[test]
     fn header_never_exceeds_the_tag_width() {
         for a in Alert::ALL {
-            let w = a.tag().width();
-            assert_eq!(a.header(w).width(), w, "{a:?}");
+            let w = DisplayCol::of(&a.tag());
+            assert_eq!(DisplayCol::of(&a.header(w)), w, "{a:?}");
         }
     }
 }

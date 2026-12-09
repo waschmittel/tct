@@ -4,9 +4,9 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use tui_textarea::TextArea;
 
-use super::text_area_input::jump;
 use crate::alert::Alert;
 use crate::syntax::{Kind, Tree};
+use crate::text_units::{Cursor, Pos};
 
 type Area = TextArea<'static>;
 
@@ -50,11 +50,11 @@ fn region(lines: &[String], row: usize) -> Option<Region> {
 }
 
 pub fn in_quote(ta: &Area) -> bool {
-    region(ta.lines(), ta.cursor().0).is_some()
+    region(ta.lines(), ta.pos().row).is_some()
 }
 
 fn replace_line(ta: &mut Area, row: usize, text: &str) {
-    jump(ta, row, 0);
+    ta.jump(Pos::line_start(row));
     ta.delete_line_by_end();
     ta.insert_str(text);
 }
@@ -62,7 +62,7 @@ fn replace_line(ta: &mut Area, row: usize, text: &str) {
 /// Set (or with `None` remove) the alert of the quote under the cursor.
 /// Returns a message when there is nothing to do.
 pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
     let lines: Vec<String> = ta.lines().to_vec();
     let Some(region) = region(&lines, row) else {
         return Some("Not in a quote".into());
@@ -82,7 +82,7 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
             match (kind, has_tag) {
                 (Some(k), true) => replace_line(ta, first, &format!("> {}", k.tag())),
                 (Some(k), false) => {
-                    jump(ta, first, 0);
+                    ta.jump(Pos::line_start(first));
                     ta.insert_str(format!("> {}\n", k.tag()));
                     target += 1;
                 }
@@ -102,18 +102,19 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
             }
         }
     }
-    jump(ta, target, col);
+    ta.jump(Pos::new(target, col));
     None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_units::CharCol;
     use crossterm::event::KeyModifiers;
 
     fn area(text: &str, cursor: (usize, usize)) -> Area {
         let mut ta = TextArea::from(text.lines().map(str::to_string));
-        jump(&mut ta, cursor.0, cursor.1);
+        ta.jump(Pos::new(cursor.0, CharCol::new(cursor.1)));
         ta
     }
 
@@ -126,7 +127,7 @@ mod tests {
         let mut ta = area("a\n> one\n> two\nb", (2, 3));
         assert_eq!(set(&mut ta, Some(Alert::Tip)), None);
         assert_eq!(text(&ta), "a\n> [!tip]\n> one\n> two\nb");
-        assert_eq!(ta.cursor(), (3, 3));
+        assert_eq!(ta.pos(), Pos::new(3, CharCol::new(3)));
     }
 
     #[test]
@@ -136,7 +137,7 @@ mod tests {
         assert_eq!(text(&ta), "> [!warning]\n> one");
         set(&mut ta, None);
         assert_eq!(text(&ta), "> one");
-        assert_eq!(ta.cursor(), (0, 2));
+        assert_eq!(ta.pos(), Pos::new(0, CharCol::new(2)));
     }
 
     #[test]

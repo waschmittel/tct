@@ -12,6 +12,7 @@ use super::table::table_row_runs;
 use crate::alert::Alert;
 use crate::syntax::line::hanging_indent;
 use crate::syntax::{Kind, NodeId, Tree};
+use crate::text_units::DisplayCol;
 
 /// A styled byte range of one source line.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +60,7 @@ pub(crate) enum Layout {
     /// A line inside a code block: indented by two, never wrapped.
     Code,
     /// Word-wrapped; continuation lines hang at `indent`.
-    Wrap { indent: usize },
+    Wrap { indent: DisplayCol },
 }
 
 /// One classified source line. Its runs cover the line in order, without
@@ -100,7 +101,12 @@ pub(super) fn styled_line(tree: &Tree, row: usize, accent: Color) -> StyledLine 
             let style = Style::default()
                 .fg(quote_color(alert))
                 .add_modifier(Modifier::ITALIC);
-            styled(vec![Run::text(0..len, style)], Layout::Wrap { indent: 0 })
+            styled(
+                vec![Run::text(0..len, style)],
+                Layout::Wrap {
+                    indent: DisplayCol::ZERO,
+                },
+            )
         }
         kind => {
             let runs = match kind {

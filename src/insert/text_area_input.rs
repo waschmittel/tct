@@ -7,7 +7,7 @@
 //! popup), so it also owns scrolling and the current-line highlight.
 
 use ratatui::style::{Color, Style};
-use tui_textarea::{CursorMove, TextArea, WrapMode};
+use tui_textarea::{TextArea, WrapMode};
 
 /// Undo depth (steps are bursts, not characters, so this reaches far back).
 const MAX_UNDO_STEPS: usize = 1000;
@@ -31,7 +31,8 @@ impl TextAreaInput {
         textarea.set_undo_coalescing(true);
         textarea.set_max_histories(MAX_UNDO_STEPS);
         // Same hanging indent as the markdown preview.
-        textarea.set_wrap_continuation_indent(Some(crate::syntax::line::hanging_indent));
+        textarea
+            .set_wrap_continuation_indent(Some(|l| crate::syntax::line::hanging_indent(l).get()));
         textarea.set_cursor_line_style(Style::default());
         textarea.set_style(Style::default().fg(Color::White));
         textarea.set_search_style(Style::default().bg(Color::Blue).fg(Color::White));
@@ -50,23 +51,16 @@ impl TextAreaInput {
     }
 }
 
-/// Move the cursor to `row`, char column `col`. `CursorMove::Jump` takes
-/// `u16`s while the editor's code thinks in `usize`; a position past
-/// `u16::MAX` clamps (the textarea clamps further to the text) rather than
-/// wrapping to an unrelated row.
-pub(crate) fn jump(ta: &mut TextArea<'static>, row: usize, col: usize) {
-    let clamp = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    ta.move_cursor(CursorMove::Jump(clamp(row), clamp(col)));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_units::{CharCol, Cursor, Pos};
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::style::Modifier;
     use ratatui::widgets::Widget;
     use ratatui::{Terminal, backend::TestBackend};
+    use tui_textarea::CursorMove;
 
     /// `width` is the wrap width: the widget keeps one more column for the caret.
     fn render_rows(text: &str, width: u16, cursor_end: bool) -> Vec<String> {
@@ -87,14 +81,6 @@ mod tests {
                     .collect::<String>()
             })
             .collect()
-    }
-
-    #[test]
-    fn jump_past_u16_clamps_instead_of_wrapping() {
-        let mut ta = TextArea::from(["a", "b", "c"]);
-        // 65_537 as u16 would wrap to row 1.
-        jump(&mut ta, 65_537, 65_537);
-        assert_eq!(ta.cursor(), (2, 1));
     }
 
     #[test]
@@ -173,7 +159,7 @@ mod tests {
         // Cursor starts at (0,0); move down one visual row, then to its end.
         input.textarea.move_cursor(CursorMove::Down);
         input.textarea.move_cursor(CursorMove::End);
-        assert_eq!(input.textarea.cursor(), (0, 17));
+        assert_eq!(input.textarea.pos(), Pos::new(0, CharCol::new(17)));
         input.textarea.move_cursor(CursorMove::Up);
         input.textarea.insert_char('X');
         assert!(input.current_text().starts_with("- aaa bbb"));
@@ -192,7 +178,7 @@ mod tests {
             .unwrap();
         input.textarea.move_cursor(CursorMove::Down);
         input.textarea.move_cursor(CursorMove::End);
-        assert_eq!(input.textarea.cursor(), (0, 17));
+        assert_eq!(input.textarea.pos(), Pos::new(0, CharCol::new(17)));
         input.textarea.move_cursor(CursorMove::Up);
         input.textarea.insert_char('X');
         assert!(input.current_text().starts_with("> aaa bbb"));
@@ -311,17 +297,17 @@ mod tests {
             .collect()
     }
 
-    fn select(input: &mut TextAreaInput, from: u16, to: u16) {
-        input.textarea.move_cursor(CursorMove::Jump(0, from));
+    fn select(input: &mut TextAreaInput, from: usize, to: usize) {
+        input.textarea.jump(Pos::new(0, CharCol::new(from)));
         input.textarea.start_selection();
-        input.textarea.move_cursor(CursorMove::Jump(0, to));
+        input.textarea.jump(Pos::new(0, CharCol::new(to)));
     }
 
     #[test]
     fn a_selection_crossing_a_custom_highlight_shows_both() {
         let mut input = TextAreaInput::from_initial("0123456789abcdef");
         let bold = Style::default().add_modifier(Modifier::BOLD);
-        input.textarea.custom_highlight(((0, 0), (0, 10)), bold, 5);
+        input.textarea.highlight(0, 0..10, bold, 5);
         input
             .textarea
             .set_selection_style(Style::default().bg(Color::Blue));
@@ -342,7 +328,7 @@ mod tests {
     fn a_search_match_crossing_a_custom_highlight_shows_both() {
         let mut input = TextAreaInput::from_initial("abcdef");
         let bold = Style::default().add_modifier(Modifier::BOLD);
-        input.textarea.custom_highlight(((0, 0), (0, 3)), bold, 5);
+        input.textarea.highlight(0, 0..3, bold, 5);
         input.textarea.set_search_pattern("cde").unwrap();
         input.textarea.move_cursor(CursorMove::End);
         let cells = cell_styles(&input, 7);

@@ -147,7 +147,7 @@ fn ctrl_n_names_the_footnote_after_highlighted_text_and_keeps_the_text() {
     let mut e = make_editor("hello big world");
     cursor_at(&mut e, 0, 6);
     e.input.textarea.start_selection();
-    e.input.textarea.move_cursor(CursorMove::Jump(0, 9));
+    cursor_at(&mut e, 0, 9);
     footnote_key(&mut e);
     assert_eq!(editor_lines(&e), ["hello big[^big] world", "", "[^big]: "]);
     assert_eq!(editor_cursor(&e), (2, 8));

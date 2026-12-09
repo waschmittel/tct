@@ -347,7 +347,8 @@ fn lines_of(e: &MarkdownEditor) -> Vec<&str> {
 }
 
 fn selected(e: &MarkdownEditor) -> Option<((usize, usize), (usize, usize))> {
-    e.input.textarea.selection_range()
+    let (start, end) = e.input.textarea.selection()?;
+    Some((start.into(), end.into()))
 }
 
 #[test]
@@ -642,7 +643,7 @@ fn tab_after_a_multibyte_space_keeps_the_marker_and_cursor() {
     cursor_at(&mut e, 1, 3);
     press(&mut e, KeyCode::Tab);
     assert_eq!(lines_of(&e), ["- a", "   - b"]);
-    assert_eq!(e.input.textarea.cursor(), (1, 5));
+    assert_eq!(e.input.textarea.pos(), Pos::new(1, CharCol::new(5)));
 }
 
 #[test]
@@ -651,7 +652,7 @@ fn shift_tab_after_a_multibyte_space_unnests() {
     cursor_at(&mut e, 1, 5);
     press(&mut e, KeyCode::BackTab);
     assert_eq!(lines_of(&e), ["- a", "- b"]);
-    assert_eq!(e.input.textarea.cursor(), (1, 2));
+    assert_eq!(e.input.textarea.pos(), Pos::new(1, CharCol::new(2)));
 }
 
 /// Code shows no lists, so in code Enter, Tab and Shift+Tab type plain text.

@@ -7,6 +7,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use ratatui::style::Style;
 
 use super::MarkdownEditor;
+use crate::text_units::Cursor;
 use crate::ui::markdown::classify;
 
 /// Below selection (10), search (20) and cursor (30): those layer on top
@@ -33,8 +34,7 @@ impl MarkdownEditor {
         for (row, line) in styled.iter().enumerate() {
             for run in &line.runs {
                 if run.style != Style::default() && !run.range.is_empty() {
-                    let range = ((row, run.range.start), (row, run.range.end));
-                    ta.custom_highlight(range, run.style, PRIORITY);
+                    ta.highlight(row, run.range.clone(), run.style, PRIORITY);
                 }
             }
         }

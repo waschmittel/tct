@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use crate::model::card::Card;
 use crate::model::label::Label;
 use crate::term_caps::TermCaps;
+use crate::text_units::DisplayCol;
 
 /// How a card frame is drawn.
 #[derive(Clone, Copy)]
@@ -114,8 +115,8 @@ pub fn card_lines(
             card.title.clone(),
             base_style.add_modifier(Modifier::BOLD),
         )],
-        width as usize,
-        0,
+        width.into(),
+        DisplayCol::ZERO,
     );
 
     let resolved = card.resolved_labels(board_labels);

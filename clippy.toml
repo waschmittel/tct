@@ -1,0 +1,8 @@
+# The textarea's untyped cursor API: use `text_units::Cursor` (ADR-0034).
+disallowed-methods = [
+  { path = "tui_textarea::TextArea::cursor", reason = "use `text_units::Cursor::pos`" },
+  { path = "tui_textarea::CursorMove::Jump", reason = "use `text_units::Cursor::jump` (u16 clamping)" },
+  { path = "tui_textarea::TextArea::delete_str", reason = "use `text_units::Cursor::delete_chars`" },
+  { path = "tui_textarea::TextArea::selection_range", reason = "use `text_units::Cursor::selection`" },
+  { path = "tui_textarea::TextArea::custom_highlight", reason = "use `text_units::Cursor::highlight`" },
+]

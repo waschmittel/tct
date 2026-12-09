@@ -11,8 +11,8 @@ use tui_textarea::TextArea;
 use crate::alert::Alert;
 use crate::export::blocks::{Block, parse_doc};
 use crate::export::lang::Lang;
-use crate::insert::text_area_input::jump;
 use crate::insert::{alert_edit, table_edit};
+use crate::text_units::{Cursor, Pos};
 use crate::ui::markdown::{Glyph, Layout, StyledLine, classify};
 
 /// Documents where the consumers used to disagree.
@@ -94,7 +94,7 @@ fn editor_rows(lines: &[&str], ask: impl Fn(&TextArea<'static>) -> bool) -> BTre
     let mut ta = TextArea::from(lines.iter().map(|l| l.to_string()));
     (0..lines.len())
         .filter(|&row| {
-            jump(&mut ta, row, 0);
+            ta.jump(Pos::line_start(row));
             ask(&ta)
         })
         .collect()

@@ -11,19 +11,20 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::syntax::table::cell_text;
 pub use crate::syntax::table::{Align, delimiter_aligns, is_table_line, split_cells};
+use crate::text_units::CharCol;
 
 /// Narrowest column: fits the `:-:` hint.
 const MIN_WIDTH: usize = 3;
 
-/// Where the cursor sits in a raw table line: the cell and the char offset into
+/// Where the cursor sits in a raw table line: the cell and the offset into
 /// that cell's text. An offset beyond the text length counts spaces typed after it.
-pub fn locate(line: &str, col: usize) -> (usize, usize) {
+pub fn locate(line: &str, col: CharCol) -> (usize, CharCol) {
     let cells = split_cells(line);
     let Some(first) = cells.first() else {
-        return (0, 0);
+        return (0, CharCol::ZERO);
     };
     if col < first.start {
-        return (0, 0);
+        return (0, CharCol::ZERO);
     }
     for (i, c) in cells.iter().enumerate() {
         if col <= c.end {
@@ -66,8 +67,8 @@ pub enum Edit {
 /// A table rendered back to lines.
 pub struct Rendered {
     pub lines: Vec<String>,
-    /// Per line, the char index where each cell's text starts.
-    pub text_starts: Vec<Vec<usize>>,
+    /// Per line, where each cell's text starts.
+    pub text_starts: Vec<Vec<CharCol>>,
 }
 
 impl Table {
@@ -284,7 +285,7 @@ impl Rendered {
         for (left, text, right) in cells {
             line.push(' ');
             line.push_str(&" ".repeat(left));
-            starts.push(line.chars().count());
+            starts.push(CharCol::count(&line));
             line.push_str(text);
             line.push_str(&" ".repeat(right));
             line.push_str(" |");
@@ -416,13 +417,22 @@ mod tests {
 
     #[test]
     fn locate_maps_columns_to_cells() {
+        let at = |l, col| {
+            let (cell, off) = locate(l, CharCol::new(col));
+            (cell, off.get())
+        };
         let l = "| ab | cd |";
-        assert_eq!(locate(l, 0), (0, 0));
-        assert_eq!(locate(l, 2), (0, 0));
-        assert_eq!(locate(l, 4), (0, 2));
-        assert_eq!(locate(l, 5), (0, 3));
-        assert_eq!(locate(l, 7), (1, 0));
-        assert_eq!(locate(l, 12), (1, 2));
+        assert_eq!(at(l, 0), (0, 0));
+        assert_eq!(at(l, 2), (0, 0));
+        assert_eq!(at(l, 4), (0, 2));
+        assert_eq!(at(l, 5), (0, 3));
+        assert_eq!(at(l, 7), (1, 0));
+        assert_eq!(at(l, 12), (1, 2));
+        // Columns count chars, not bytes or display cells.
+        let l = "| 日本 | \u{a0}é |";
+        assert_eq!(at(l, 4), (0, 2));
+        assert_eq!(at(l, 7), (1, 0));
+        assert_eq!(at(l, 9), (1, 1));
     }
 
     #[test]
@@ -484,7 +494,7 @@ mod tests {
         let r = Table::parse(&lines(&["| a | bb |", "| - | -: |"]))
             .unwrap()
             .render();
-        assert_eq!(r.text_starts[0], [3, 8]);
+        assert_eq!(r.text_starts[0], [CharCol::new(3), CharCol::new(8)]);
         assert_eq!(r.lines[0].chars().nth(2), Some(' '));
         assert_eq!(r.lines[0].chars().nth(9), Some('b'));
     }

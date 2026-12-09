@@ -3,7 +3,9 @@
 //! (`insert/table.rs`) and the parser read cells the same way through here.
 //!
 //! Only pipe tables with a leading `|` are recognised; pipes escaped as `\|`
-//! do not split cells. Cell positions are char indices (the editor's unit).
+//! do not split cells. Cell positions are char columns (the editor's unit).
+
+use crate::text_units::CharCol;
 
 /// Column alignment, as hinted by the delimiter row (`---`, `:--`, `:-:`, `--:`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,10 +40,10 @@ impl Align {
 /// closing pipe, or the line length); `text_start..text_end` is the trimmed text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RawCell {
-    pub start: usize,
-    pub end: usize,
-    pub text_start: usize,
-    pub text_end: usize,
+    pub start: CharCol,
+    pub end: CharCol,
+    pub text_start: CharCol,
+    pub text_end: CharCol,
 }
 
 /// A line is part of a pipe table when its first non-blank character is `|`.
@@ -59,20 +61,17 @@ pub fn split_cells(line: &str) -> Vec<RawCell> {
     let cell = |start: usize, end: usize| {
         let inner = &chars[start..end];
         let lead = inner.iter().take_while(|c| c.is_whitespace()).count();
-        if lead == inner.len() {
-            return RawCell {
-                start,
-                end,
-                text_start: start,
-                text_end: start,
-            };
-        }
         let trail = inner.iter().rev().take_while(|c| c.is_whitespace()).count();
+        let (text_start, text_end) = if lead == inner.len() {
+            (start, start)
+        } else {
+            (start + lead, end - trail)
+        };
         RawCell {
-            start,
-            end,
-            text_start: start + lead,
-            text_end: end - trail,
+            start: CharCol::new(start),
+            end: CharCol::new(end),
+            text_start: CharCol::new(text_start),
+            text_end: CharCol::new(text_end),
         }
     };
     let mut cells = Vec::new();
@@ -100,10 +99,7 @@ pub fn split_cells(line: &str) -> Vec<RawCell> {
 
 /// The trimmed text of `cell`.
 pub fn cell_text(line: &str, cell: &RawCell) -> String {
-    line.chars()
-        .skip(cell.text_start)
-        .take(cell.text_end - cell.text_start)
-        .collect()
+    line[cell.text_start.byte_in(line)..cell.text_end.byte_in(line)].to_string()
 }
 
 /// A delimiter row consists of `-` and `:` cells with at least one `-`. An

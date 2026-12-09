@@ -4,11 +4,14 @@
 //! is italic, two bold, three both — so a toggle is an XOR on those bits. The
 //! formatted text never includes leading or trailing whitespace, and inside a
 //! table cell without a selection the whole cell is formatted.
+//!
+//! The line is a `Vec<char>`, so its indices are char columns; they become
+//! [`CharCol`]s where they meet the textarea.
 
 use tui_textarea::{CursorMove, TextArea};
 
 use super::table_edit;
-use super::text_area_input::jump;
+use crate::text_units::{CharCol, Cursor, Pos};
 
 type Area = TextArea<'static>;
 
@@ -102,8 +105,8 @@ fn enclosing(chars: &[char], col: usize) -> Option<(usize, usize)> {
 
 fn apply(ta: &mut Area, row: usize, edit: &LineEdit) {
     ta.cancel_selection();
-    jump(ta, row, edit.from);
-    ta.delete_str(edit.to - edit.from);
+    ta.jump(Pos::new(row, CharCol::new(edit.from)));
+    ta.delete_chars(CharCol::new(edit.to - edit.from));
     ta.insert_str(&edit.text);
 }
 
@@ -123,11 +126,12 @@ fn toggle_text(text: &str, want: usize) -> Option<String> {
 
 /// Toggle bold (`BOLD`) or italic (`ITALIC`) at the cursor / on the selection.
 pub fn toggle(ta: &mut Area, want: usize) {
-    if let Some((start, end)) = ta.selection_range() {
-        if start.0 == end.0 {
-            let chars: Vec<char> = ta.lines()[start.0].chars().collect();
-            if let Some(edit) = toggle_range(&chars, start.1, end.1.min(chars.len()), want) {
-                apply(ta, start.0, &edit);
+    if let Some((start, end)) = ta.selection() {
+        if start.row == end.row {
+            let chars: Vec<char> = ta.lines()[start.row].chars().collect();
+            let (s, e) = (start.col.get(), end.col.get().min(chars.len()));
+            if let Some(edit) = toggle_range(&chars, s, e, want) {
+                apply(ta, start.row, &edit);
             }
         } else {
             wrap_lines(ta, want);
@@ -144,14 +148,16 @@ pub fn toggle(ta: &mut Area, want: usize) {
 /// No selection: toggle the emphasis span around the cursor (the cursor stays
 /// on its character), or insert an empty pair of markers to type into.
 fn toggle_at_cursor(ta: &mut Area, want: usize) {
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
+    let col = col.get();
     let chars: Vec<char> = ta.lines()[row].chars().collect();
     let edit = enclosing(&chars, col).and_then(|(start, end)| {
         toggle_range(&chars, start, end, want).map(|edit| (edit, start, end))
     });
     if let Some((edit, start, end)) = edit {
         apply(ta, row, &edit);
-        jump(ta, row, edit.content + col.clamp(start, end) - start);
+        let col = edit.content + col.clamp(start, end) - start;
+        ta.jump(Pos::new(row, CharCol::new(col)));
     } else {
         let marks = stars(want);
         ta.insert_str(format!("{marks}{marks}"));

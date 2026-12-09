@@ -9,6 +9,7 @@ use crate::insert::InsertSurface;
 use crate::insert::markdown_editor::{FindFocus, FindState, MarkdownEditor};
 use crate::model::card::Card;
 use crate::plural::count;
+use crate::text_units::{Cursor, DisplayCol};
 
 use super::markdown;
 use super::widgets::{card_widget, labels, text_field};
@@ -20,7 +21,7 @@ const LEFT_PAD: u16 = 1;
 /// A blank row, the divider rule, a blank row.
 const DIVIDER_H: u16 = 3;
 /// Width of `"» [x] "`: wrapped checklist items continue under their text.
-const CHECKLIST_ITEM_INDENT: usize = 6;
+const CHECKLIST_ITEM_INDENT: DisplayCol = DisplayCol::new(6);
 /// Width of a line editor's input popup over the detail.
 const INPUT_POPUP_WIDTH: u16 = 50;
 
@@ -98,9 +99,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
 /// never wrap), up to the terminal width.
 fn popup_rect(area: Rect, description: &str) -> Rect {
     let frame_w = 2 * PAD + 2;
-    let max_width = markdown::WRAP_WIDTH as u16 + frame_w;
-    let table_width = u16::try_from(markdown::widest_table_line(description))
-        .unwrap_or(u16::MAX)
+    let max_width = markdown::WRAP_WIDTH.to_u16() + frame_w;
+    let table_width = markdown::widest_table_line(description)
+        .to_u16()
         .saturating_add(frame_w);
     let screen_max = area.width.saturating_sub(2);
     let width = four_fifths(area.width)
@@ -210,12 +211,12 @@ fn render_sections(
     let show_due = show_all || card.due_date.is_some();
 
     let desc_lines = if show_desc {
-        description_lines(card, desc_w as usize, accent)
+        description_lines(card, desc_w.into(), accent)
     } else {
         Vec::new()
     };
     let (checklist_lines, checklist_items) = if show_checklist {
-        checklist_lines(app, board.detail_item_idx, card, body_w as usize)
+        checklist_lines(app, board.detail_item_idx, card, body_w.into())
     } else {
         (Vec::new(), Vec::new())
     };
@@ -395,10 +396,10 @@ impl SectionWriter<'_, '_> {
     }
 }
 
-fn description_lines(card: &Card, width: usize, accent: Color) -> Vec<Line<'static>> {
+fn description_lines(card: &Card, width: DisplayCol, accent: Color) -> Vec<Line<'static>> {
     if card.description.is_empty() {
         placeholder("(no description)")
-    } else if width == 0 {
+    } else if width == DisplayCol::ZERO {
         Vec::new()
     } else {
         markdown::MarkdownRenderer::new(&card.description, width, accent)
@@ -414,7 +415,7 @@ fn checklist_lines(
     app: &App,
     selected: usize,
     card: &Card,
-    width: usize,
+    width: DisplayCol,
 ) -> (Vec<Line<'static>>, Vec<(usize, usize)>) {
     if card.checklist.is_empty() {
         return (placeholder("  (no items)"), Vec::new());
@@ -561,7 +562,7 @@ fn render_description_editor(
     // Thumb is drawn over the right border between the corners.
     let total = textarea.lines().len();
     if total > editor_h as usize {
-        let (cursor_row, _) = textarea.cursor();
+        let cursor_row = textarea.pos().row;
         let track = Rect::new(popup.x, popup.y + 1, popup.width, editor_h);
         render_scrollbar(frame, track, total, cursor_row, accent, thumb_symbol);
     }

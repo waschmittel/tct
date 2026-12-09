@@ -76,7 +76,7 @@ fn assert_cells_match_classifier(doc: &str) {
             .all(|l| l.is_ascii() && l.len() < WIDTH as usize)
     );
     let styled = crate::ui::markdown::classify(&lines, Color::Cyan);
-    let (cursor_row, cursor_col) = e.input.textarea.cursor();
+    let (cursor_row, cursor_col) = e.input.textarea.pos().into();
     for (row, (line, styled)) in lines.iter().zip(&styled).enumerate() {
         for run in &styled.runs {
             for col in run.range.clone() {

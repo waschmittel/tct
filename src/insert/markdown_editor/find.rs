@@ -15,8 +15,8 @@ use super::lists::renumber_all;
 use crate::insert::InsertOutcome;
 use crate::insert::line_input::{LineInput, LineKey, has_ctrl_or_cmd};
 use crate::insert::table_edit::{self, grouped};
-use crate::insert::text_area_input::jump;
 use crate::tabs;
+use crate::text_units::{CharCol, Cursor, Pos};
 
 /// Which element inside the Find / Find & Replace bar currently has keyboard focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,8 +77,8 @@ pub struct FindState {
     pub focus: FindFocus,
     pub case_sensitive: bool,
     pub use_regex: bool,
-    /// Cursor `(row, char_col)` used as the starting anchor when refreshing matches.
-    pub anchor: (usize, usize),
+    /// The cursor the search starts from when refreshing matches.
+    pub anchor: Pos,
     pub matches: Vec<MatchSpan>,
     pub current: Option<usize>,
     pub regex_error: bool,
@@ -92,7 +92,7 @@ impl FindState {
         focus_replace: bool,
         case_sensitive: bool,
         use_regex: bool,
-        anchor: (usize, usize),
+        anchor: Pos,
     ) -> Self {
         let focus = if replace_mode && focus_replace && !initial_query.is_empty() {
             FindFocus::Replace
@@ -182,12 +182,12 @@ impl FindState {
             return;
         }
 
-        let (ar, ac) = self.anchor;
-        let anchor_byte = ta.lines().get(ar).map(|l| char_to_byte(l, ac)).unwrap_or(0);
+        let Pos { row, col } = self.anchor;
+        let anchor_byte = ta.lines().get(row).map_or(0, |l| col.byte_in(l));
         let idx = self
             .matches
             .iter()
-            .position(|m| (m.row, m.start_byte) >= (ar, anchor_byte))
+            .position(|m| (m.row, m.start_byte) >= (row, anchor_byte))
             .unwrap_or(0);
         self.current = Some(idx);
         jump_to_match(ta, self.matches[idx]);
@@ -227,7 +227,7 @@ impl FindState {
     fn go_to_match(&mut self, ta: &mut TextArea<'static>, idx: usize) {
         self.current = Some(idx);
         jump_to_match(ta, self.matches[idx]);
-        self.anchor = ta.cursor();
+        self.anchor = ta.pos();
     }
 
     /// Replace the currently focused match as one undo step, then advance to
@@ -261,13 +261,11 @@ impl FindState {
         // Anchor immediately after the inserted replacement so self-matching
         // replacements (e.g. "a" -> "aa") advance instead of re-matching; an
         // empty match replaced by nothing steps over it.
-        let (cr, cc) = ta.cursor();
-        let next_col = if deletes_nothing && replacement.is_empty() {
-            cc.saturating_add(1)
-        } else {
-            cc
-        };
-        self.anchor = (cr, next_col);
+        let mut anchor = ta.pos();
+        if deletes_nothing && replacement.is_empty() {
+            anchor.col += CharCol::new(1);
+        }
+        self.anchor = anchor;
         self.refresh(ta);
         true
     }
@@ -310,7 +308,7 @@ impl FindState {
             }
         });
 
-        self.anchor = ta.cursor();
+        self.anchor = ta.pos();
         self.refresh(ta);
         count
     }
@@ -361,19 +359,19 @@ pub fn repeat_search(ta: &mut TextArea<'static>, history: &FindHistory, forward:
         return false;
     };
     let matches = collect_matches(ta.lines(), &re);
-    let (cr, cc) = ta.cursor();
-    let cur_byte = ta.lines().get(cr).map(|l| char_to_byte(l, cc)).unwrap_or(0);
+    let Pos { row, col } = ta.pos();
+    let cur_byte = ta.lines().get(row).map_or(0, |l| col.byte_in(l));
 
     let target = if forward {
         matches
             .iter()
-            .find(|m| (m.row, m.start_byte) > (cr, cur_byte))
+            .find(|m| (m.row, m.start_byte) > (row, cur_byte))
             .or_else(|| matches.first())
     } else {
         matches
             .iter()
             .rev()
-            .find(|m| (m.row, m.start_byte) < (cr, cur_byte))
+            .find(|m| (m.row, m.start_byte) < (row, cur_byte))
             .or_else(|| matches.last())
     };
 
@@ -386,14 +384,12 @@ pub fn repeat_search(ta: &mut TextArea<'static>, history: &FindHistory, forward:
 
 /// Extract the current single-line selection text, if any, to pre-fill Find.
 fn selected_single_line(ta: &TextArea<'static>) -> Option<String> {
-    let ((r1, c1), (r2, c2)) = ta.selection_range()?;
-    if r1 != r2 || c1 == c2 {
+    let (start, end) = ta.selection()?;
+    if start.row != end.row || start.col == end.col {
         return None;
     }
-    let line = ta.lines().get(r1)?;
-    let start = char_to_byte(line, c1);
-    let end = char_to_byte(line, c2);
-    Some(line[start..end].to_string())
+    let line = ta.lines().get(start.row)?;
+    Some(line[start.col.byte_in(line)..end.col.byte_in(line)].to_string())
 }
 
 fn collect_matches(lines: &[String], re: &Regex) -> Vec<MatchSpan> {
@@ -456,10 +452,9 @@ fn expand_tabs_where_placed(
 /// Replaces the matched text with `replacement`, leaving the cursor behind it.
 fn splice(ta: &mut TextArea<'static>, span: MatchSpan, replacement: &str) {
     jump_to_match(ta, span);
-    let matched = &ta.lines()[span.row][span.start_byte..span.end_byte];
-    let del_chars = matched.chars().count();
-    if del_chars > 0 {
-        ta.delete_str(del_chars);
+    let matched = CharCol::count(&ta.lines()[span.row][span.start_byte..span.end_byte]);
+    if matched > CharCol::ZERO {
+        ta.delete_chars(matched);
     }
     if !replacement.is_empty() {
         ta.insert_str(replacement);
@@ -467,20 +462,12 @@ fn splice(ta: &mut TextArea<'static>, span: MatchSpan, replacement: &str) {
 }
 
 fn jump_to_match(ta: &mut TextArea<'static>, span: MatchSpan) {
-    let start_char = ta
+    let col = ta
         .lines()
         .get(span.row)
-        .map(|l| l[..span.start_byte].chars().count())
-        .unwrap_or(0);
+        .map_or(CharCol::ZERO, |l| CharCol::of_byte(l, span.start_byte));
     ta.cancel_selection();
-    jump(ta, span.row, start_char);
-}
-
-fn char_to_byte(line: &str, char_col: usize) -> usize {
-    line.char_indices()
-        .nth(char_col)
-        .map(|(b, _)| b)
-        .unwrap_or(line.len())
+    ta.jump(Pos::new(span.row, col));
 }
 
 // ── The editor while the bar is open ─────────────────────────────────
@@ -506,9 +493,9 @@ impl MarkdownEditor {
 
         let ta = &self.input.textarea;
         let selected = selected_single_line(ta);
-        let anchor = match (&selected, ta.selection_range()) {
+        let anchor = match (&selected, ta.selection()) {
             (Some(_), Some((start, _))) => start,
-            _ => ta.cursor(),
+            _ => ta.pos(),
         };
         let history = &self.find_history;
         let (initial_query, focus_replace) = match selected {

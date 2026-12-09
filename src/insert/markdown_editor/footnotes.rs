@@ -5,7 +5,7 @@ use tui_textarea::TextArea;
 
 use crate::footnote;
 use crate::insert::table_edit;
-use crate::insert::text_area_input::jump;
+use crate::text_units::{CharCol, Cursor, Pos};
 
 /// Insert a footnote reference and add its empty definition, with the cursor
 /// behind it: a numbered one among the numbered definitions by its number, any
@@ -17,9 +17,9 @@ use crate::insert::text_area_input::jump;
 pub(super) fn insert_footnote(ta: &mut TextArea<'static>) {
     let selected = selection_end_and_text(ta);
     ta.cancel_selection();
-    let named = selected.and_then(|((row, col), text)| {
+    let named = selected.and_then(|(end, text)| {
         let label = footnote::label_from(&text)?;
-        jump(ta, row, col);
+        ta.jump(end);
         Some(label)
     });
 
@@ -37,8 +37,7 @@ pub(super) fn insert_footnote(ta: &mut TextArea<'static>) {
         .into_iter()
         .find(|d| d.label == label)
     {
-        let end = ta.lines()[def.end].chars().count();
-        jump(ta, def.end, end);
+        ta.jump(Pos::new(def.end, ta.line_end(def.end)));
         return;
     }
 
@@ -48,20 +47,19 @@ pub(super) fn insert_footnote(ta: &mut TextArea<'static>) {
 }
 
 /// The selection's end and its text, lines joined by spaces.
-fn selection_end_and_text(ta: &TextArea<'static>) -> Option<((usize, usize), String)> {
-    let (start, end) = ta.selection_range()?;
+fn selection_end_and_text(ta: &TextArea<'static>) -> Option<(Pos, String)> {
+    let (start, end) = ta.selection()?;
     let lines = ta.lines();
-    let text = if start.0 == end.0 {
-        lines[start.0]
-            .chars()
-            .skip(start.1)
-            .take(end.1 - start.1)
-            .collect()
+    let (first, last) = (&lines[start.row], &lines[end.row]);
+    let text = if start.row == end.row {
+        first[start.col.byte_in(first)..end.col.byte_in(first)].to_string()
     } else {
-        let first: String = lines[start.0].chars().skip(start.1).collect();
-        let last: String = lines[end.0].chars().take(end.1).collect();
-        let middle = lines[start.0 + 1..end.0].join(" ");
-        format!("{first} {middle} {last}")
+        let middle = lines[start.row + 1..end.row].join(" ");
+        format!(
+            "{} {middle} {}",
+            &first[start.col.byte_in(first)..],
+            &last[..end.col.byte_in(last)]
+        )
     };
     Some((end, text))
 }
@@ -76,33 +74,32 @@ fn append_definition(ta: &mut TextArea<'static>, label: &str) {
         .rposition(|l| !l.trim().is_empty())
         .unwrap_or(0);
     if last + 1 < lines.len() {
-        // Trailing blank lines make way for the definition.
-        let chars: usize = lines[last + 1..]
+        // Trailing blank lines make way for the definition (and their breaks).
+        let chars = lines[last + 1..]
             .iter()
-            .map(|l| l.chars().count() + 1)
+            .map(|l| CharCol::count(l) + CharCol::new(1))
             .sum();
-        let end = lines[last].chars().count();
-        jump(ta, last, end);
-        ta.delete_str(chars);
+        ta.jump(Pos::new(last, ta.line_end(last)));
+        ta.delete_chars(chars);
     }
     let lines = ta.lines();
     let last = lines.len() - 1;
     let in_defs = footnote::definitions(lines)
         .last()
         .is_some_and(|d| d.end == last);
-    jump(ta, last, lines[last].chars().count());
+    ta.jump(Pos::new(last, ta.line_end(last)));
     let gap = if in_defs { "\n" } else { "\n\n" };
     ta.insert_str(format!("{gap}[^{label}]: "));
 }
 
 /// A cursor inside an existing `[^x]` would split it: move behind it.
 fn leave_reference(ta: &mut TextArea<'static>) {
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
     let inside = footnote::refs(&ta.lines()[row])
         .into_iter()
-        .find(|(start, len, _)| *start < col && col < start + len);
+        .find(|&(start, len, _)| start < col && col < start + len);
     if let Some((start, len, _)) = inside {
-        jump(ta, row, start + len);
+        ta.jump(Pos::new(row, start + len));
     }
 }
 
@@ -129,13 +126,12 @@ fn place_numbered_definition(ta: &mut TextArea<'static>, label: &str) -> bool {
         .min_by_key(|(m, d)| (*m, d.start));
     let marker = format!("[^{label}]: ");
     if let Some((_, def)) = before {
-        let end = ta.lines()[def.end].chars().count();
-        jump(ta, def.end, end);
+        ta.jump(Pos::new(def.end, ta.line_end(def.end)));
         ta.insert_str(format!("\n{marker}"));
     } else if let Some((_, def)) = after {
-        jump(ta, def.start, 0);
+        ta.jump(Pos::line_start(def.start));
         ta.insert_str(format!("{marker}\n"));
-        jump(ta, def.start, marker.chars().count());
+        ta.jump(Pos::new(def.start, CharCol::count(&marker)));
     } else {
         return false;
     }
@@ -148,20 +144,20 @@ fn insert_numbered_reference(ta: &mut TextArea<'static>) -> String {
     let placeholder = footnote::next_number(ta.lines()).to_string();
     leave_reference(ta);
     ta.insert_str(format!("[^{placeholder}]"));
-    let (row, col) = ta.cursor();
+    let Pos { row, col } = ta.pos();
     let old = ta.lines().to_vec();
     let renumbered = footnote::renumbered(&old, Some(&placeholder));
     let label = renumbered.label(&placeholder);
-    let prefix: String = old[row].chars().take(col).collect();
-    let new_col = renumbered.relabel(&prefix).chars().count();
+    let prefix = &old[row][..col.byte_in(&old[row])];
+    let new_col = CharCol::count(&renumbered.relabel(prefix));
     for (r, (was, now)) in old.iter().zip(&renumbered.lines).enumerate() {
         if was != now {
-            jump(ta, r, 0);
-            ta.delete_str(was.chars().count());
+            ta.jump(Pos::line_start(r));
+            ta.delete_chars(CharCol::count(was));
             ta.insert_str(now);
         }
     }
-    jump(ta, row, new_col);
+    ta.jump(Pos::new(row, new_col));
     table_edit::reformat_at_cursor(ta);
     label
 }

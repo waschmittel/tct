@@ -471,11 +471,32 @@ fn references_count_in_text_and_emphasis_but_not_in_code() {
 #[test]
 fn positions_are_rows_and_char_columns() {
     let tree = Tree::parse("é[^é]\n日本\n");
-    assert_eq!(tree.position(0), (0, 0));
-    assert_eq!(tree.position(2), (0, 1));
-    assert_eq!(tree.position(tree.text().find('本').unwrap()), (1, 1));
+    let at = |row, col| Pos::new(row, CharCol::new(col));
+    assert_eq!(tree.position(0), at(0, 0));
+    assert_eq!(tree.position(2), at(0, 1));
+    assert_eq!(tree.position(tree.text().find('本').unwrap()), at(1, 1));
     let (r, _) = tree.references().next().unwrap();
-    assert_eq!(tree.position(tree.span(r).start), (0, 1));
+    assert_eq!(tree.position(tree.span(r).start), at(0, 1));
+}
+
+#[test]
+fn every_char_boundary_of_a_line_maps_to_its_position_and_back() {
+    for doc in markdown_corpus() {
+        let tree = Tree::parse(&doc);
+        let mut last = Pos::default();
+        for row in 0..tree.row_count() {
+            let line = tree.row_str(row);
+            let start = line.as_ptr() as usize - doc.as_ptr() as usize;
+            let ends = line.char_indices().map(|(i, _)| i).chain([line.len()]);
+            for at in ends {
+                let pos = tree.position(start + at);
+                assert_eq!(pos.row, row, "{doc:?}");
+                assert_eq!(pos.col.byte_in(line), at, "{doc:?}");
+                assert!(pos >= last, "{doc:?}: byte {at} of row {row} went back");
+                last = pos;
+            }
+        }
+    }
 }
 
 #[test]

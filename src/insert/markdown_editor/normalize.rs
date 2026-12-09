@@ -3,10 +3,10 @@
 use tui_textarea::TextArea;
 
 use super::NEST_INDENT;
-use super::lists::{Marker, indent_chars, parse_marker, renumber_all};
+use super::lists::{Marker, parse_marker, renumber_all};
 use crate::insert::table_edit;
-use crate::insert::text_area_input::jump;
 use crate::syntax::Tree;
+use crate::text_units::{CharCol, Cursor, Pos};
 
 /// Normalize the whole text: reflow tables, snap list indentation to
 /// `NEST_INDENT` levels, renumber ordered lists. Fenced code is left alone.
@@ -21,9 +21,9 @@ pub(super) fn normalize(ta: &mut TextArea<'static>) {
 fn fix_list_indent(ta: &mut TextArea<'static>) {
     let lines = ta.lines().to_vec();
     let tree = Tree::from_lines(&lines);
-    let (cr, cc) = ta.cursor();
+    let cursor = ta.pos();
     // Indents of the open nesting levels, outermost first.
-    let mut levels: Vec<usize> = Vec::new();
+    let mut levels: Vec<CharCol> = Vec::new();
     // (row, old indent, new indent)
     let mut edits = Vec::new();
     for (r, line) in lines.iter().enumerate() {
@@ -36,7 +36,7 @@ fn fix_list_indent(ta: &mut TextArea<'static>) {
         }
         let trimmed = line.trim_start();
         // No tabs: the buffer expands them on the way in (`crate::tabs`).
-        let width = indent_chars(line);
+        let width = CharCol::indent(line);
         match parse_marker(trimmed) {
             Some((Marker::Bullet(_) | Marker::Numbered, _)) => {
                 while levels.last().is_some_and(|&level| level > width) {
@@ -45,26 +45,28 @@ fn fix_list_indent(ta: &mut TextArea<'static>) {
                 if levels.last() != Some(&width) {
                     levels.push(width);
                 }
-                let new = (levels.len() - 1) * NEST_INDENT;
+                let new = CharCol::new((levels.len() - 1) * NEST_INDENT.get());
                 if new != width {
                     edits.push((r, width, new));
                 }
             }
             // Unindented text ends the list.
-            _ if width == 0 => levels.clear(),
+            _ if width == CharCol::ZERO => levels.clear(),
             _ => {}
         }
     }
     for (r, old, new) in edits {
-        jump(ta, r, 0);
-        ta.delete_str(old);
-        ta.insert_str(" ".repeat(new));
+        ta.jump(Pos::line_start(r));
+        ta.delete_chars(old);
+        ta.insert_str(" ".repeat(new.get()));
     }
     // Keep the cursor on the same character.
-    let lead = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
-    let col = match (lines.get(cr), ta.lines().get(cr)) {
-        (Some(was), Some(now)) if cc >= lead(was) => cc - lead(was) + lead(now),
-        _ => cc,
+    let Pos { row, col } = cursor;
+    let col = match (lines.get(row), ta.lines().get(row)) {
+        (Some(was), Some(now)) if col >= CharCol::indent(was) => {
+            col - CharCol::indent(was) + CharCol::indent(now)
+        }
+        _ => col,
     };
-    jump(ta, cr, col);
+    ta.jump(Pos::new(row, col));
 }

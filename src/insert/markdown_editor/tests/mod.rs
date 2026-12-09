@@ -22,7 +22,7 @@ fn editor_lines(e: &MarkdownEditor) -> Vec<String> {
 }
 
 fn editor_cursor(e: &MarkdownEditor) -> (usize, usize) {
-    e.input.textarea.cursor()
+    e.input.textarea.pos().into()
 }
 
 fn press(e: &mut MarkdownEditor, code: KeyCode) {
@@ -34,7 +34,7 @@ fn ctrl(e: &mut MarkdownEditor, c: char) {
 }
 
 fn cursor_at(e: &mut MarkdownEditor, row: usize, col: usize) {
-    jump(&mut e.input.textarea, row, col);
+    e.input.textarea.jump(Pos::new(row, CharCol::new(col)));
 }
 
 fn ctrl_out(e: &mut MarkdownEditor, c: char) -> InsertOutcome {
@@ -84,7 +84,7 @@ fn targets(lines: &[String]) -> Vec<Option<String>> {
                 let text = footnote::def_start(&lines[r]).unwrap().2;
                 let mut out: Vec<char> = text.chars().collect();
                 for (start, len, _) in footnote::refs(&text).into_iter().rev() {
-                    out.splice(start..start + len, "[^]".chars());
+                    out.splice(start.get()..(start + len).get(), "[^]".chars());
                 }
                 out.into_iter().collect()
             })
@@ -101,7 +101,7 @@ fn refs_before(lines: &[String], row: usize, col: usize) -> usize {
         .sum();
     let on_row = footnote::refs(&lines[row])
         .iter()
-        .filter(|(c, _, _)| *c < col)
+        .filter(|(c, _, _)| c.get() < col)
         .count();
     earlier + on_row
 }

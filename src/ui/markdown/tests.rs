@@ -3,9 +3,10 @@ use ratatui::style::{Modifier, Style};
 
 use crate::alert::Alert;
 use crate::syntax::line::{citation_marker_len, hanging_indent};
+use unicode_width::UnicodeWidthStr;
 
 fn render(text: &str, accent: Color, width: usize) -> Rendered {
-    MarkdownRenderer::new(text, width, accent).render()
+    MarkdownRenderer::new(text, DisplayCol::new(width), accent).render()
 }
 
 /// The read view's spans for a single plain line.
@@ -36,7 +37,7 @@ fn colored(r: &Rendered, color: Color) -> Vec<String> {
 #[test]
 fn footnotes_are_colored_but_the_text_is_unchanged() {
     let src = "A[^1] b `c[^2]` d[^my-note].\n\n[^1]: Note *text*[^2]\n  [^my-note]:x";
-    let r = render(src, Color::Cyan, WRAP_WIDTH);
+    let r = render(src, Color::Cyan, WRAP_WIDTH.get());
     let text: Vec<String> = r.lines().iter().map(line_text).collect();
     assert_eq!(text.join("\n"), src);
     assert_eq!(
@@ -47,7 +48,11 @@ fn footnotes_are_colored_but_the_text_is_unchanged() {
 
 #[test]
 fn footnotes_in_code_blocks_and_malformed_ones_stay_plain() {
-    let r = render("```\n[^1]: x\n```\n[^] [^a b]", Color::Cyan, WRAP_WIDTH);
+    let r = render(
+        "```\n[^1]: x\n```\n[^] [^a b]",
+        Color::Cyan,
+        WRAP_WIDTH.get(),
+    );
     assert!(colored(&r, Color::Magenta).is_empty());
 }
 
@@ -106,27 +111,30 @@ fn pipes_in_code_blocks_are_left_alone() {
 
 #[test]
 fn widest_table_line_measures_display_width() {
-    assert_eq!(widest_table_line("text\n| 日本 | b |\n|-|-|\n| a |"), 12);
-    assert_eq!(widest_table_line("no table"), 0);
+    assert_eq!(
+        widest_table_line("text\n| 日本 | b |\n|-|-|\n| a |").get(),
+        12
+    );
+    assert_eq!(widest_table_line("no table").get(), 0);
     // Only tables count: not pipe lines in code or without a delimiter row.
     assert_eq!(
-        widest_table_line("```\n| a wide line in code |\n|-|\n```"),
+        widest_table_line("```\n| a wide line in code |\n|-|\n```").get(),
         0
     );
-    assert_eq!(widest_table_line("| no | delimiter row |\n| x |"), 0);
+    assert_eq!(widest_table_line("| no | delimiter row |\n| x |").get(), 0);
     // Measured as drawn: tabs expanded (`crate::tabs`).
-    assert_eq!(widest_table_line("| a\t| b |\n|-|-|"), 9); // not 8: the tab takes a column
+    assert_eq!(widest_table_line("| a\t| b |\n|-|-|").get(), 9); // not 8: the tab takes a column
 }
 
 #[test]
 fn test_highlight_lines_code_block() {
-    let r = render("```\nfn main() {}\n```", Color::Cyan, WRAP_WIDTH);
+    let r = render("```\nfn main() {}\n```", Color::Cyan, WRAP_WIDTH.get());
     assert_eq!(r.lines().len(), 3);
 }
 
 #[test]
 fn test_highlight_lines_heading() {
-    let r = render("# Hello", Color::Cyan, WRAP_WIDTH);
+    let r = render("# Hello", Color::Cyan, WRAP_WIDTH.get());
     assert!(!r.lines().is_empty());
 }
 
@@ -190,7 +198,7 @@ fn test_wrap_spans_zero_width() {
 #[test]
 fn test_highlight_lines_wraps_long_paragraph() {
     let text = "word ".repeat(30); // 150 chars paragraph
-    let r = render(&text, Color::Cyan, WRAP_WIDTH);
+    let r = render(&text, Color::Cyan, WRAP_WIDTH.get());
     assert!(r.lines().len() >= 2);
 }
 
@@ -222,7 +230,7 @@ fn test_wrap_spans_umlaut_panic() {
 
 #[test]
 fn test_highlight_lines_empty_input() {
-    let r = render("", Color::Cyan, WRAP_WIDTH);
+    let r = render("", Color::Cyan, WRAP_WIDTH.get());
     assert!(r.lines().is_empty());
 }
 
@@ -268,14 +276,14 @@ fn test_wrap_spans_combining_chars_no_panic() {
 #[test]
 fn test_highlight_lines_nested_backtick_in_text() {
     // ` inside text, not a fence — should not crash
-    let r = render("inline `code` and **bold**", Color::Cyan, WRAP_WIDTH);
+    let r = render("inline `code` and **bold**", Color::Cyan, WRAP_WIDTH.get());
     assert!(!r.lines().is_empty());
 }
 
 #[test]
 fn test_highlight_lines_code_block_with_inline_markers() {
     // Inside a code block, ** should not be interpreted as bold
-    let r = render("```\n**not bold**\n```", Color::Cyan, WRAP_WIDTH);
+    let r = render("```\n**not bold**\n```", Color::Cyan, WRAP_WIDTH.get());
     let lines = r.lines();
     assert_eq!(lines.len(), 3);
     // Middle line should be styled as code (green)
@@ -286,7 +294,7 @@ fn test_highlight_lines_code_block_with_inline_markers() {
 #[test]
 fn test_highlight_lines_unterminated_code_block() {
     // Opening ``` with no close — all subsequent lines styled as code
-    let r = render("```\ncode line\nstill code", Color::Cyan, WRAP_WIDTH);
+    let r = render("```\ncode line\nstill code", Color::Cyan, WRAP_WIDTH.get());
     assert_eq!(r.lines().len(), 3);
 }
 
@@ -338,7 +346,7 @@ fn test_list_indentation_wrapping() {
 
     // Test unsorted list
     let highlighted = highlight_line(text, accent);
-    let wrapped = wrap_spans_with_indent(highlighted, 20, 2);
+    let wrapped = wrap_spans_with_indent(highlighted, DisplayCol::new(20), DisplayCol::new(2));
 
     assert!(wrapped.len() > 1);
     // Second line should start with 2 spaces
@@ -347,21 +355,21 @@ fn test_list_indentation_wrapping() {
     // Test numbered list
     let text2 = "123. This is another long list item.";
     let highlighted2 = highlight_line(text2, accent);
-    let wrapped2 = wrap_spans_with_indent(highlighted2, 10, 5);
+    let wrapped2 = wrap_spans_with_indent(highlighted2, DisplayCol::new(10), DisplayCol::new(5));
     assert!(wrapped2.len() > 1);
     assert!(wrapped2[1].spans[0].content.starts_with("     "));
 }
 
 #[test]
 fn test_detect_list_indent_citations() {
-    assert_eq!(hanging_indent("> a citation"), 2);
-    assert_eq!(hanging_indent("  > an indented citation"), 4);
-    assert_eq!(hanging_indent(">> a nested citation"), 3);
-    assert_eq!(hanging_indent("> > spaced nested citation"), 4);
-    assert_eq!(hanging_indent("> "), 2);
-    assert_eq!(hanging_indent(">"), 1);
-    assert_eq!(hanging_indent(">= 5"), 0);
-    assert_eq!(hanging_indent("plain text"), 0);
+    assert_eq!(hanging_indent("> a citation").get(), 2);
+    assert_eq!(hanging_indent("  > an indented citation").get(), 4);
+    assert_eq!(hanging_indent(">> a nested citation").get(), 3);
+    assert_eq!(hanging_indent("> > spaced nested citation").get(), 4);
+    assert_eq!(hanging_indent("> ").get(), 2);
+    assert_eq!(hanging_indent(">").get(), 1);
+    assert_eq!(hanging_indent(">= 5").get(), 0);
+    assert_eq!(hanging_indent("plain text").get(), 0);
 }
 
 #[test]
@@ -377,7 +385,7 @@ fn quote_fence_is_not_a_citation_marker() {
 #[test]
 fn alerts_keep_their_width_and_show_the_kind_in_capitals_and_color() {
     let text = "> [!note]\n> body\n> more\nplain\n>>> [!WARNING]\nx\n\ny\n>>>\n>>> [!tip]\nz\n>>>";
-    let r = render(text, Color::Cyan, WRAP_WIDTH);
+    let r = render(text, Color::Cyan, WRAP_WIDTH.get());
     let rows: Vec<String> = r.lines().iter().map(line_text).collect();
     assert_eq!(rows[0], "> NOTE   ");
     assert_eq!(rows[1], "> body");
@@ -396,7 +404,7 @@ fn alerts_keep_their_width_and_show_the_kind_in_capitals_and_color() {
 #[test]
 fn code_between_quotes_ends_the_first_so_the_second_can_be_an_alert() {
     // As in the PDF (`export::blocks`): the code block ends `> a`.
-    let rows = render_texts("> a\n```\ncode\n```\n> [!note]\n> body", WRAP_WIDTH);
+    let rows = render_texts("> a\n```\ncode\n```\n> [!note]\n> body", WRAP_WIDTH.get());
     assert_eq!(rows[4], "> NOTE   ");
 }
 
@@ -404,7 +412,7 @@ fn code_between_quotes_ends_the_first_so_the_second_can_be_an_alert() {
 fn tag_not_at_the_start_of_a_quote_or_unknown_stays_literal() {
     let rows = render_texts(
         "> a\n> [!note]\n> [!bogus]\n>>> [!bogus]\nq\n>>>",
-        WRAP_WIDTH,
+        WRAP_WIDTH.get(),
     );
     assert_eq!(rows[1], "> [!note]");
     assert_eq!(rows[2], "> [!bogus]");
@@ -682,7 +690,12 @@ fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
     assert_eq!(&lines[0][tag.range.clone()], "[!note] ");
     assert_eq!(styled[1].runs[0].glyph, Glyph::Blank);
     assert_eq!(&lines[1][styled[1].runs[0].range.clone()], "\t");
-    assert_eq!(styled[1].layout, Layout::Wrap { indent: 3 });
+    assert_eq!(
+        styled[1].layout,
+        Layout::Wrap {
+            indent: DisplayCol::new(3)
+        }
+    );
     let fence = &styled[2].runs[1];
     assert_eq!(fence.glyph, Glyph::AlertTag(Alert::Caution));
     assert_eq!(&lines[2][fence.range.clone()], "[!caution]");
@@ -694,9 +707,11 @@ fn hanging_indents_are_display_columns_not_bytes() {
     // U+3000: three bytes, two columns; U+00A0: two bytes, one column.
     let lines = ["\u{3000}- item", "\u{a0}> [!note]", "\u{a0}> body"];
     let styled = classify(&lines, Color::Cyan);
-    assert_eq!(styled[0].layout, Layout::Wrap { indent: 4 });
-    assert_eq!(styled[1].layout, Layout::Wrap { indent: 3 });
-    assert_eq!(styled[2].layout, Layout::Wrap { indent: 3 });
+    let layouts: Vec<Layout> = styled.iter().map(|s| s.layout).collect();
+    let wrap = |n| Layout::Wrap {
+        indent: DisplayCol::new(n),
+    };
+    assert_eq!(layouts, [wrap(4), wrap(3), wrap(3)]);
 
     let text = format!("\u{3000}- {}", "word ".repeat(30));
     let rows = render_texts(&text, 40);

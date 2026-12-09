@@ -1,26 +1,27 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use crate::text_units::DisplayCol;
 
 #[cfg(test)]
 pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Line<'static>> {
-    wrap_spans_with_indent(spans, max_width, 0)
+    wrap_spans_with_indent(spans, DisplayCol::new(max_width), DisplayCol::ZERO)
 }
 
-/// Word-wraps `spans` at `max_width` display columns (wide chars take two,
-/// like in the editor); continuation lines get a hanging `indent`.
+/// Word-wraps `spans` at `max_width` (wide chars take two columns, like in
+/// the editor); continuation lines get a hanging `indent`.
 pub(in crate::ui) fn wrap_spans_with_indent(
     spans: Vec<Span<'static>>,
-    max_width: usize,
-    indent: usize,
+    max_width: DisplayCol,
+    indent: DisplayCol,
 ) -> Vec<Line<'static>> {
-    if max_width == 0 {
+    if max_width == DisplayCol::ZERO {
         return vec![Line::from(spans)];
     }
 
     // Cap the hanging indent so continuation lines always keep room for text;
     // an indent >= the width would otherwise never fit and overflow the view.
-    let indent = indent.min(max_width / 2);
+    let indent = indent.min(DisplayCol::new(max_width.get() / 2));
     let width_for = |first_line: bool| {
         if first_line {
             max_width
@@ -33,7 +34,7 @@ pub(in crate::ui) fn wrap_spans_with_indent(
     for span in spans {
         let style = span.style;
         let mut remaining: &str = &span.content;
-        if out.width + remaining.width() <= width_for(out.on_first_line()) {
+        if out.width + DisplayCol::of(remaining) <= width_for(out.on_first_line()) {
             out.push(remaining, style);
             continue;
         }
@@ -42,17 +43,17 @@ pub(in crate::ui) fn wrap_spans_with_indent(
             // Recomputed every iteration: the first break inside a span moves
             // us onto an indented continuation line with a narrower budget.
             let budget = width_for(out.on_first_line()).saturating_sub(out.width);
-            if budget == 0 {
+            if budget == DisplayCol::ZERO {
                 out.break_line();
                 continue;
             }
-            if remaining.width() <= budget {
+            if DisplayCol::of(remaining) <= budget {
                 out.push(remaining, style);
                 break;
             }
 
-            let fits = match fitting_prefix(remaining, budget) {
-                0 if out.width > 0 => {
+            let fits = match budget.fitting_prefix(remaining) {
+                0 if out.width > DisplayCol::ZERO => {
                     out.break_line();
                     continue;
                 }
@@ -68,9 +69,9 @@ pub(in crate::ui) fn wrap_spans_with_indent(
                     // next word fits on a fresh line, move it there whole instead
                     // of splitting it mid-word.
                     let next_word = remaining.split(' ').next().unwrap_or("");
-                    if out.width > 0
+                    if out.width > DisplayCol::ZERO
                         && !remaining.starts_with(' ')
-                        && next_word.width() <= width_for(false)
+                        && DisplayCol::of(next_word) <= width_for(false)
                     {
                         out.break_line();
                         continue;
@@ -89,8 +90,8 @@ pub(in crate::ui) fn wrap_spans_with_indent(
     }
 
     let mut lines = out.finish();
-    if indent > 0 {
-        let indent = " ".repeat(indent);
+    if indent > DisplayCol::ZERO {
+        let indent = " ".repeat(indent.get());
         for line in lines.iter_mut().skip(1) {
             line.spans.insert(0, Span::raw(indent.clone()));
         }
@@ -98,25 +99,13 @@ pub(in crate::ui) fn wrap_spans_with_indent(
     lines
 }
 
-/// Byte length of the longest prefix of `text` at most `budget` columns wide.
-fn fitting_prefix(text: &str, budget: usize) -> usize {
-    let mut used = 0;
-    text.char_indices()
-        .take_while(|&(_, c)| {
-            used += c.width().unwrap_or(0);
-            used <= budget
-        })
-        .last()
-        .map_or(0, |(i, c)| i + c.len_utf8())
-}
-
 /// The finished lines and the one being filled.
 #[derive(Default)]
 struct Wrapped {
     lines: Vec<Line<'static>>,
     current: Vec<Span<'static>>,
-    /// Display width of `current`.
-    width: usize,
+    /// The width of `current`.
+    width: DisplayCol,
 }
 
 impl Wrapped {
@@ -126,14 +115,14 @@ impl Wrapped {
     }
 
     fn push(&mut self, text: &str, style: Style) {
-        self.width += text.width();
+        self.width += DisplayCol::of(text);
         self.current.push(Span::styled(text.to_string(), style));
     }
 
     fn break_line(&mut self) {
         self.lines
             .push(Line::from(std::mem::take(&mut self.current)));
-        self.width = 0;
+        self.width = DisplayCol::ZERO;
     }
 
     /// All lines; at least one, even for no text.

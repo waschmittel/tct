@@ -8,6 +8,7 @@ src/
   footnote.rs        # Footnotes `[^x]` / `[^x]: …`: numbering, renumbering, labels; found by the syntax tree (ADR-0017)
   alert.rs           # Alert kinds (`[!note]` …): parsing, colors, icons (ADR-0016)
   tabs.rs            # Tabs -> spaces to the next stop, one rule for editor, read view, PDF (ADR-0030)
+  text_units/        # Bytes vs `CharCol` vs `DisplayCol`, `Pos`; the textarea's cursor in those units (ADR-0034)
   syntax/            # The markdown dialect as one lossless syntax tree; every consumer reads it (ADR-0032)
     mod.rs           # `Tree`, `Node`, `Kind`; queries (row, enclosing, in_code, references, footnotes, position)
     parse.rs         # Block parser: precedence, containers (code, `>>>` quotes, citations, tables, footnotes)

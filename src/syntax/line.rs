@@ -5,7 +5,7 @@
 //!
 //! Lengths are in bytes unless a name says otherwise.
 
-use unicode_width::UnicodeWidthStr;
+use crate::text_units::DisplayCol;
 
 use crate::alert::Alert;
 
@@ -139,19 +139,14 @@ pub fn starts_block(line: &str) -> bool {
         || numbered
 }
 
-/// Display width of `line`'s leading whitespace — a hanging indent is in
-/// columns, and e.g. U+00A0 is two bytes but one column.
-pub fn lead_width(line: &str) -> usize {
-    line[..line.len() - line.trim_start().len()].width()
-}
-
 /// Where wrapped continuations of `line` hang: under the text of a list item
-/// or citation, in display columns. Line-local, for the editor's soft wrap,
-/// which asks per line.
-pub fn hanging_indent(line: &str) -> usize {
+/// or citation. Line-local, for the editor's soft wrap, which asks per line.
+pub fn hanging_indent(line: &str) -> DisplayCol {
     let trimmed = line.trim_start();
     list_marker(trimmed)
         .map(|(_, len)| len)
         .or_else(|| citation_marker_len(trimmed))
-        .map_or(0, |marker_len| lead_width(line) + marker_len)
+        .map_or(DisplayCol::ZERO, |marker_len| {
+            DisplayCol::indent(line) + DisplayCol::of(&trimmed[..marker_len])
+        })
 }

@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use unicode_width::UnicodeWidthStr;
+use crate::text_units::DisplayCol;
 
 use super::lang::Lang;
 use crate::alert::Alert;
@@ -294,11 +294,10 @@ impl Mapper<'_> {
                 runs: text(),
             },
             Kind::ListItem(kind) => {
-                // In columns, as the editor and the read view show it (U+00A0
-                // is two bytes but one column).
+                // In columns, as the editor and the read view show it.
                 let indent = tree
                     .child(id, &Kind::Indent)
-                    .map_or(0, |i| tree.str(i).width());
+                    .map_or(0, |i| DisplayCol::of(tree.str(i)).get());
                 let marker = match kind {
                     ListMarker::Bullet(_) if indent >= 2 => "◦".to_string(),
                     ListMarker::Bullet(_) => "•".to_string(),
@@ -645,13 +644,16 @@ mod tests {
         );
         assert_eq!(editor.input.textarea.lines(), want);
 
-        let read: Vec<String> =
-            crate::ui::markdown::MarkdownRenderer::new(src, 80, ratatui::style::Color::Cyan)
-                .render()
-                .lines()
-                .iter()
-                .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
-                .collect();
+        let read: Vec<String> = crate::ui::markdown::MarkdownRenderer::new(
+            src,
+            crate::ui::markdown::WRAP_WIDTH,
+            ratatui::style::Color::Cyan,
+        )
+        .render()
+        .lines()
+        .iter()
+        .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+        .collect();
         // Rows 3 and 4 are inside the code block, which the read view indents by two.
         let read: Vec<&str> = read
             .iter()
