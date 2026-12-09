@@ -24,6 +24,10 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
         textarea.move_cursor(CursorMove::Up);
         return;
     }
+    if in_code(textarea, row) {
+        textarea.insert_newline();
+        return;
+    }
 
     let current_line = textarea.lines().get(row).cloned().unwrap_or_default();
     let trimmed = current_line.trim_start();
@@ -150,7 +154,8 @@ fn shift_list_item(textarea: &mut TextArea<'static>, nest: bool) -> bool {
     };
     let trimmed = line.trim_start();
     let indent = indent_chars(&line);
-    let Some((current, old_marker_len)) = parse_marker(trimmed) else {
+    let Some((current, old_marker_len)) = parse_marker(trimmed).filter(|_| !in_code(textarea, row))
+    else {
         return false;
     };
 
@@ -256,6 +261,11 @@ fn continued_marker(current: Marker, sibling: Option<Marker>, nest: bool) -> Opt
         (Marker::Numbered, _) => nest.then(|| "1. ".to_string()),
         _ => None,
     }
+}
+
+/// Is `row` code? There, list keys type plain text, as code shows no lists.
+fn in_code(textarea: &TextArea<'static>, row: usize) -> bool {
+    Tree::from_lines(textarea.lines()).in_code(row)
 }
 
 fn line_chars(textarea: &TextArea<'static>, row: usize) -> usize {
@@ -427,14 +437,20 @@ pub(super) fn shift_selection(textarea: &mut TextArea<'static>, nest: bool) -> b
     let mut ends = [anchor, cursor];
     textarea.cancel_selection();
 
+    // Shifting changes no line's kind: code stays code, tables stay tables.
+    let tree = Tree::from_lines(textarea.lines());
     for row in r0..=last {
         let line = textarea.lines()[row].clone();
         let trimmed = line.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('|') {
+        let table = matches!(
+            tree.kind(tree.row(row)),
+            Kind::TableRow { .. } | Kind::DelimiterRow
+        );
+        if trimmed.is_empty() || table {
             continue;
         }
         let lens_before = ends.map(|(er, _)| line_chars(textarea, er));
-        let marker = parse_marker(trimmed);
+        let marker = parse_marker(trimmed).filter(|_| !tree.in_code(row));
         let prefix = marker.map_or(0, |(_, len)| indent_chars(&line) + len);
         jump(textarea, row, 0);
         if marker.is_some() {

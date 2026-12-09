@@ -316,7 +316,7 @@ fn fenced_code_is_not_normalized_on_save() {
 
 #[test]
 fn tilde_and_indented_fences_are_text_on_save_as_in_the_read_view() {
-    // Only a line starting with ``` fences code (`code_fence`); the read view
+    // Only a line starting with ``` fences code (`syntax::line`); the read view
     // shows these as text, so the editor normalizes them as text too.
     let mut e = make_editor("~~~\n5. a\n9. b\n~~~\n  ```\n3. c\n7. d\n  ```");
     cursor_at(&mut e, 7, 5);

@@ -653,3 +653,36 @@ fn shift_tab_after_a_multibyte_space_unnests() {
     assert_eq!(lines_of(&e), ["- a", "- b"]);
     assert_eq!(e.input.textarea.cursor(), (1, 2));
 }
+
+/// Code shows no lists, so in code Enter, Tab and Shift+Tab type plain text.
+#[test]
+fn list_keys_inside_code_are_plain() {
+    let code = "```\n- item\n1. step\n```";
+    let mut e = make_editor(code);
+    cursor_at(&mut e, 1, 6);
+    press(&mut e, KeyCode::Enter);
+    assert_eq!(editor_lines(&e), ["```", "- item", "", "1. step", "```"]);
+
+    let mut e = make_editor(code);
+    cursor_at(&mut e, 2, 0);
+    press(&mut e, KeyCode::Tab);
+    assert_eq!(
+        editor_lines(&e)[2],
+        "    1. step",
+        "a tab's spaces, no renumbering"
+    );
+    press(&mut e, KeyCode::BackTab);
+    assert_eq!(editor_lines(&e)[2], "    1. step", "nothing to unnest");
+
+    // A selection shifts code lines as text, by the nesting width.
+    let mut e = make_editor(code);
+    select(&mut e, (1, 0), (2, 3));
+    press(&mut e, KeyCode::Tab);
+    assert_eq!(editor_lines(&e)[1..3], ["   - item", "   1. step"]);
+
+    // Outside code the same lines are a list.
+    let mut e = make_editor("- item");
+    cursor_at(&mut e, 0, 6);
+    press(&mut e, KeyCode::Enter);
+    assert_eq!(editor_lines(&e), ["- item", "- "]);
+}
