@@ -6,9 +6,9 @@
 //!   regex matches, [`LineInput`](crate::insert::line_input::LineInput)'s cursor;
 //! - **chars**: [`CharCol`], the textarea's unit — its cursor column and the
 //!   count `delete_str` takes; the editor's list, table and emphasis helpers;
-//! - **display columns**: [`DisplayCol`], terminal cells (`unicode-width`:
-//!   wide chars take two, combining marks none) — wrapping, hanging indents,
-//!   carets and widths drawn by ratatui.
+//! - **display columns**: [`DisplayCol`], terminal cells as ratatui draws
+//!   them — per grapheme cluster (`❤️`, `👨‍👩‍👧` and `🇩🇪` take two, `é` one),
+//!   never per char: wrapping, hanging indents, carets and widths.
 //!
 //! The two typed units convert only through the functions here, and the
 //! textarea is only reached through [`Cursor`] (`clippy.toml` disallows its
@@ -19,7 +19,8 @@ use std::borrow::Cow;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Range, Sub, SubAssign};
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use ratatui::buffer::CellWidth;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod textarea;
 pub use textarea::Cursor;
@@ -115,9 +116,25 @@ pub struct DisplayCol(usize);
 unit!(DisplayCol);
 
 impl DisplayCol {
-    /// The width of `s` as ratatui draws it.
+    /// The width of `s` as ratatui draws it: the sum of its grapheme clusters.
     pub fn of(s: &str) -> Self {
-        Self(s.width())
+        if s.is_ascii() {
+            // One cluster per byte (`\r\n` is one, but a control char): fast path.
+            return Self(s.bytes().filter(|b| !b.is_ascii_control()).count());
+        }
+        s.graphemes(true).map(Self::of_cluster).sum()
+    }
+
+    /// The cells ratatui's `Buffer` and `Span` give grapheme cluster `g`
+    /// (`CellWidth`); a cluster holding a control char is not drawn at all.
+    /// The vendored textarea measures with the same function
+    /// (`util::cluster_width`).
+    fn of_cluster(g: &str) -> Self {
+        if g.contains(char::is_control) {
+            Self::ZERO
+        } else {
+            Self(g.cell_width().into())
+        }
     }
 
     /// The width of `line`'s leading whitespace.
@@ -126,17 +143,16 @@ impl DisplayCol {
     }
 
     /// The byte length of the longest prefix of `text` at most `self` wide,
-    /// counted per char like the textarea's soft wrap: an emoji ZWJ sequence
-    /// counts every emoji in it, while [`DisplayCol::of`] counts it once.
+    /// in whole grapheme clusters (zero-width ones join the prefix).
     pub fn fitting_prefix(self, text: &str) -> usize {
-        let mut used = 0;
-        text.char_indices()
-            .take_while(|&(_, c)| {
-                used += c.width().unwrap_or(0);
-                used <= self.0
+        let mut used = Self::ZERO;
+        text.grapheme_indices(true)
+            .take_while(|&(_, g)| {
+                used += Self::of_cluster(g);
+                used <= self
             })
             .last()
-            .map_or(0, |(i, c)| i + c.len_utf8())
+            .map_or(0, |(i, g)| i + g.len())
     }
 
     /// For ratatui's `u16` coordinates; saturates instead of wrapping.
@@ -169,10 +185,27 @@ pub fn caret_view(text: &str, cursor: usize, width: DisplayCol) -> (Range<usize>
     let room = width - DisplayCol::new(1);
     let mut start = 0;
     while DisplayCol::of(&text[start..cursor]) > room {
-        start += text[start..].chars().next().map_or(0, char::len_utf8);
+        start = next_cluster(text, start);
     }
     let end = start + width.fitting_prefix(&text[start..]);
     (start..end.max(cursor), DisplayCol::of(&text[start..cursor]))
+}
+
+/// The grapheme cluster boundary after byte `at` of `text` (its end when
+/// there is none): where a caret steps to, so it never splits a cluster.
+pub fn next_cluster(text: &str, at: usize) -> usize {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    cursor
+        .next_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(text.len())
+}
+
+/// The grapheme cluster boundary before byte `at` of `text`, if any.
+pub fn prev_cluster(text: &str, at: usize) -> Option<usize> {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    cursor.prev_boundary(text, 0).ok().flatten()
 }
 
 impl From<u16> for DisplayCol {

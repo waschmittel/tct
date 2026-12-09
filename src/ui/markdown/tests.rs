@@ -3,7 +3,6 @@ use ratatui::style::{Modifier, Style};
 
 use crate::alert::Alert;
 use crate::syntax::line::{citation_marker_len, hanging_indent};
-use unicode_width::UnicodeWidthStr;
 
 fn render(text: &str, accent: Color, width: usize) -> Rendered {
     MarkdownRenderer::new(text, DisplayCol::new(width), accent).render()
@@ -398,7 +397,7 @@ fn alerts_keep_their_width_and_show_the_kind_in_capitals_and_color() {
     assert_eq!(fg(3), None, "ends with the quote");
     assert_eq!(fg(5), Some(Alert::Warning.tui_color()));
     assert_eq!(fg(8), Some(Alert::Warning.tui_color()), "closing fence");
-    assert_eq!(rows[0].width(), "> [!note]".width());
+    assert_eq!(DisplayCol::of(&rows[0]), DisplayCol::of("> [!note]"));
 }
 
 #[test]
@@ -445,7 +444,10 @@ fn render_texts(text: &str, width: usize) -> Vec<String> {
 /// No rendered line may be wider than the wrap width, or the view clips it.
 fn assert_fits(lines: &[String], width: usize) {
     for l in lines {
-        assert!(l.width() <= width, "line wider than {width}: {l:?}");
+        assert!(
+            DisplayCol::of(l).get() <= width,
+            "line wider than {width}: {l:?}"
+        );
     }
 }
 
@@ -690,10 +692,12 @@ fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
     assert_eq!(&lines[0][tag.range.clone()], "[!note] ");
     assert_eq!(styled[1].runs[0].glyph, Glyph::Blank);
     assert_eq!(&lines[1][styled[1].runs[0].range.clone()], "\t");
+    // A raw tab is a control char, which ratatui does not draw (callers
+    // expand tabs first, ADR-0030): the indent is the `- ` alone.
     assert_eq!(
         styled[1].layout,
         Layout::Wrap {
-            indent: DisplayCol::new(3)
+            indent: DisplayCol::new(2)
         }
     );
     let fence = &styled[2].runs[1];
@@ -723,7 +727,10 @@ fn hanging_indents_are_display_columns_not_bytes() {
         );
     }
     // The first row's text starts where the continuations hang.
-    assert_eq!(rows[0].find("word").map(|b| rows[0][..b].width()), Some(4));
+    assert_eq!(
+        rows[0].find("word").map(|b| DisplayCol::of(&rows[0][..b])),
+        Some(DisplayCol::new(4))
+    );
 }
 
 #[test]
@@ -736,13 +743,18 @@ fn substituted_glyphs_keep_the_width_of_what_they_replace() {
         "\u{a0}1. one",
     ] {
         let rows = render_texts(src, WRAP_WIDTH.get());
-        assert_eq!(rows[0].width(), src.width(), "{src:?} -> {:?}", rows[0]);
+        assert_eq!(
+            DisplayCol::of(&rows[0]),
+            DisplayCol::of(src),
+            "{src:?} -> {:?}",
+            rows[0]
+        );
     }
     // A table's rows, its rule included, line up behind a wide indent.
     let rows = render_texts(
         "\u{3000}| a | b |\n\u{3000}|---|---|\n\u{3000}| c | d |",
         40,
     );
-    let widths: Vec<usize> = rows.iter().map(|r| r.width()).collect();
+    let widths: Vec<DisplayCol> = rows.iter().map(|r| DisplayCol::of(r)).collect();
     assert_eq!(widths, [widths[0]; 3], "{rows:?}");
 }

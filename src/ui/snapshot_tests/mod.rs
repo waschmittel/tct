@@ -19,6 +19,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 mod board;
+mod clusters;
 mod detail;
 mod dialog_styles;
 mod dialogs;
@@ -48,7 +49,7 @@ fn shown_cells(
     y: u16,
     xs: std::ops::Range<u16>,
 ) -> Vec<Option<&ratatui::buffer::Cell>> {
-    use unicode_width::UnicodeWidthStr;
+    use ratatui::buffer::CellWidth;
     let mut covered = 0;
     xs.map(|x| {
         if covered > 0 {
@@ -56,7 +57,8 @@ fn shown_cells(
             return None;
         }
         let cell = &buffer[(x, y)];
-        covered = cell.symbol().width().saturating_sub(1);
+        // As the terminal backend skips cells (`Buffer::diff`).
+        covered = cell.cell_width().saturating_sub(1);
         Some(cell)
     })
     .collect()

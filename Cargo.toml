@@ -21,7 +21,9 @@ thiserror = "2.0.21"
 tui-textarea-2 = { path = "vendor/tui-textarea-2", features = ["search"] }
 regex = "1"
 arboard = "3.7"
-unicode-width = "0.2"
+# Grapheme clusters: text is measured per cluster with ratatui's own
+# `CellWidth`, as it draws them (ADR-0034) — no direct `unicode-width`
+unicode-segmentation = "1.14.0"
 # PDF/A export (embedded DejaVu fonts, validated at finish)
 # Language detection of a card for the PDF (quotes, alert titles, fixed texts)
 whichlang = "0.1.1"

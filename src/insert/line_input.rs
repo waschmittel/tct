@@ -2,13 +2,16 @@
 //! all line-editor insert handlers (card titles, list names, checklist
 //! items, board names, label names).
 //!
-//! UTF-8 aware: `cursor` is a byte offset that always lands on a char
-//! boundary. `Backspace` removes the prior char (1–4 bytes), `Left`/
-//! `Right` walk char-by-char.
+//! `cursor` is a byte offset on a grapheme cluster boundary: `Left`/`Right`
+//! walk, `Backspace`/`Delete` remove whole clusters (`❤️`, `👍🏽`, a flag), as
+//! the description editor does (ADR-0034) — a caret inside a cluster would
+//! sit on a column ratatui does not draw it at.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// Single-line text buffer with cursor (byte offset on a char boundary).
+use crate::text_units::{next_cluster, prev_cluster};
+
+/// Single-line text buffer with cursor (byte offset on a cluster boundary).
 pub struct LineInput {
     pub buffer: String,
     pub cursor: usize,
@@ -49,26 +52,25 @@ impl LineInput {
             KeyCode::Esc => LineKey::Cancel,
             KeyCode::Enter => LineKey::Confirm,
             KeyCode::Backspace => {
-                if let Some(prev) = self.prev_char_start() {
-                    self.buffer.remove(prev);
+                if let Some(prev) = prev_cluster(&self.buffer, self.cursor) {
+                    self.buffer.replace_range(prev..self.cursor, "");
                     self.cursor = prev;
                 }
                 LineKey::Edited
             }
             KeyCode::Delete if self.cursor < self.buffer.len() => {
-                self.buffer.remove(self.cursor);
+                let next = next_cluster(&self.buffer, self.cursor);
+                self.buffer.replace_range(self.cursor..next, "");
                 LineKey::Edited
             }
             KeyCode::Left => {
-                if let Some(prev) = self.prev_char_start() {
+                if let Some(prev) = prev_cluster(&self.buffer, self.cursor) {
                     self.cursor = prev;
                 }
                 LineKey::Edited
             }
             KeyCode::Right => {
-                if let Some(c) = self.buffer[self.cursor..].chars().next() {
-                    self.cursor += c.len_utf8();
-                }
+                self.cursor = next_cluster(&self.buffer, self.cursor);
                 LineKey::Edited
             }
             KeyCode::Home => {
@@ -103,14 +105,6 @@ impl LineInput {
 
     pub fn trimmed(&self) -> String {
         self.buffer.trim().to_string()
-    }
-
-    /// Byte offset of the char before the cursor, if any.
-    fn prev_char_start(&self) -> Option<usize> {
-        self.buffer[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map(|(idx, _)| idx)
     }
 }
 
@@ -162,5 +156,34 @@ mod tests {
         l.handle_key(k(KeyCode::Backspace));
         assert_eq!(l.buffer, "");
         assert_eq!(l.cursor, 0);
+    }
+
+    /// The caret steps over, and deletes, whole grapheme clusters.
+    #[test]
+    fn keys_act_on_whole_clusters() {
+        for g in [
+            "❤\u{fe0f}",
+            "👍\u{1f3fd}",
+            "👨\u{200d}👩\u{200d}👧",
+            "🇩🇪",
+            "1\u{fe0f}\u{20e3}",
+            "e\u{301}",
+        ] {
+            let text = format!("a{g}b");
+            let mut l = LineInput::with_initial(&text);
+            l.handle_key(k(KeyCode::Left));
+            l.handle_key(k(KeyCode::Left));
+            assert_eq!(l.cursor, 1, "{g:?}: Left over the cluster");
+            l.handle_key(k(KeyCode::Right));
+            assert_eq!(l.cursor, 1 + g.len(), "{g:?}: Right over the cluster");
+            l.handle_key(k(KeyCode::Backspace));
+            assert_eq!((l.buffer.as_str(), l.cursor), ("ab", 1), "{g:?}");
+
+            let mut l = LineInput::with_initial(&text);
+            l.handle_key(k(KeyCode::Home));
+            l.handle_key(k(KeyCode::Right));
+            l.handle_key(k(KeyCode::Delete));
+            assert_eq!((l.buffer.as_str(), l.cursor), ("ab", 1), "{g:?}");
+        }
     }
 }

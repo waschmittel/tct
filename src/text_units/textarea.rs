@@ -18,8 +18,9 @@ fn pos((row, col): (usize, usize)) -> Pos {
 pub trait Cursor {
     fn pos(&self) -> Pos;
 
-    /// Move the cursor to `to`. The textarea clamps it to the text; a row or
-    /// column past `u16::MAX` clamps too instead of wrapping to another one.
+    /// Move the cursor to `to`. The textarea clamps it to the text and, inside
+    /// a grapheme cluster, onto the cluster's edge in the direction moved; a
+    /// row or column past `u16::MAX` clamps too instead of wrapping.
     fn jump(&mut self, to: Pos);
 
     /// The selection, start before end.

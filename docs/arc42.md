@@ -685,7 +685,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
 | [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
 | [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, a dialog holding typed input stays after a failure, nothing is staged |
-| [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper |
+| [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper; display width is per grapheme cluster as ratatui draws, and the caret never stops inside a cluster |
 | [0035](adr/0035-browser-export-failures.md) | The browser export reports failures through the failure policy; the page delivers a transfer only from `%PDF-` to `%%EOF`, so a cut one is never downloaded |
 
 Foundational decisions not captured as ADRs:

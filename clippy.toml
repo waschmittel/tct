@@ -1,8 +1,13 @@
-# The textarea's untyped cursor API: use `text_units::Cursor` (ADR-0034).
+# The textarea's untyped cursor API: use `text_units::Cursor`, and ratatui's
+# per-string widths: use `DisplayCol` (ADR-0034).
 disallowed-methods = [
   { path = "tui_textarea::TextArea::cursor", reason = "use `text_units::Cursor::pos`" },
   { path = "tui_textarea::CursorMove::Jump", reason = "use `text_units::Cursor::jump` (u16 clamping)" },
   { path = "tui_textarea::TextArea::delete_str", reason = "use `text_units::Cursor::delete_chars`" },
   { path = "tui_textarea::TextArea::selection_range", reason = "use `text_units::Cursor::selection`" },
   { path = "tui_textarea::TextArea::custom_highlight", reason = "use `text_units::Cursor::highlight`" },
+  # Per string, not per grapheme cluster as ratatui draws (ADR-0034).
+  { path = "ratatui::text::Span::width", reason = "use `text_units::DisplayCol::of`" },
+  { path = "ratatui::text::Line::width", reason = "use `text_units::DisplayCol::of`" },
+  { path = "ratatui::text::Text::width", reason = "use `text_units::DisplayCol::of`" },
 ]

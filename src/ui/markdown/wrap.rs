@@ -1,15 +1,16 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use crate::text_units::DisplayCol;
+use crate::text_units::{DisplayCol, next_cluster};
 
 #[cfg(test)]
 pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Line<'static>> {
     wrap_spans_with_indent(spans, DisplayCol::new(max_width), DisplayCol::ZERO)
 }
 
-/// Word-wraps `spans` at `max_width` (wide chars take two columns, like in
-/// the editor); continuation lines get a hanging `indent`.
+/// Word-wraps `spans` at `max_width` (measured per grapheme cluster as
+/// drawn, like the editor's soft wrap); continuation lines get a hanging
+/// `indent`.
 pub(in crate::ui) fn wrap_spans_with_indent(
     spans: Vec<Span<'static>>,
     max_width: DisplayCol,
@@ -57,9 +58,9 @@ pub(in crate::ui) fn wrap_spans_with_indent(
                     out.break_line();
                     continue;
                 }
-                // Not even the first char fits an empty line: take it anyway
-                // (wider than the row) so wrapping ends.
-                0 => remaining.chars().next().map_or(0, char::len_utf8),
+                // Not even the first cluster fits an empty line: take it
+                // anyway (wider than the row) so wrapping ends.
+                0 => next_cluster(remaining, 0),
                 n => n,
             };
             let break_at = match remaining[..fits].rfind(' ') {

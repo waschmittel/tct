@@ -1,9 +1,12 @@
 //! Tabs become spaces up to the next tab stop, the same everywhere: the
 //! editor (typed Tab, opened and pasted text), the read view and the PDF.
 //! Stops are every `TAB_WIDTH` display columns from the start of the line
-//! (wide chars count two), as the editor's Tab key inserts them.
+//! (measured as drawn, per grapheme cluster: `日` and `❤️` count two), as the
+//! editor's Tab key inserts them.
 
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::text_units::DisplayCol;
 
 /// Columns between tab stops. Also the editor's tab length (`TextAreaInput`).
 pub const TAB_WIDTH: usize = 4;
@@ -21,20 +24,21 @@ pub fn expand_from(text: &str, column: usize) -> String {
     }
     let mut out = String::with_capacity(text.len() + 8);
     let mut col = column;
-    for c in text.chars() {
-        match c {
-            '\t' => {
+    // Tabs and line breaks are clusters of their own (`\r\n` is one).
+    for g in text.graphemes(true) {
+        match g {
+            "\t" => {
                 let n = TAB_WIDTH - col % TAB_WIDTH;
                 out.extend(std::iter::repeat_n(' ', n));
                 col += n;
             }
-            '\n' => {
-                out.push(c);
+            "\n" | "\r\n" => {
+                out.push_str(g);
                 col = 0;
             }
             _ => {
-                out.push(c);
-                col += c.width().unwrap_or(0);
+                out.push_str(g);
+                col += DisplayCol::of(g).get();
             }
         }
     }
@@ -43,7 +47,7 @@ pub fn expand_from(text: &str, column: usize) -> String {
 
 /// Display width of `text` (for the column a tab expansion starts at).
 pub fn columns(text: &str) -> usize {
-    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+    DisplayCol::of(text).get()
 }
 
 #[cfg(test)]
@@ -65,6 +69,22 @@ mod tests {
         assert_eq!(expand("日\tx"), "日  x");
         assert_eq!(expand("日本\tx"), "日本    x");
         assert_eq!(expand("ä\tx"), "ä   x");
+    }
+
+    /// Stops count clusters as ratatui draws them, as the editor's Tab does.
+    #[test]
+    fn emoji_sequences_count_as_drawn() {
+        // VS16, ZWJ family, flag, keycap: two cells each (per char 1, 6, 2, 1).
+        for g in [
+            "❤\u{fe0f}",
+            "👨\u{200d}👩\u{200d}👧",
+            "🇩🇪",
+            "1\u{fe0f}\u{20e3}",
+        ] {
+            assert_eq!(expand(&format!("{g}\tx")), format!("{g}  x"), "{g:?}");
+            assert_eq!(columns(g), 2, "{g:?}");
+        }
+        assert_eq!(expand("e\u{301}\tx"), "e\u{301}   x");
     }
 
     #[test]

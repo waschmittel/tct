@@ -7,11 +7,9 @@
 //! (`crate::syntax::table`); which lines form a table is the syntax tree's
 //! call.
 
-use unicode_width::UnicodeWidthStr;
-
 use crate::syntax::table::cell_text;
 pub use crate::syntax::table::{Align, delimiter_aligns, is_table_line, split_cells};
-use crate::text_units::CharCol;
+use crate::text_units::{CharCol, DisplayCol};
 
 /// Narrowest column: fits the `:-:` hint.
 const MIN_WIDTH: usize = 3;
@@ -139,7 +137,7 @@ impl Table {
             .map(|c| {
                 self.rows
                     .iter()
-                    .map(|r| UnicodeWidthStr::width(r[c].as_str()))
+                    .map(|r| DisplayCol::of(&r[c]).get())
                     .max()
                     .unwrap_or(0)
                     .max(MIN_WIDTH)
@@ -160,7 +158,7 @@ impl Table {
                 .zip(aligns)
                 .zip(&widths)
                 .map(|((text, align), &width)| {
-                    let gap = width - UnicodeWidthStr::width(text.as_str());
+                    let gap = width - DisplayCol::of(text).get();
                     let (left, right) = match align {
                         Align::Right => (gap, 0),
                         Align::Center => (gap / 2, gap - gap / 2),

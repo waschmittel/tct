@@ -717,8 +717,9 @@ fn render_bar_row(
     place_cursor: bool,
     chips: Line<'static>,
 ) {
-    let label_w = label.width() as u16;
-    let chips_w = chips.width() as u16;
+    let label_w = DisplayCol::of(&label.content).to_u16();
+    let chips_w: DisplayCol = chips.spans.iter().map(|s| DisplayCol::of(&s.content)).sum();
+    let chips_w = chips_w.to_u16();
     let show_chips = area.width > label_w + chips_w + 2;
     let input_w = if show_chips {
         area.width.saturating_sub(label_w + chips_w + 1)
