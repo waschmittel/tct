@@ -722,4 +722,27 @@ fn hanging_indents_are_display_columns_not_bytes() {
             "{row:?}"
         );
     }
+    // The first row's text starts where the continuations hang.
+    assert_eq!(rows[0].find("word").map(|b| rows[0][..b].width()), Some(4));
+}
+
+#[test]
+fn substituted_glyphs_keep_the_width_of_what_they_replace() {
+    // U+3000: three bytes, two columns; U+00A0: two bytes, one column.
+    for src in [
+        "\u{3000}- item",
+        "\u{a0}\u{a0}* item",
+        "\u{3000}> quote",
+        "\u{a0}1. one",
+    ] {
+        let rows = render_texts(src, WRAP_WIDTH.get());
+        assert_eq!(rows[0].width(), src.width(), "{src:?} -> {:?}", rows[0]);
+    }
+    // A table's rows, its rule included, line up behind a wide indent.
+    let rows = render_texts(
+        "\u{3000}| a | b |\n\u{3000}|---|---|\n\u{3000}| c | d |",
+        40,
+    );
+    let widths: Vec<usize> = rows.iter().map(|r| r.width()).collect();
+    assert_eq!(widths, [widths[0]; 3], "{rows:?}");
 }

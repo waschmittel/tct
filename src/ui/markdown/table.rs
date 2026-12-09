@@ -109,7 +109,8 @@ pub(super) fn rule_text(line: &str, matrix: bool) -> String {
             '|' if Some(i) == first => '├',
             '|' if Some(i) == last => '┤',
             '|' => '┼',
-            ' ' if first.is_none_or(|f| i < f) => ' ',
+            // The indent stays, so the rule lines up with the rows.
+            c if c.is_whitespace() && first.is_none_or(|f| i < f) => c,
             _ => '─',
         })
         .collect()

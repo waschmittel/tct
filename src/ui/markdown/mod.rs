@@ -91,7 +91,7 @@ fn spans(line: &str, runs: &[Run]) -> Vec<Span<'static>> {
             let text = &line[run.range.clone()];
             let content = match run.glyph {
                 Glyph::Text => text.to_string(),
-                Glyph::Blank => " ".repeat(text.len()),
+                Glyph::Blank => " ".repeat(DisplayCol::of(text).get()),
                 Glyph::Pipe => "│".to_string(),
                 Glyph::Rule { matrix } => rule_text(text, matrix),
                 Glyph::AlertTag(alert) => alert.header(DisplayCol::of(text.trim_end())),
