@@ -6,7 +6,7 @@ use tui_textarea::TextArea;
 
 use super::text_area_input::jump;
 use crate::alert::Alert;
-use crate::ui::markdown::{citation_marker_len, closes_quote, is_quote_fence, quote_alert};
+use crate::syntax::{Kind, Tree};
 
 type Area = TextArea<'static>;
 
@@ -33,32 +33,20 @@ pub fn chord_kind(key: KeyEvent) -> Option<Option<Alert>> {
 enum Region {
     /// Multiline quote opened by the fence on this line.
     Fence(usize),
-    /// Run of `>` lines starting on this line.
-    Cite(usize),
+    /// Run of `>` lines starting on this line; whether it is an alert.
+    Cite(usize, bool),
 }
 
+/// The quote around `row`: the `>>>` quote (from anywhere inside, code
+/// included), else the run of `>` lines.
 fn region(lines: &[String], row: usize) -> Option<Region> {
-    let (mut in_code, mut open) = (false, None);
-    for (i, line) in lines.iter().enumerate().take(row + 1) {
-        if crate::code_fence::is_fence(line) {
-            in_code = !in_code;
-        } else if !in_code && is_quote_fence(line) && (open.is_none() || closes_quote(line)) {
-            match open {
-                Some(start) if i == row => return Some(Region::Fence(start)),
-                Some(_) => open = None,
-                None => open = Some(i),
-            }
-        }
+    let tree = Tree::from_lines(lines);
+    if let Some(quote) = tree.enclosing(row, |k| matches!(k, Kind::Quote { .. })) {
+        return Some(Region::Fence(tree.rows_of(quote).start));
     }
-    if let Some(i) = open {
-        return Some(Region::Fence(i));
-    }
-    let cite = |l: &String| citation_marker_len(l.trim_start()).is_some();
-    if in_code || !cite(&lines[row]) {
-        return None;
-    }
-    let first = (0..=row).rev().take_while(|&i| cite(&lines[i])).last()?;
-    Some(Region::Cite(first))
+    let cite = tree.enclosing(row, |k| matches!(k, Kind::Citation { .. }))?;
+    let alert = matches!(tree.kind(cite), Kind::Citation { alert: Some(_) });
+    Some(Region::Cite(tree.rows_of(cite).start, alert))
 }
 
 pub fn in_quote(ta: &Area) -> bool {
@@ -90,8 +78,7 @@ pub fn set(ta: &mut Area, kind: Option<Alert>) -> Option<String> {
             };
             replace_line(ta, open, &text);
         }
-        Region::Cite(first) => {
-            let has_tag = quote_alert(&lines[first]).is_some();
+        Region::Cite(first, has_tag) => {
             match (kind, has_tag) {
                 (Some(k), true) => replace_line(ta, first, &format!("> {}", k.tag())),
                 (Some(k), false) => {
