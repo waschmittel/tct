@@ -159,6 +159,23 @@ fn enter_on_quote_fence_is_plain_newline() {
     assert_eq!(editor_lines(&e), vec![">>>".to_string(), "".to_string()]);
 }
 
+/// The new item takes the item's indent as it is: one space for U+3000
+/// would be as many chars, but half as wide (and a list level less in the PDF).
+#[test]
+fn enter_continues_a_non_ascii_indent_unchanged() {
+    for (text, next) in [
+        ("\u{3000}- a", "\u{3000}- "),
+        ("\u{a0}\u{3000}1. a", "\u{a0}\u{3000}2. "),
+        ("\u{3000}> a", "\u{3000}> "),
+    ] {
+        let mut e = make_editor(text);
+        e.input.textarea.move_cursor(CursorMove::End);
+        press(&mut e, KeyCode::Enter);
+        assert_eq!(editor_lines(&e), [text, next], "{text:?}");
+        assert_eq!(editor_cursor(&e), (1, next.chars().count()), "{text:?}");
+    }
+}
+
 #[test]
 fn enter_on_alert_fence_is_plain_newline() {
     let mut e = make_editor(">>> [!note]");

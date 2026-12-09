@@ -35,7 +35,8 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
     }
 
     let indent = CharCol::indent(&current_line);
-    let pad = " ".repeat(indent.get());
+    // As it is: spaces for it would be as many chars but not as wide.
+    let pad = &current_line[..current_line.len() - trimmed.len()];
 
     if let Some(marker_len) = citation_marker_len(trimmed) {
         let marker = &trimmed[..marker_len];
