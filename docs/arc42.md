@@ -666,7 +666,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0012](adr/0012-italic-on-ctrl-e.md) | Italic is `Ctrl+E` (not `Ctrl+I`, which terminals send as Tab); `Ctrl+B` toggles bold |
 | [0013](adr/0013-matrix-tables.md) | A pipe table with an empty top-left cell is a *matrix*: labels left and top, rendered differently in the read view and the PDF |
 | [0014](adr/0014-pdf-themes-share-grays.md) | The monochrome PDF theme keeps the color theme's grays; only chromatic elements differ |
-| [0015](adr/0015-preview-preserves-text-and-multiline-quotes.md) | The read view never moves characters (restyling and same-width glyphs only); `>>>` opens and closes a multiline quote |
+| [0015](adr/0015-preview-preserves-text-and-multiline-quotes.md) | The read view never moves characters (restyling and same-width glyphs only) and breaks every line where the editor's soft wrap does (one algorithm, pinned by a differential test); `>>>` opens and closes a multiline quote |
 | [0016](adr/0016-alerts.md) | Alerts: a quote tagged `[!note]` … `[!warning]`, shown in its color with the kind in capitals (icons PDF-only); `Ctrl+G` chord |
 | [0017](adr/0017-footnotes.md) | Footnotes in GitHub syntax, one parser for all views; in the PDF every note is on its reference's page; `Ctrl+N` inserts one |
 | [0018](adr/0018-pdf-language-detection.md) | The PDF's language is detected from the card's text (English when unsure) and drives quotes, alert titles and fixed texts |

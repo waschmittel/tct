@@ -6,11 +6,38 @@
 //! the widget is rendered directly (frameless, inside the card detail
 //! popup), so it also owns scrolling and the current-line highlight.
 
+use std::ops::Range;
+
 use ratatui::style::{Color, Style};
 use tui_textarea::{TextArea, WrapMode};
 
+use crate::text_units::DisplayCol;
+
 /// Undo depth (steps are bursts, not characters, so this reaches far back).
 const MAX_UNDO_STEPS: usize = 1000;
+
+const WRAP_MODE: WrapMode = WrapMode::WordOrGlyph;
+
+/// The column right of the text that the textarea keeps for the caret: its
+/// area is the wrap width plus this.
+pub const CARET_COLS: u16 = 1;
+
+/// Continuation rows hang behind a list marker or citation, in the editor and
+/// the read view alike.
+fn continuation_indent(line: &str) -> usize {
+    crate::syntax::line::hanging_indent(line).get()
+}
+
+/// The rows the editor soft-wraps `line` into at `width` (its area without
+/// the caret column): each row's bytes and the indent it is drawn behind.
+/// The read view breaks lines with it too, so both break alike (ADR-0015).
+pub fn soft_wrap(line: &str, width: DisplayCol) -> Vec<(Range<usize>, DisplayCol)> {
+    let tab = crate::tabs::TAB_WIDTH as u8;
+    tui_textarea::soft_wrap(line, WRAP_MODE, width.get(), tab, continuation_indent(line))
+        .into_iter()
+        .map(|(start, end, indent)| (start..end, DisplayCol::new(indent)))
+        .collect()
+}
 
 pub struct TextAreaInput {
     pub textarea: TextArea<'static>,
@@ -26,13 +53,11 @@ impl TextAreaInput {
         let mut textarea = TextArea::new(initial.split('\n').map(String::from).collect());
         // A typed Tab inserts spaces up to the same stops (`hard_tab_indent` off).
         textarea.set_tab_length(crate::tabs::TAB_WIDTH as u8);
-        textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+        textarea.set_wrap_mode(WRAP_MODE);
         // A typing burst is one undo step; structural edits group themselves.
         textarea.set_undo_coalescing(true);
         textarea.set_max_histories(MAX_UNDO_STEPS);
-        // Same hanging indent as the markdown preview.
-        textarea
-            .set_wrap_continuation_indent(Some(|l| crate::syntax::line::hanging_indent(l).get()));
+        textarea.set_wrap_continuation_indent(Some(continuation_indent));
         textarea.set_cursor_line_style(Style::default());
         textarea.set_style(Style::default().fg(Color::White));
         textarea.set_search_style(Style::default().bg(Color::Blue).fg(Color::White));
@@ -96,6 +121,25 @@ mod tests {
             let rows = render_rows(&format!("aaa bb{nbsp}cc"), 6, false);
             assert_eq!(rows[0].trim_end(), "aaa", "{nbsp:?}");
             assert_eq!(rows[1].trim_end(), format!("bb{nbsp}cc"), "{nbsp:?}");
+        }
+    }
+
+    #[test]
+    fn soft_wrap_gives_the_rows_the_widget_draws() {
+        for (line, width) in [
+            ("0123456789 next words", 10),
+            ("- aaa bbb ccc ddd", 10),
+            ("  > aaa bbb ccc ddd", 10),
+            ("ab abcdefghijkl", 6),
+            ("aaaa  bbbb", 4),
+        ] {
+            let drawn = render_rows(line, width, false);
+            let rows = soft_wrap(line, DisplayCol::from(width));
+            for (i, (bytes, indent)) in rows.iter().enumerate() {
+                let want = format!("{}{}", " ".repeat(indent.get()), &line[bytes.clone()]);
+                assert_eq!(drawn[i].trim_end(), want.trim_end(), "{line:?} row {i}");
+            }
+            assert!(drawn[rows.len()..].iter().all(|r| r.trim().is_empty()));
         }
     }
 

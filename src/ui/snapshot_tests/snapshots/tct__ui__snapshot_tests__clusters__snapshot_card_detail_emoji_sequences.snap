@@ -18,13 +18,13 @@ expression: "render_to_string_sized(&app, 100, 40)"
 │         │  a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪 a🇩🇪                                     ▌         │
 │         │  a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣     ▌         │
 │         │  a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣ a1️⃣                                     ▌         │
-│         │  aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé     ▌         │
-│         │  aé aé aé aé                                                                 ▌         │
+│         │  aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé aé  ▌         │
+│         │  aé aé aé                                                                    ▌         │
 │         │  a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日 a日     ▌         │
 │         │  a日 a日 a日 a日 a日 a日 a日 a日 a日 a日                                     ▌         │
-│         │  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a      ▌         │
-│         │  a  a  a  a                                                                  ▌         │
-│         │  a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　     │         │
+│         │  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a   ▌         │
+│         │  a  a  a                                                                     ▌         │
+│         │  a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a　 a   │         │
 │         │                                                                              │         │
 │         │══════════════════════════════════════════════════════════════════════════════│         │
 │         │                                                                              │         │

@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOri
 use crate::app::{App, AppMode, LoadedBoard};
 use crate::insert::InsertSurface;
 use crate::insert::markdown_editor::{FindFocus, FindState, MarkdownEditor};
+use crate::insert::text_area_input::CARET_COLS;
 use crate::model::card::Card;
 use crate::plural::count;
 use crate::text_units::{Cursor, DisplayCol};
@@ -97,7 +98,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
 /// The popup, centered: 80% of the screen, but no wider than the wrapped
 /// description needs — unless a table in `description` needs more (tables
 /// never wrap), up to the terminal width.
-fn popup_rect(area: Rect, description: &str) -> Rect {
+pub(super) fn popup_rect(area: Rect, description: &str) -> Rect {
     let frame_w = 2 * PAD + 2;
     let max_width = markdown::WRAP_WIDTH.to_u16() + frame_w;
     let table_width = markdown::widest_table_line(description)
@@ -549,11 +550,10 @@ fn render_description_editor(
     });
     let editor_h = inner.height.saturating_sub(bar_h);
 
-    // Match the rendered description view's wrap width (inner width minus
-    // padding). The text sits one space off the left border. The textarea
-    // keeps its last column free for the caret, so it gets one extra to
-    // wrap where the view does.
-    let width = inner.width.saturating_sub(PAD * 2) + 1;
+    // The read view's wrap width (inner width minus padding) plus the
+    // column the textarea keeps for the caret, so both wrap alike. The text
+    // sits one space off the left border.
+    let width = inner.width.saturating_sub(PAD * 2) + CARET_COLS;
     let editor_area = Rect::new(inner.x + LEFT_PAD, inner.y, width, editor_h);
     frame.render_widget(textarea, editor_area);
 

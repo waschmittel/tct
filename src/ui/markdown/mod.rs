@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use ratatui::style::Color;
 use ratatui::text::{Line, Span};
 
@@ -71,34 +73,66 @@ impl<'a> MarkdownRenderer<'a> {
 
 /// The read view's visual lines for one classified source line.
 fn layout(line: &str, styled: &StyledLine, width: DisplayCol) -> Vec<Line<'static>> {
-    let mut spans = spans(line, &styled.runs);
+    let whole = || spans(line, &styled.runs, 0..line.len());
     match styled.layout {
-        Layout::Verbatim => vec![Line::from(spans)],
+        Layout::Verbatim => vec![Line::from(whole())],
         Layout::Code => {
+            let mut spans = whole();
             if let Some(first) = spans.first_mut() {
                 first.content = format!("  {}", first.content).into();
             }
             vec![Line::from(spans)]
         }
-        Layout::Wrap { indent } => wrap_spans_with_indent(spans, width, indent),
+        // The editor's rows, so the preview breaks where the user typed
+        // (ADR-0015). A row may end in the space the editor puts into its
+        // caret column; the view clips it.
+        Layout::Wrap => crate::insert::text_area_input::soft_wrap(line, width)
+            .into_iter()
+            .map(|(bytes, indent)| {
+                let mut row = spans(line, &styled.runs, bytes);
+                if indent > DisplayCol::ZERO {
+                    row.insert(0, Span::raw(" ".repeat(indent.get())));
+                }
+                Line::from(row)
+            })
+            .collect(),
     }
 }
 
-/// One span per run, with the read view's glyph substitutions.
-fn spans(line: &str, runs: &[Run]) -> Vec<Span<'static>> {
+/// One span per run within `bytes`, with the read view's glyph substitutions;
+/// a substitute is cut at the columns its source is cut at.
+fn spans(line: &str, runs: &[Run], bytes: Range<usize>) -> Vec<Span<'static>> {
     runs.iter()
-        .map(|run| {
-            let text = &line[run.range.clone()];
+        .filter_map(|run| {
+            let start = run.range.start.max(bytes.start);
+            let end = run.range.end.min(bytes.end);
+            // Empty runs stay (a code line's indent takes the first one's style).
+            if start > end || (start == end && !run.range.is_empty()) {
+                return None;
+            }
             let content = match run.glyph {
-                Glyph::Text => text.to_string(),
-                Glyph::Blank => " ".repeat(DisplayCol::of(text).get()),
-                Glyph::Pipe => "│".to_string(),
-                Glyph::Rule { matrix } => rule_text(text, matrix),
-                Glyph::AlertTag(alert) => alert.header(DisplayCol::of(text.trim_end())),
+                Glyph::Text => line[start..end].to_string(),
+                other => {
+                    let whole = substitute(&line[run.range.clone()], other);
+                    let at =
+                        |byte| DisplayCol::of(&line[run.range.start..byte]).fitting_prefix(&whole);
+                    whole[at(start)..at(end)].to_string()
+                }
             };
-            Span::styled(content, run.style)
+            Some(Span::styled(content, run.style))
         })
         .collect()
+}
+
+/// What the read view draws for `text`: as wide, other glyphs.
+fn substitute(text: &str, glyph: Glyph) -> String {
+    match glyph {
+        Glyph::Text => text.to_string(),
+        Glyph::Blank => " ".repeat(DisplayCol::of(text).get()),
+        Glyph::Pipe => "│".to_string(),
+        Glyph::Rule { matrix } => rule_text(text, matrix),
+        Glyph::AlertTag(alert) => alert.header(DisplayCol::of(text.trim_end())),
+    }
 }
 
 impl Rendered {

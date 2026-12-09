@@ -10,9 +10,7 @@ use ratatui::style::{Color, Modifier, Style};
 use super::inline::{MARKER, footnote_style, text_runs};
 use super::table::table_row_runs;
 use crate::alert::Alert;
-use crate::syntax::line::hanging_indent;
 use crate::syntax::{Kind, NodeId, Tree};
-use crate::text_units::DisplayCol;
 
 /// A styled byte range of one source line.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,12 +53,13 @@ pub(crate) enum Glyph {
 /// How the read view lays out a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layout {
-    /// As is, never wrapped: fences, table rows.
+    /// As is, never wrapped: table rows (`render_table` re-aligns them).
     Verbatim,
     /// A line inside a code block: indented by two, never wrapped.
     Code,
-    /// Word-wrapped; continuation lines hang at `indent`.
-    Wrap { indent: DisplayCol },
+    /// Broken into rows where the editor's soft wrap breaks it
+    /// (`text_area_input::soft_wrap`, hanging indent included).
+    Wrap,
 }
 
 /// One classified source line. Its runs cover the line in order, without
@@ -90,9 +89,9 @@ pub(super) fn styled_line(tree: &Tree, row: usize, accent: Color) -> StyledLine 
     let styled = |runs, layout| StyledLine { runs, layout };
     let quote = quote_of(tree, id);
     match tree.kind(id) {
-        Kind::Fence => styled(vec![Run::text(0..len, FENCE)], Layout::Verbatim),
+        Kind::Fence => styled(vec![Run::text(0..len, FENCE)], Layout::Wrap),
         Kind::CodeLine => styled(vec![Run::text(0..len, CODE)], Layout::Code),
-        Kind::QuoteFence => styled(quote_fence_runs(tree, id), Layout::Verbatim),
+        Kind::QuoteFence => styled(quote_fence_runs(tree, id), Layout::Wrap),
         Kind::TableRow { .. } | Kind::DelimiterRow => {
             styled(table_row_runs(tree, id), Layout::Verbatim)
         }
@@ -101,12 +100,7 @@ pub(super) fn styled_line(tree: &Tree, row: usize, accent: Color) -> StyledLine 
             let style = Style::default()
                 .fg(quote_color(alert))
                 .add_modifier(Modifier::ITALIC);
-            styled(
-                vec![Run::text(0..len, style)],
-                Layout::Wrap {
-                    indent: DisplayCol::ZERO,
-                },
-            )
+            styled(vec![Run::text(0..len, style)], Layout::Wrap)
         }
         kind => {
             let runs = match kind {
@@ -119,9 +113,7 @@ pub(super) fn styled_line(tree: &Tree, row: usize, accent: Color) -> StyledLine 
                 Kind::FootnoteStart => footnote_start_runs(tree, id),
                 _ => line_text_runs(tree, id),
             };
-            // As the editor's soft wrap computes it, per line.
-            let indent = hanging_indent(tree.row_str(row));
-            styled(runs, Layout::Wrap { indent })
+            styled(runs, Layout::Wrap)
         }
     }
 }

@@ -9,8 +9,8 @@ pub(super) fn wrap_spans(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Lin
 }
 
 /// Word-wraps `spans` at `max_width` (measured per grapheme cluster as
-/// drawn, like the editor's soft wrap); continuation lines get a hanging
-/// `indent`.
+/// drawn); continuation lines get a hanging `indent`. For checklist items and
+/// card titles: a description breaks where the editor does (`super::layout`).
 pub(in crate::ui) fn wrap_spans_with_indent(
     spans: Vec<Span<'static>>,
     max_width: DisplayCol,

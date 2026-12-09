@@ -10,7 +10,7 @@ fn render(text: &str, accent: Color, width: usize) -> Rendered {
 
 /// The read view's spans for a single plain line.
 fn highlight_line(line: &str, accent: Color) -> Vec<Span<'static>> {
-    spans(line, &classify(&[line], accent)[0].runs)
+    spans(line, &classify(&[line], accent)[0].runs, 0..line.len())
 }
 
 fn line_text(line: &Line<'_>) -> String {
@@ -433,6 +433,51 @@ fn test_citation_indentation_wrapping() {
     assert_fits(&lines, 25);
 }
 
+// The editor's rows (ADR-0015); `snapshot_tests::line_breaks` compares both
+// views over a corpus, these pin the cases the read view used to break apart.
+
+#[test]
+fn a_word_ending_at_the_edge_stays_on_its_row() {
+    // The space after it goes into the editor's caret column.
+    assert_eq!(render_texts("aa bbbb cc", 7), ["aa bbbb ", "cc"]);
+}
+
+#[test]
+fn spaces_at_a_break_are_kept() {
+    assert_eq!(render_texts("aaaa  bbbb", 4), ["aaaa", "  ", "bbbb"]);
+}
+
+#[test]
+fn a_long_word_after_text_starts_a_fresh_row() {
+    assert_eq!(render_texts("ab abcdefghij", 5), ["ab ", "abcde", "fghij"]);
+}
+
+#[test]
+fn breaks_follow_hyphens_and_ideographic_spaces_but_not_no_break_spaces() {
+    assert_eq!(render_texts("aaa foo-bar", 8), ["aaa foo-", "bar"]);
+    assert_eq!(render_texts("aa bb\u{3000}cc", 6), ["aa bb\u{3000}", "cc"]);
+    assert_eq!(render_texts("aaa bb\u{a0}cc", 6), ["aaa ", "bb\u{a0}cc"]);
+}
+
+#[test]
+fn lines_in_a_multiline_quote_and_fences_wrap_like_the_editor() {
+    let rows = render_texts(">>>\n- aaa bbb ccc\n>>>\n```lang aaa bbb", 8);
+    assert_eq!(
+        rows,
+        [
+            ">>>", "- aaa ", "  bbb ", "  ccc", ">>>", "```lang ", "aaa bbb"
+        ]
+    );
+}
+
+#[test]
+fn a_deep_hanging_indent_is_not_capped() {
+    // As long as two columns remain for text, as in the editor (the old view
+    // capped it at half the width).
+    let rows = render_texts("      - aaaa bbbb cccc", 12);
+    assert_eq!(rows, ["      - aaaa ", "        bbbb ", "        cccc"]);
+}
+
 fn render_texts(text: &str, width: usize) -> Vec<String> {
     render(text, Color::Cyan, width)
         .lines()
@@ -441,11 +486,12 @@ fn render_texts(text: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// No rendered line may be wider than the wrap width, or the view clips it.
+/// No rendered line may be wider than the wrap width, or the view clips it —
+/// but for the space ending a row, which the editor puts into its caret column.
 fn assert_fits(lines: &[String], width: usize) {
     for l in lines {
         assert!(
-            DisplayCol::of(l).get() <= width,
+            DisplayCol::of(l.trim_end()).get() <= width && DisplayCol::of(l).get() <= width + 1,
             "line wider than {width}: {l:?}"
         );
     }
@@ -694,12 +740,7 @@ fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
     assert_eq!(&lines[1][styled[1].runs[0].range.clone()], "\t");
     // A raw tab is a control char, which ratatui does not draw (callers
     // expand tabs first, ADR-0030): the indent is the `- ` alone.
-    assert_eq!(
-        styled[1].layout,
-        Layout::Wrap {
-            indent: DisplayCol::new(2)
-        }
-    );
+    assert_eq!(hanging_indent(lines[1]), DisplayCol::new(2));
     let fence = &styled[2].runs[1];
     assert_eq!(fence.glyph, Glyph::AlertTag(Alert::Caution));
     assert_eq!(&lines[2][fence.range.clone()], "[!caution]");
@@ -710,12 +751,8 @@ fn classify_marks_substituted_glyphs_but_keeps_source_ranges() {
 fn hanging_indents_are_display_columns_not_bytes() {
     // U+3000: three bytes, two columns; U+00A0: two bytes, one column.
     let lines = ["\u{3000}- item", "\u{a0}> [!note]", "\u{a0}> body"];
-    let styled = classify(&lines, Color::Cyan);
-    let layouts: Vec<Layout> = styled.iter().map(|s| s.layout).collect();
-    let wrap = |n| Layout::Wrap {
-        indent: DisplayCol::new(n),
-    };
-    assert_eq!(layouts, [wrap(4), wrap(3), wrap(3)]);
+    let indents: Vec<DisplayCol> = lines.iter().map(|l| hanging_indent(l)).collect();
+    assert_eq!(indents, [4, 3, 3].map(DisplayCol::new));
 
     let text = format!("\u{3000}- {}", "word ".repeat(30));
     let rows = render_texts(&text, 40);

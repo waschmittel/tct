@@ -56,8 +56,8 @@ fn read_view(lines: &[&str]) -> ReadView {
         if *layout == Layout::Code {
             seen.code.insert(row);
         }
-        // A fence: one gray run, never wrapped.
-        let fence = *layout == Layout::Verbatim
+        // A fence: one gray run.
+        let fence = *layout == Layout::Wrap
             && matches!(&runs[..], [r] if r.glyph == Glyph::Text && r.style.fg == Some(Color::DarkGray));
         if *layout == Layout::Code || fence {
             seen.fenced.insert(row);

@@ -30,11 +30,12 @@ positions inside clusters are adjusted; tests: `tests/clusters.rs`, `wrap.rs`'s
 `glyph_wrap_measures_grapheme_clusters`.
 
 It also exposes the soft wrap: `tui_textarea::soft_wrap(line, mode, width, tab_len, indent)` returns
-the rows (byte range + hanging indent) the widget wraps a line into, so a preview can break lines
-exactly where the editor does. And a no-break space (U+00A0, U+2007, U+202F) is part of its word, not
-a break opportunity — upstream broke at every `char::is_whitespace`; other spaces (U+3000 included)
-still break. Tests: `wrap.rs`'s `no_break_spaces_do_not_break`, tct's
-`insert::text_area_input::tests::a_no_break_space_keeps_its_words_on_one_row`.
+the rows (byte range + hanging indent) the widget wraps a line into, so the read view breaks lines
+exactly where the editor does (ADR-0015, `insert::text_area_input::soft_wrap`). And a no-break space
+(U+00A0, U+2007, U+202F) is part of its word, not a break opportunity — upstream broke at every
+`char::is_whitespace`; other spaces (U+3000 included) still break. Tests: `wrap.rs`'s
+`no_break_spaces_do_not_break`, tct's `insert::text_area_input::tests::a_no_break_space_keeps_its_words_on_one_row`
+and `ui::snapshot_tests::line_breaks`.
 
 The fork is **upstream + one patch**: `vendor/patches/tui-textarea-2.patch`
 (touches `wrap.rs`, `lib.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`, `util.rs`,

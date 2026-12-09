@@ -26,6 +26,7 @@ mod dialogs;
 mod editor;
 mod help;
 mod highlight;
+mod line_breaks;
 mod markdown;
 mod scrolling;
 

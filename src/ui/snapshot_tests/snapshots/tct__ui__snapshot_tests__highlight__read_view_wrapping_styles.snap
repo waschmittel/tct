@@ -7,11 +7,11 @@ expression: "styled_region(buffer, popup_area(buffer))"
 │                                                        │
     └ 0..1 fg:Rgb(170, 240, 240) | 57..58 fg:Rgb(170, 240, 240)
 │  - a list item with **bold text that runs across the   │
-    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Rgb(170, 240, 240) | 22..24 fg:DarkGray | 24..54 BOLD | 57..58 fg:Rgb(170, 240, 240)
+    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Rgb(170, 240, 240) | 22..24 fg:DarkGray | 24..55 BOLD | 57..58 fg:Rgb(170, 240, 240)
 │    wrap** and more words                               │
     └ 0..1 fg:Rgb(170, 240, 240) | 5..9 BOLD | 9..11 fg:DarkGray | 57..58 fg:Rgb(170, 240, 240)
 │  > a citation long enough to wrap with *italic words   │
-    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Yellow | 5..54 fg:Yellow ITALIC | 57..58 fg:Rgb(170, 240, 240)
+    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Yellow | 5..55 fg:Yellow ITALIC | 57..58 fg:Rgb(170, 240, 240)
 │    across* the boundary                                │
     └ 0..1 fg:Rgb(170, 240, 240) | 5..25 fg:Yellow ITALIC | 57..58 fg:Rgb(170, 240, 240)
 │  > continued                                           │
@@ -21,7 +21,7 @@ expression: "styled_region(buffer, popup_area(buffer))"
 │  > WARNING                                             │
     └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Rgb(210, 153, 34) | 5..15 fg:Rgb(210, 153, 34) BOLD | 57..58 fg:Rgb(170, 240, 240)
 │  > an alert body that is long enough to wrap onto a    │
-    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Rgb(210, 153, 34) | 5..53 fg:Rgb(210, 153, 34) ITALIC | 57..58 fg:Rgb(170, 240, 240)
+    └ 0..1 fg:Rgb(170, 240, 240) | 3..5 fg:Rgb(210, 153, 34) | 5..54 fg:Rgb(210, 153, 34) ITALIC | 57..58 fg:Rgb(170, 240, 240)
 │    second row here                                     │
     └ 0..1 fg:Rgb(170, 240, 240) | 5..20 fg:Rgb(210, 153, 34) ITALIC | 57..58 fg:Rgb(170, 240, 240)
 │                                                        │

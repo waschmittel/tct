@@ -114,7 +114,7 @@ src/
       tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes, highlight
     date_picker.rs   # Due-date picker
     line_input.rs    # Shared single-line buffer/cursor base
-    text_area_input.rs # Shared multi-line buffer base; `jump` (usize → clamped textarea cursor)
+    text_area_input.rs # Shared multi-line buffer base; `soft_wrap`: the editor's rows of a line, which the read view breaks with (ADR-0015)
   dialog/            # Dialog trait, one struct per dialog kind (ADR-0003)
     mod.rs           # Dialog trait + DialogOutcome (what to do; `Follow::Listing` re-read after the effect)
     common.rs        # Shared popup/row/confirm helpers (`draw_popup`, `Answer`, `confirm_help`, `render_label_marks`)
@@ -134,12 +134,12 @@ src/
     search_bar.rs    # Search input bar
     status_bar.rs    # Mode + hints + status messages
     markdown/        # Markdown read view; never moves characters (ADR-0015)
-      mod.rs         # MarkdownRenderer: layout of classified lines (wrap, glyph substitution)
+      mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution)
       classify.rs    # Syntax tree line -> styled byte ranges (`Run`, `Glyph`, `Layout`); also drives editor highlighting
       table.rs       # Pipe tables, matrix tables
-      wrap.rs        # Span wrapping with hanging indent
+      wrap.rs        # Span wrapping with hanging indent (checklist items, card titles)
       inline.rs      # Inline runs of a text node (spans, footnote references)
-    snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/
+    snapshot_tests/  # Golden-screen tests (insta + TestBackend), grouped by screen; goldens in snapshot_tests/snapshots/; line_breaks.rs: read view vs editor, row by row
     widgets/
       card_widget.rs # Individual card rendering
       list_widget.rs # List column rendering and viewport scroll reconciliation (ADR-0010)
