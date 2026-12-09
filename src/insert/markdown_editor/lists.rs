@@ -55,30 +55,28 @@ pub(super) fn handle_enter_in_list(textarea: &mut TextArea<'static>) {
         return;
     }
 
-    if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-        let prefix = format!("{pad}{}", &trimmed[..2]);
-        continue_item(textarea, col, prefix.chars().count(), &prefix);
-        return;
-    }
-
-    if let Some((digits, _)) = numbered_prefix(trimmed) {
-        let marker_end = indent + digits + ". ".len();
-        continue_item(textarea, col, marker_end, &format!("{pad}1. "));
-        renumber_all(textarea);
-        if col >= marker_end {
-            // Put the cursor right after the (possibly renumbered) marker of the new item.
-            let new_row = row + 1;
-            let new_col = textarea
-                .lines()
-                .get(new_row)
-                .and_then(|l| l.find(". ").map(|p| l[..p].chars().count() + 2))
-                .unwrap_or(0);
-            jump(textarea, new_row, new_col);
+    match list_marker(trimmed) {
+        Some((ListMarker::Bullet(_), len)) => {
+            let prefix = format!("{pad}{}", &trimmed[..len]);
+            continue_item(textarea, col, prefix.chars().count(), &prefix);
         }
-        return;
+        Some((ListMarker::Numbered(_), len)) => {
+            let marker_end = indent + len;
+            continue_item(textarea, col, marker_end, &format!("{pad}1. "));
+            renumber_all(textarea);
+            if col >= marker_end {
+                // Right after the (possibly renumbered) marker of the new item.
+                let new_row = row + 1;
+                let new_col = textarea.lines().get(new_row).map_or(0, |l| {
+                    let trimmed = l.trim_start();
+                    let len = list_marker(trimmed).map_or(0, |(_, len)| len);
+                    l[..l.len() - trimmed.len() + len].chars().count()
+                });
+                jump(textarea, new_row, new_col);
+            }
+        }
+        None => textarea.insert_newline(),
     }
-
-    textarea.insert_newline();
 }
 
 /// A list item or quote line with nothing behind its marker.

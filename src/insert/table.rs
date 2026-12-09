@@ -3,8 +3,9 @@
 //! widest cells with the alignment hints of the delimiter row respected.
 //!
 //! Pure functions over strings — the glue that applies this to the textarea
-//! lives in `table_edit.rs`. Only pipe tables with a leading `|` are
-//! recognised; pipes escaped as `\|` do not split cells.
+//! lives in `table_edit.rs`. Cells are split as the dialect does
+//! (`crate::syntax::table`); which lines form a table is the syntax tree's
+//! call.
 
 use unicode_width::UnicodeWidthStr;
 
