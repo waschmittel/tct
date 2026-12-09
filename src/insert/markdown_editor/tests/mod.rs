@@ -94,7 +94,7 @@ fn targets(lines: &[String]) -> Vec<Option<String>> {
 
 /// How many references precede the cursor (outside code).
 fn refs_before(lines: &[String], row: usize, col: usize) -> usize {
-    let fenced = footnote::fenced_rows(lines);
+    let fenced = crate::syntax::Tree::from_lines(lines).code_rows();
     let earlier: usize = (0..row)
         .filter(|&r| !fenced[r])
         .map(|r| footnote::refs(&lines[r]).len())

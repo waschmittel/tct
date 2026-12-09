@@ -363,7 +363,7 @@ fn inserting_anywhere_never_redirects_an_existing_reference() {
     for doc in docs {
         let lines: Vec<String> = doc.lines().map(String::from).collect();
         let before = targets(&lines);
-        let fenced = footnote::fenced_rows(&lines);
+        let fenced = crate::syntax::Tree::from_lines(&lines).code_rows();
         for row in 0..lines.len() {
             // In a definition Ctrl+N jumps; in code a reference is literal.
             if fenced[row] || footnote::definition_at(&lines, row).is_some() {

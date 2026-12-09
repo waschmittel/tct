@@ -2,58 +2,50 @@
 //! `[^label]: note` anywhere in the text. Shared by the editor (`Ctrl+N`), the
 //! read view (styling) and the PDF export (numbering, same-page placement).
 //!
-//! A definition is a line starting with `[^label]:` plus the lines that
-//! continue it: following non-blank lines that start no other block (lazy
-//! continuation), and paragraphs after a blank line that are indented by four
-//! spaces. Fenced code and inline code are never scanned.
+//! The syntax tree (`crate::syntax`, ADR-0032) finds them: a definition is a
+//! line starting with `[^label]:` plus the lines that continue it (lazy
+//! lines that start no other block, and paragraphs indented by four spaces
+//! after a blank line); references are found in text, never in code. This
+//! module numbers, renumbers and names them.
+
+use crate::syntax::{Kind, NodeId, Tree};
 
 /// Wrap a footnote number in the text handed to the inline parser (private-use
 /// characters, stripped from user text first so they cannot be forged).
 pub const OPEN: char = '\u{E000}';
 pub const CLOSE: char = '\u{E001}';
 
-pub use crate::syntax::line::ref_at;
-
 /// A definition line: the label, the length in chars of the `[^label]:` marker
 /// including its indent, and the note text after it.
+#[cfg(test)]
 pub fn def_start(line: &str) -> Option<(String, usize, String)> {
-    let indent = line.chars().take_while(|&c| c == ' ').count();
-    if indent > 3 {
-        return None;
-    }
-    let chars: Vec<char> = line.chars().skip(indent).collect();
-    let (len, label) = ref_at(&chars)?;
-    if chars.get(len) != Some(&':') {
-        return None;
-    }
-    let rest: String = chars[len + 1..].iter().collect();
-    Some((label, indent + len + 1, rest.trim().to_string()))
+    let (label, marker) = crate::syntax::line::footnote_start(line)?;
+    let chars = line[..marker].chars().count();
+    Some((label, chars, line[marker..].trim().to_string()))
+}
+
+/// A reference: where it starts (row, char column), its length in chars,
+/// its label.
+type Ref = ((usize, usize), usize, String);
+
+/// The references of `tree` in document order, definitions included.
+fn refs_of(tree: &Tree) -> Vec<Ref> {
+    tree.references()
+        .map(|(id, label)| {
+            let at = tree.position(tree.span(id).start);
+            (at, tree.str(id).chars().count(), label.to_string())
+        })
+        .collect()
 }
 
 /// References in a line as (start col in chars, length in chars, label),
-/// skipping inline code and the label of a definition line.
+/// skipping code spans and the label of a definition line.
 pub fn refs(line: &str) -> Vec<(usize, usize, String)> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut i = def_start(line).map_or(0, |(_, marker, _)| marker);
-    let mut in_code = false;
-    let mut found = Vec::new();
-    while i < chars.len() {
-        if chars[i] == '`' {
-            in_code = !in_code;
-        } else if !in_code
-            && chars[i] == '['
-            && let Some((len, label)) = ref_at(&chars[i..])
-        {
-            found.push((i, len, label));
-            i += len;
-            continue;
-        }
-        i += 1;
-    }
-    found
+    refs_of(&Tree::parse(line))
+        .into_iter()
+        .map(|((_, col), len, label)| (col, len, label))
+        .collect()
 }
-
-pub use crate::code_fence::fenced_rows;
 
 /// A definition and the rows it spans (inclusive).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,66 +57,38 @@ pub struct Def {
     pub lines: Vec<String>,
 }
 
-fn indented(line: &str) -> bool {
-    line.starts_with("    ") || line.starts_with('\t')
+/// A definition's note text, one entry per source line (empty for a
+/// paragraph break), trimmed.
+pub fn note_lines(tree: &Tree, def: NodeId) -> Vec<String> {
+    let rows = tree.rows_of(def);
+    let start = tree.row(rows.start);
+    let text = tree
+        .children(start)
+        .iter()
+        .copied()
+        .find(|&c| tree.kind(c) == &Kind::Text)
+        .map_or("", |t| tree.str(t));
+    std::iter::once(text.trim().to_string())
+        .chain(rows.skip(1).map(|r| tree.row_str(r).trim().to_string()))
+        .collect()
 }
 
-/// Does this unindented line start a block of its own (so it ends a note)?
-fn starts_block(line: &str) -> bool {
-    let numbered = line
-        .split_once(". ")
-        .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-    line.starts_with('#')
-        || crate::code_fence::is_fence(line)
-        || line.starts_with('>')
-        || line.starts_with("- ")
-        || line.starts_with("* ")
-        || numbered
+fn defs_of(tree: &Tree) -> Vec<Def> {
+    tree.footnotes()
+        .map(|(id, label)| {
+            let rows = tree.rows_of(id);
+            Def {
+                label: label.to_string(),
+                start: rows.start,
+                end: rows.end - 1,
+                lines: note_lines(tree, id),
+            }
+        })
+        .collect()
 }
 
 pub fn definitions<S: AsRef<str>>(lines: &[S]) -> Vec<Def> {
-    let fenced = fenced_rows(lines);
-    let line = |i: usize| lines[i].as_ref();
-    let n = lines.len();
-    let mut defs = Vec::new();
-    let mut i = 0;
-    while i < n {
-        let Some((label, _, first)) = def_start(line(i)).filter(|_| !fenced[i]) else {
-            i += 1;
-            continue;
-        };
-        let mut body = vec![first];
-        let mut end = i;
-        let mut j = i + 1;
-        while j < n && !fenced[j] {
-            if line(j).trim().is_empty() {
-                let next = (j..n).find(|&k| !line(k).trim().is_empty());
-                match next {
-                    Some(k) if !fenced[k] && indented(line(k)) && def_start(line(k)).is_none() => {
-                        body.extend((j..k).map(|_| String::new()));
-                        j = k;
-                        continue;
-                    }
-                    _ => break,
-                }
-            }
-            let text = line(j);
-            if def_start(text).is_some() || (!indented(text) && starts_block(text)) {
-                break;
-            }
-            body.push(text.trim().to_string());
-            end = j;
-            j += 1;
-        }
-        defs.push(Def {
-            label,
-            start: i,
-            end,
-            lines: body,
-        });
-        i = end + 1;
-    }
-    defs
+    defs_of(&Tree::from_lines(lines))
 }
 
 /// The definition containing `row`.
@@ -137,37 +101,21 @@ pub fn definition_at<S: AsRef<str>>(lines: &[S], row: usize) -> Option<Def> {
 /// Position of the first reference to `label`, preferring text outside
 /// definitions.
 pub fn first_ref<S: AsRef<str>>(lines: &[S], label: &str) -> Option<(usize, usize)> {
-    let fenced = fenced_rows(lines);
-    let defs = definitions(lines);
-    let in_def = |row: usize| defs.iter().any(|d| (d.start..=d.end).contains(&row));
+    let tree = Tree::from_lines(lines);
     let find = |outside: bool| {
-        (0..lines.len())
-            .filter(|&r| !fenced[r] && in_def(r) != outside)
-            .find_map(|r| {
-                refs(lines[r].as_ref())
-                    .into_iter()
-                    .find(|(_, _, l)| l == label)
-                    .map(|(col, _, _)| (r, col))
-            })
+        tree.references()
+            .find(|&(id, l)| l == label && tree.in_footnote(id) != outside)
+            .map(|(id, _)| tree.position(tree.span(id).start))
     };
     find(true).or_else(|| find(false))
 }
 
 /// The number a new footnote gets: one above the highest numeric label in use.
 pub fn next_number<S: AsRef<str>>(lines: &[S]) -> u64 {
-    let fenced = fenced_rows(lines);
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(r, _)| !fenced[*r])
-        .flat_map(|(_, l)| {
-            let l = l.as_ref();
-            refs(l)
-                .into_iter()
-                .map(|(_, _, label)| label)
-                .chain(def_start(l).map(|(label, _, _)| label))
-        })
-        .filter_map(|label| label.parse::<u64>().ok())
+    let tree = Tree::from_lines(lines);
+    tree.references()
+        .chain(tree.footnotes())
+        .filter_map(|(_, label)| label.parse::<u64>().ok())
         .max()
         .map_or(1, |m| m + 1)
 }
@@ -192,24 +140,34 @@ impl Renumbered {
             .map_or_else(|| old.to_string(), |(_, n)| n.clone())
     }
 
-    /// Relabel the references (and the definition label) of one line.
-    pub fn relabel(&self, line: &str) -> String {
-        let chars: Vec<char> = line.chars().collect();
-        let mut spans = refs(line);
-        if let Some((label, marker, _)) = def_start(line) {
-            // The marker includes the colon; the label span does not.
-            let indent = line.chars().take_while(|&c| c == ' ').count();
-            spans.insert(0, (indent, marker - indent - 1, label));
-        }
+    /// Relabel the references (and the definition label) of `text`.
+    fn relabel_tree(&self, tree: &Tree) -> String {
+        let text = tree.text();
+        let mut labels: Vec<(std::ops::Range<usize>, &str)> = tree
+            .references()
+            .map(|(id, label)| (tree.span(id), label))
+            .chain(tree.footnotes().map(|(id, label)| {
+                // The marker is `[^label]:` behind the indent.
+                let marker = tree.span(tree.children(tree.row(tree.rows_of(id).start))[0]);
+                let start = marker.start + text[marker.clone()].find("[^").expect("a marker");
+                (start..marker.end - 1, label)
+            }))
+            .collect();
+        labels.sort_by_key(|(span, _)| span.start);
         let mut out = String::new();
         let mut at = 0;
-        for (col, len, label) in spans {
-            out.extend(&chars[at..col]);
-            out.push_str(&format!("[^{}]", self.label(&label)));
-            at = col + len;
+        for (span, label) in labels {
+            out.push_str(&text[at..span.start]);
+            out.push_str(&format!("[^{}]", self.label(label)));
+            at = span.end;
         }
-        out.extend(&chars[at..]);
+        out.push_str(&text[at..]);
         out
+    }
+
+    /// Relabel the references (and the definition label) of one line.
+    pub fn relabel(&self, line: &str) -> String {
+        self.relabel_tree(&Tree::parse(line))
     }
 }
 
@@ -235,7 +193,7 @@ pub fn label_from(text: &str) -> Option<String> {
 /// reference and definition of the label. Dangling references and unreferenced
 /// definitions keep their label, and the new numbers skip those labels, so no
 /// reference ever starts resolving to another footnote's definition. Named
-/// labels and fenced code stay untouched.
+/// labels and code stay untouched.
 pub fn renumbered(lines: &[String], new_label: Option<&str>) -> Renumbered {
     fn push_new(labels: &mut Vec<String>, label: &str) {
         if !labels.iter().any(|l| l == label) {
@@ -243,26 +201,20 @@ pub fn renumbered(lines: &[String], new_label: Option<&str>) -> Renumbered {
         }
     }
 
-    let fenced = fenced_rows(lines);
+    let tree = Tree::from_lines(lines);
     // Numbered labels: referenced ones in order of first reference, and all.
     let mut referenced: Vec<String> = Vec::new();
     let mut numbered: Vec<String> = Vec::new();
     let mut defined: Vec<String> = new_label.map(String::from).into_iter().collect();
-    for line in lines
-        .iter()
-        .zip(&fenced)
-        .filter(|(_, f)| !**f)
-        .map(|(l, _)| l)
-    {
-        let line_refs: Vec<String> = refs(line).into_iter().map(|(_, _, l)| l).collect();
-        let line_def = def_start(line).map(|(l, _, _)| l);
-        for label in line_refs.iter().chain(&line_def).filter(|l| is_numbered(l)) {
+    for (_, label) in tree.references().filter(|(_, l)| is_numbered(l)) {
+        push_new(&mut referenced, label);
+        push_new(&mut numbered, label);
+    }
+    for (_, label) in tree.footnotes() {
+        if is_numbered(label) {
             push_new(&mut numbered, label);
         }
-        for label in line_refs.iter().filter(|l| is_numbered(l)) {
-            push_new(&mut referenced, label);
-        }
-        defined.extend(line_def);
+        defined.push(label.to_string());
     }
     let paired: Vec<&String> = referenced.iter().filter(|l| defined.contains(l)).collect();
     // Labels left alone keep their meaning: new numbers must not land on them.
@@ -278,17 +230,9 @@ pub fn renumbered(lines: &[String], new_label: Option<&str>) -> Renumbered {
         lines: Vec::new(),
         map,
     };
-    result.lines = lines
-        .iter()
-        .zip(&fenced)
-        .map(|(line, &fenced)| {
-            if fenced {
-                line.clone()
-            } else {
-                result.relabel(line)
-            }
-        })
-        .collect();
+    let text = result.relabel_tree(&tree);
+    // References never span lines, so the rows stay the rows.
+    result.lines = text.split('\n').map(String::from).collect();
     result
 }
 
@@ -297,13 +241,10 @@ pub fn renumbered(lines: &[String], new_label: Option<&str>) -> Renumbered {
 /// edit left every reference pointing at the same footnote.
 #[cfg(test)]
 pub fn resolved(lines: &[String]) -> Vec<Option<usize>> {
-    let fenced = fenced_rows(lines);
-    let defs = definitions(lines);
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(r, _)| !fenced[*r])
-        .flat_map(|(_, l)| refs(l))
+    let tree = Tree::from_lines(lines);
+    let defs = defs_of(&tree);
+    refs_of(&tree)
+        .into_iter()
         .map(|(_, _, label)| defs.iter().find(|d| d.label == label).map(|d| d.start))
         .collect()
 }
@@ -323,6 +264,19 @@ mod tests {
         assert_eq!(found("`x[^1]` y[^2]"), ["2"]);
         assert!(found("[^] [^a b] [^a[b] [^^] [ ^1]").is_empty());
         assert_eq!(refs("é[^é]")[0], (1, 4, "é".into()));
+    }
+
+    #[test]
+    fn references_are_code_free_as_the_read_view_sees_it() {
+        let found = |s: &str| -> Vec<String> { refs(s).into_iter().map(|r| r.2).collect() };
+        // An unpaired backtick opens no code span; emphasis hides nothing.
+        assert_eq!(found("a ` b[^1]"), ["1"]);
+        assert_eq!(found("**see[^2]** and *[^3]*"), ["2", "3"]);
+        assert!(found("*a `[^4]` b*").is_empty());
+        assert_eq!(
+            renumbered_text("**b[^5]**\n\n[^5]: x", None),
+            "**b[^1]**\n\n[^1]: x"
+        );
     }
 
     #[test]

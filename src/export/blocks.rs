@@ -142,7 +142,7 @@ pub fn parse_doc(markdown: &str, lang: Lang) -> Doc {
         .iter()
         .map(|(def, label)| Note {
             label: label.clone(),
-            lines: note_lines(&tree, *def)
+            lines: footnote::note_lines(&tree, *def)
                 .iter()
                 .map(|l| inline(l, Style::default(), lang))
                 .collect(),
@@ -196,16 +196,6 @@ impl Notes {
         }
         notes
     }
-}
-
-/// A note's text, one entry per source line (empty for a paragraph break).
-fn note_lines(tree: &Tree, def: NodeId) -> Vec<String> {
-    let rows = tree.rows_of(def);
-    let start = tree.row(rows.start);
-    let text = tree.children(start)[1];
-    std::iter::once(tree.str(text).trim().to_string())
-        .chain(rows.skip(1).map(|r| tree.row_str(r).trim().to_string()))
-        .collect()
 }
 
 /// The first child of `id` of the given kind.
