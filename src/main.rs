@@ -19,6 +19,7 @@ mod syntax;
 mod tabs;
 mod term_caps;
 mod term_out;
+mod terminal_guard;
 mod text_diff;
 mod ui;
 mod watch;
@@ -30,6 +31,7 @@ use std::time::Duration;
 
 use app::App;
 use event::{AppEvent, EventHandler};
+use terminal_guard::TerminalGuard;
 
 /// Build-stamped version: a release tag (set by `build.rs`) or a
 /// `snap-<date>` for untagged builds.
@@ -63,7 +65,13 @@ fn main() -> anyhow::Result<()> {
         exit_on_error(cli::git_flag(&args[1..]));
         return Ok(());
     }
-    run_tui(&args)
+    if let Err(e) = run_tui(&args) {
+        // With its causes ("Could not open board: corrupt file: …"), on
+        // one line, after the session has restored the terminal.
+        errln!("Error: {e:#}");
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 /// A failed CLI command prints one sanitized `Error:` line and exits 1.
@@ -92,16 +100,9 @@ fn require_working_dir(is_init: bool) -> anyhow::Result<()> {
 }
 
 fn run_tui(args: &[String]) -> anyhow::Result<()> {
-    // Before the terminal is taken over, so an unknown board name is a
-    // plain error on the shell.
-    let open_board_id = cli::resolve_board_flag(args)?;
-
-    let mut terminal = ratatui::init();
-    // The Linux console has no alternate screen buffer, so entering it does
-    // not blank the screen — without a forced clear, the diff renderer
-    // never repaints "empty" cells and stale shell output shines through.
-    terminal.clear()?;
-    let mut app = App::new(open_board_id)?;
+    // Setup runs before the terminal is taken over, so an unknown board
+    // name or unreadable data is a plain error on the shell.
+    let mut app = App::new(cli::resolve_board_flag(args)?)?;
     // Only the real TUI entry consults the environment — App::new defaults
     // to full caps so tests and goldens stay deterministic.
     app.caps = term_caps::TermCaps::detect();
@@ -113,9 +114,16 @@ fn run_tui(args: &[String]) -> anyhow::Result<()> {
     }
     let events = EventHandler::new(TICK_RATE);
 
-    let result = event_loop(&mut terminal, &mut app, &events);
+    let result = {
+        let mut terminal = TerminalGuard::init()?;
+        // The Linux console has no alternate screen buffer, so entering it
+        // does not blank the screen — without a forced clear, the diff
+        // renderer never repaints "empty" cells and stale shell output
+        // shines through.
+        terminal.clear()?;
+        event_loop(&mut terminal, &mut app, &events)
+    };
 
-    ratatui::restore();
     // Commit-on-quit (`tct --git enable`); a failure must not eat the result.
     if let Some(e) = git_sync::commit_on_quit() {
         errln!("Warning: {e}");

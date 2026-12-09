@@ -110,7 +110,38 @@ fn corrupt_card_fails_with_one_error_line_and_writes_nothing() {
             "tct {args:?}: {err}"
         );
     }
+    // The TUI opens the board before it takes over the terminal: no escape
+    // sequence (alternate screen) reaches stdout, and the cause is shown.
+    let (out, err) = fails_once(&tmp, &["--board", "Proj"]);
+    assert_eq!(out, "");
+    assert!(
+        err.starts_with("Error: Could not open board: corrupt file: ")
+            && err.contains("card-deadbeef.json"),
+        "{err}"
+    );
     assert_eq!(snapshot(tmp.path()), before, "a failed command wrote");
+}
+
+/// A missing data dir fails the TUI before it takes over the terminal,
+/// with the same one-line error as the CLI.
+#[test]
+fn missing_data_dir_fails_the_tui_on_the_shell() {
+    let tmp = TempDir::new().unwrap();
+    let missing = tmp.path().join("nope");
+    let out = tct_env(
+        &tmp,
+        &[("TCT_DATA_DIR", missing.to_str().unwrap())],
+        &["--no-watch"],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+    assert!(
+        stderr.starts_with("Error: tct data directory ")
+            && stderr.contains("tct init")
+            && stderr.matches("Error:").count() == 1,
+        "{stderr}"
+    );
 }
 
 /// What does not read the damaged board's cards still works: its labels
