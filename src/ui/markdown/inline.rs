@@ -1,114 +1,37 @@
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::inline_markup::{Mark, span_at};
+use super::classify::{Run, local};
+use crate::inline_markup::Mark;
+use crate::syntax::{Kind, NodeId, Tree};
 
-use super::*;
-
-const MARKER: Style = Style::new().fg(Color::DarkGray);
-
-/// The runs of a line outside code blocks, quotes and tables: headings,
-/// footnote definitions, citations, list markers, then inline markup.
-pub(super) fn line_runs(line: &str, accent: Color) -> Vec<Run> {
-    let len = line.len();
-    if crate::code_fence::is_fence(line) {
-        return vec![Run::text(0..len, MARKER)];
-    }
-
-    let mut runs = Vec::new();
-    if let Some((_, marker, _)) = crate::footnote::def_start(line) {
-        let head = line.char_indices().nth(marker).map_or(len, |(i, _)| i);
-        runs.push(Run::text(0..head, footnote_style()));
-        inline_runs(line, head, &mut runs);
-        return runs;
-    }
-
-    for prefix in ["# ", "## ", "### ", "#### ", "##### ", "###### "] {
-        if line.starts_with(prefix) {
-            let p = prefix.len();
-            let title = Style::default().fg(accent).add_modifier(Modifier::BOLD);
-            return vec![Run::text(0..p, MARKER), Run::text(p..len, title)];
-        }
-    }
-
-    let trimmed = line.trim_start();
-    let indent = len - trimmed.len();
-    let blank = Run::glyph(0..indent, Style::default(), Glyph::Blank);
-
-    if let Some(marker_len) = citation_marker_len(trimmed) {
-        if indent > 0 {
-            runs.push(blank);
-        }
-        let quote = Style::default().fg(Color::Yellow);
-        let text = indent + marker_len;
-        runs.push(Run::text(indent..text, quote));
-        runs.push(Run::text(text..len, quote.add_modifier(Modifier::ITALIC)));
-        return runs;
-    }
-
-    if let Some(marker_len) = list_marker_len(trimmed) {
-        let end = indent + marker_len;
-        runs.push(blank);
-        runs.push(Run::text(indent..end, Style::default().fg(accent)));
-        inline_runs(line, end, &mut runs);
-        return runs;
-    }
-
-    inline_runs(line, 0, &mut runs);
-    runs
-}
+pub(super) const MARKER: Style = Style::new().fg(Color::DarkGray);
 
 /// Footnote references and definition labels; the text itself stays as typed.
 pub(super) fn footnote_style() -> Style {
     Style::default().fg(Color::Magenta)
 }
 
-/// Inline markup in `line[start..]`: footnote references, `***`, `**`, `~~`,
-/// `*`, and code spans; unmarked text becomes unstyled runs.
-pub(super) fn inline_runs(line: &str, start: usize, runs: &mut Vec<Run>) {
-    let text = &line[start..];
-    let chars: Vec<char> = text.chars().collect();
-    // Byte offset in `line` of every char, plus the end.
-    let at: Vec<usize> = text
-        .char_indices()
-        .map(|(i, _)| start + i)
-        .chain([line.len()])
-        .collect();
-    let mut plain = 0; // first char of the pending unmarked text
-    let mut i = 0;
-
-    let flush = |runs: &mut Vec<Run>, from: usize, to: usize| {
-        if from < to {
-            runs.push(Run::text(at[from]..at[to], Style::default()));
+/// The runs of an inline text node (`Text`, `Cell`): references magenta,
+/// span delimiters gray, span content in its mark's style (a reference in it
+/// too), unmarked text plain.
+pub(super) fn text_runs(tree: &Tree, text: NodeId) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for &child in tree.children(text) {
+        let range = local(tree, child);
+        match tree.kind(child) {
+            Kind::FootnoteRef { .. } => runs.push(Run::text(range, footnote_style())),
+            Kind::Span(mark) => {
+                let parts = tree.children(child);
+                let open = local(tree, parts[0]);
+                let close = local(tree, parts[parts.len() - 1]);
+                runs.push(Run::text(open.clone(), MARKER));
+                runs.push(Run::text(open.end..close.start, mark_style(*mark)));
+                runs.push(Run::text(close, MARKER));
+            }
+            _ => runs.push(Run::text(range, Style::default())),
         }
-    };
-
-    while i < chars.len() {
-        if chars[i] == '['
-            && let Some((len, _)) = crate::footnote::ref_at(&chars[i..])
-        {
-            flush(runs, plain, i);
-            runs.push(Run::text(at[i]..at[i + len], footnote_style()));
-            i += len;
-            plain = i;
-            continue;
-        }
-
-        let Some(span) = span_at(&chars, i) else {
-            i += 1;
-            continue;
-        };
-        let content = span.content();
-        flush(runs, plain, i);
-        runs.push(Run::text(at[i]..at[content.start], MARKER));
-        runs.push(Run::text(
-            at[content.start]..at[content.end],
-            mark_style(span.mark),
-        ));
-        runs.push(Run::text(at[content.end]..at[span.end()], MARKER));
-        i = span.end();
-        plain = i;
     }
-    flush(runs, plain, chars.len());
+    runs
 }
 
 /// The content style of a span (rules: `crate::inline_markup`).

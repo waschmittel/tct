@@ -12,10 +12,9 @@ mod wrap;
 
 pub(crate) use classify::classify;
 use classify::*;
-use inline::*;
 pub(crate) use quote::*;
 pub use table::widest_table_line;
-pub(crate) use table::*;
+use table::*;
 #[cfg(test)]
 use wrap::wrap_spans;
 pub(super) use wrap::wrap_spans_with_indent;
@@ -50,20 +49,22 @@ impl<'a> MarkdownRenderer<'a> {
     pub fn render(&self) -> Rendered {
         // Tabs as the editor shows them; ratatui would drop them.
         let text = crate::tabs::expand(self.text);
-        let refs: Vec<&str> = text.lines().collect();
-        render_source_lines(&refs, self.width, self.accent)
-    }
-}
-
-fn render_source_lines(source_lines: &[&str], width: usize, accent: Color) -> Rendered {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    for block in blocks(source_lines, accent) {
-        match block {
-            Block::Line(text, styled) => lines.extend(layout(text, &styled, width)),
-            Block::Table(range) => lines.extend(render_table(&source_lines[range], accent)),
+        let tree = crate::syntax::Tree::parse(&text);
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        let mut row = 0;
+        while row < tree.row_count() {
+            let table = tree.enclosing(row, |k| matches!(k, crate::syntax::Kind::Table { .. }));
+            if let Some(table) = table {
+                lines.extend(render_table(&tree, table, self.accent));
+                row = tree.rows_of(table).end;
+                continue;
+            }
+            let styled = styled_line(&tree, row, self.accent);
+            lines.extend(layout(tree.row_str(row), &styled, self.width));
+            row += 1;
         }
+        Rendered { lines }
     }
-    Rendered { lines }
 }
 
 /// The read view's visual lines for one classified source line.

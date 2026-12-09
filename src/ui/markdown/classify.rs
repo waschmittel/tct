@@ -1,14 +1,17 @@
-//! Markdown classification: every source line becomes styled byte ranges over
-//! its unchanged text. The read view lays these out (wrapping, same-width
-//! glyph substitution, ADR-0015); an editor can apply them to its buffer as is.
+//! Markdown classification: the syntax tree (`crate::syntax`, ADR-0032) as
+//! styled byte ranges of every source line over its unchanged text. The read
+//! view lays these out (wrapping, same-width glyph substitution, ADR-0015);
+//! the editor applies them to its buffer as is (ADR-0028).
 
 use std::ops::Range;
 
 use ratatui::style::{Color, Modifier, Style};
 
-use super::*;
+use super::inline::{MARKER, footnote_style, text_runs};
+use super::table::table_row_runs;
 use crate::alert::Alert;
-use crate::insert::table::{Table, is_table_line};
+use crate::syntax::line::hanging_indent;
+use crate::syntax::{Kind, NodeId, Tree};
 
 /// A styled byte range of one source line.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,163 +70,130 @@ pub(crate) struct StyledLine {
     pub layout: Layout,
 }
 
-/// A source line, or a pipe table spanning the given source lines (the read
-/// view re-aligns tables, so it classifies their re-rendered lines itself).
-pub(super) enum Block<'a> {
-    Line(&'a str, StyledLine),
-    Table(Range<usize>),
-}
-
-/// Classify every source line (split with `str::lines()`); one entry per line.
+/// Classify every source line; one entry per line.
 pub(crate) fn classify(lines: &[&str], accent: Color) -> Vec<StyledLine> {
-    let mut out = Vec::with_capacity(lines.len());
-    for block in blocks(lines, accent) {
-        match block {
-            Block::Line(_, line) => out.push(line),
-            Block::Table(range) => out.extend(classify_table(&lines[range], accent)),
-        }
-    }
-    out
-}
-
-/// The block structure: code fences, multiline quotes and alerts, citations,
-/// tables, and plain lines with inline markup.
-pub(super) fn blocks<'a>(source_lines: &[&'a str], accent: Color) -> Vec<Block<'a>> {
-    let mut out = Vec::new();
-    let mut in_code_block = false;
-    let mut in_quote = false;
-    let mut alert: Option<Alert> = None;
-    let mut prev_cite = false;
-    let line = |text: &'a str, runs, layout| Block::Line(text, StyledLine { runs, layout });
-
-    let mut idx = 0;
-    while idx < source_lines.len() {
-        let start = idx;
-        let line_text = source_lines[start];
-        let len = line_text.len();
-        idx += 1;
-        // Code fence / code block lines: no inline highlighting, no wrapping.
-        if crate::code_fence::is_fence(line_text) {
-            in_code_block = !in_code_block;
-            // Code ends a `>` quote: a `>` line after it starts a new one.
-            prev_cite = false;
-            out.push(line(
-                line_text,
-                vec![Run::text(0..len, FENCE)],
-                Layout::Verbatim,
-            ));
-            continue;
-        }
-        if in_code_block {
-            out.push(line(line_text, vec![Run::text(0..len, CODE)], Layout::Code));
-            continue;
-        }
-
-        if is_quote_fence(line_text) && (!in_quote || closes_quote(line_text)) {
-            let opening = !in_quote;
-            if opening {
-                alert = fence_alert(line_text);
-            }
-            let runs = quote_fence_runs(line_text, alert, opening);
-            out.push(line(line_text, runs, Layout::Verbatim));
-            in_quote = opening;
-            if !opening {
-                alert = None;
-            }
-            prev_cite = false;
-            continue;
-        }
-        if in_quote {
-            let style = Style::default()
-                .fg(quote_color(alert))
-                .add_modifier(Modifier::ITALIC);
-            let runs = vec![Run::text(0..len, style)];
-            out.push(line(line_text, runs, Layout::Wrap { indent: 0 }));
-            continue;
-        }
-
-        let trimmed = line_text.trim_start();
-        if let Some(marker_len) = citation_marker_len(trimmed) {
-            let first = !prev_cite;
-            if first {
-                alert = quote_alert(line_text);
-            }
-            prev_cite = true;
-            if let Some(alert) = alert {
-                let indent = len - trimmed.len();
-                let text_start = indent + marker_len;
-                let runs = alert_citation_runs(line_text, indent, text_start, alert, first);
-                let hanging = lead_width(line_text) + marker_len;
-                out.push(line(line_text, runs, Layout::Wrap { indent: hanging }));
-                continue;
-            }
-        } else {
-            prev_cite = false;
-            alert = None;
-        }
-
-        if is_table_line(line_text)
-            && let Some(rows) = table_block_len(&source_lines[start..])
-        {
-            out.push(Block::Table(start..start + rows));
-            idx = start + rows;
-            continue;
-        }
-
-        let layout = Layout::Wrap {
-            indent: detect_list_indent(line_text),
-        };
-        out.push(line(line_text, line_runs(line_text, accent), layout));
-    }
-    out
+    let tree = Tree::from_lines(lines);
+    (0..tree.row_count())
+        .map(|row| styled_line(&tree, row, accent))
+        .collect()
 }
 
 const FENCE: Style = Style::new().fg(Color::DarkGray);
 const CODE: Style = Style::new().fg(Color::Green);
+
+/// The runs of `row`, relative to its start, and its layout.
+pub(super) fn styled_line(tree: &Tree, row: usize, accent: Color) -> StyledLine {
+    let id = tree.row(row);
+    let len = tree.row_str(row).len();
+    let parent = tree.parent(id).expect("a line has a container");
+    let styled = |runs, layout| StyledLine { runs, layout };
+    let quote = quote_of(tree, id);
+    match tree.kind(id) {
+        Kind::Fence => styled(vec![Run::text(0..len, FENCE)], Layout::Verbatim),
+        Kind::CodeLine => styled(vec![Run::text(0..len, CODE)], Layout::Code),
+        Kind::QuoteFence => styled(quote_fence_runs(tree, id), Layout::Verbatim),
+        Kind::TableRow { .. } | Kind::DelimiterRow => {
+            styled(table_row_runs(tree, id), Layout::Verbatim)
+        }
+        // A `>>>` quote shows its lines as they are, in its color.
+        _ if let Some(alert) = quote => {
+            let style = Style::default()
+                .fg(quote_color(alert))
+                .add_modifier(Modifier::ITALIC);
+            styled(vec![Run::text(0..len, style)], Layout::Wrap { indent: 0 })
+        }
+        kind => {
+            let runs = match kind {
+                Kind::CitationLine { .. } => match tree.kind(parent) {
+                    Kind::Citation { alert: Some(alert) } => alert_citation_runs(tree, id, *alert),
+                    _ => citation_runs(tree, id),
+                },
+                Kind::Heading { .. } => heading_runs(tree, id, accent),
+                Kind::ListItem(_) => list_item_runs(tree, id, accent),
+                Kind::FootnoteStart => footnote_start_runs(tree, id),
+                _ => line_text_runs(tree, id),
+            };
+            // As the editor's soft wrap computes it, per line.
+            let indent = hanging_indent(tree.row_str(row));
+            styled(runs, Layout::Wrap { indent })
+        }
+    }
+}
+
+/// The alert (or `None`) of the `>>>` quote around a line, if there is one.
+fn quote_of(tree: &Tree, id: NodeId) -> Option<Option<Alert>> {
+    tree.ancestors(id).find_map(|a| match tree.kind(a) {
+        Kind::Quote { alert } => Some(*alert),
+        _ => None,
+    })
+}
 
 /// Quotes are yellow; alerts take their kind's color.
 fn quote_color(alert: Option<Alert>) -> Color {
     alert.map_or(Color::Yellow, Alert::tui_color)
 }
 
+/// `id`'s children as ranges relative to the start of its line.
+pub(super) fn local(tree: &Tree, id: NodeId) -> Range<usize> {
+    let start = tree.span(tree.row(tree.rows_of(id).start)).start;
+    let span = tree.span(id);
+    span.start - start..span.end - start
+}
+
+/// The child of `id` of the given kind.
+pub(super) fn child(tree: &Tree, id: NodeId, kind: &Kind) -> Option<NodeId> {
+    tree.children(id)
+        .iter()
+        .copied()
+        .find(|&c| tree.kind(c) == kind)
+}
+
+/// The indent (empty if none) and marker ranges of a line, relative to it.
+fn indent_and_marker(tree: &Tree, id: NodeId) -> (Range<usize>, Range<usize>) {
+    let line = local(tree, id);
+    let marker = child(tree, id, &Kind::Marker).map_or(line.start..line.start, |m| local(tree, m));
+    (line.start..marker.start, marker)
+}
+
 /// A `>>>` line in the quote's color; an opening `>>> [!kind]` has its tag
 /// drawn as the kind.
-fn quote_fence_runs(line: &str, alert: Option<Alert>, opening: bool) -> Vec<Run> {
-    let len = line.len();
+fn quote_fence_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
+    let alert = quote_of(tree, id).flatten();
     let color = Style::default().fg(quote_color(alert));
-    match alert.filter(|_| opening) {
-        Some(alert) => {
-            let tag = line.trim_start()[">>>".len()..].trim_start();
-            let lead = len - tag.len();
+    let line = local(tree, id);
+    match tree.children(id).iter().find_map(|&c| match tree.kind(c) {
+        Kind::AlertTag(alert) => Some((c, *alert)),
+        _ => None,
+    }) {
+        Some((tag, alert)) => {
+            let tag = local(tree, tag);
             vec![
-                Run::text(0..lead, color),
+                Run::text(line.start..tag.start, color),
                 Run::glyph(
-                    lead..len,
+                    tag,
                     color.add_modifier(Modifier::BOLD),
                     Glyph::AlertTag(alert),
                 ),
             ]
         }
-        None => vec![Run::text(0..len, color)],
+        None => vec![Run::text(line, color)],
     }
 }
 
-/// A `>` line of an alert: the indent blank, then the marker (up to
-/// `text_start`) and the text in the alert's color — on the first line the
-/// tag, drawn as the kind.
-fn alert_citation_runs(
-    line: &str,
-    indent: usize,
-    text_start: usize,
-    alert: Alert,
-    first: bool,
-) -> Vec<Run> {
+/// A `>` line of an alert: the indent blank, then the marker and the text in
+/// the alert's color — on the first line the tag, drawn as the kind.
+fn alert_citation_runs(tree: &Tree, id: NodeId, alert: Alert) -> Vec<Run> {
     let color = Style::default().fg(alert.tui_color());
-    let text = text_start..line.len();
+    let (indent, marker) = indent_and_marker(tree, id);
+    let text = marker.end..local(tree, id).end;
+    let title = tree
+        .children(id)
+        .iter()
+        .any(|&c| matches!(tree.kind(c), Kind::AlertTag(_)));
     vec![
-        Run::glyph(0..indent, Style::default(), Glyph::Blank),
-        Run::text(indent..text_start, color),
-        if first {
+        Run::glyph(indent, Style::default(), Glyph::Blank),
+        Run::text(marker, color),
+        if title {
             Run::glyph(
                 text,
                 color.add_modifier(Modifier::BOLD),
@@ -235,18 +205,58 @@ fn alert_citation_runs(
     ]
 }
 
-/// A pipe table's source lines: header, rule, body rows; plain lines when it
-/// does not parse.
-pub(crate) fn classify_table(block: &[&str], accent: Color) -> Vec<StyledLine> {
-    let owned: Vec<String> = block.iter().map(|l| l.to_string()).collect();
-    match Table::parse(&owned) {
-        Some(table) => table_rows(block, table.is_matrix(), accent),
-        None => block
-            .iter()
-            .map(|l| StyledLine {
-                runs: line_runs(l, accent),
-                layout: Layout::Verbatim,
-            })
-            .collect(),
+/// A `>` line of a plain quote: marker yellow, the text yellow italic.
+fn citation_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
+    let (indent, marker) = indent_and_marker(tree, id);
+    let quote = Style::default().fg(Color::Yellow);
+    let text = marker.end..local(tree, id).end;
+    let mut runs = Vec::new();
+    if !indent.is_empty() {
+        runs.push(Run::glyph(indent, Style::default(), Glyph::Blank));
+    }
+    runs.push(Run::text(marker, quote));
+    runs.push(Run::text(text, quote.add_modifier(Modifier::ITALIC)));
+    runs
+}
+
+fn heading_runs(tree: &Tree, id: NodeId, accent: Color) -> Vec<Run> {
+    let (_, marker) = indent_and_marker(tree, id);
+    let title = Style::default().fg(accent).add_modifier(Modifier::BOLD);
+    vec![
+        Run::text(marker.clone(), MARKER),
+        Run::text(marker.end..local(tree, id).end, title),
+    ]
+}
+
+fn list_item_runs(tree: &Tree, id: NodeId, accent: Color) -> Vec<Run> {
+    let (indent, marker) = indent_and_marker(tree, id);
+    let mut runs = vec![
+        Run::glyph(indent, Style::default(), Glyph::Blank),
+        Run::text(marker, Style::default().fg(accent)),
+    ];
+    runs.extend(line_text_runs(tree, id));
+    runs
+}
+
+/// A definition's marker (`[^label]:`, indent included) then its text.
+fn footnote_start_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
+    let (_, marker) = indent_and_marker(tree, id);
+    let mut runs = vec![Run::text(0..marker.end, footnote_style())];
+    runs.extend(line_text_runs(tree, id));
+    runs
+}
+
+/// The inline runs of a line's `Text` (a blank line: its whitespace).
+fn line_text_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
+    match child(tree, id, &Kind::Text) {
+        Some(text) => text_runs(tree, text),
+        None => {
+            let line = local(tree, id);
+            if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![Run::text(line, Style::default())]
+            }
+        }
     }
 }

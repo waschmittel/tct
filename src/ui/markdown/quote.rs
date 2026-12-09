@@ -1,5 +1,5 @@
 pub(crate) use crate::syntax::line::{
-    citation_marker_len, closes_quote, fence_alert, is_quote_fence, lead_width, quote_alert,
+    citation_marker_len, closes_quote, fence_alert, is_quote_fence, quote_alert,
 };
 
 /// Detect leading list-marker (bullet or numbered) or citation indent so wrapped
@@ -8,7 +8,10 @@ pub(crate) fn detect_list_indent(line: &str) -> usize {
     crate::syntax::line::hanging_indent(line)
 }
 
-/// Length of the list marker (`- `, `* `, `12. `) that `trimmed` starts with.
-pub(super) fn list_marker_len(trimmed: &str) -> Option<usize> {
-    crate::syntax::line::list_marker(trimmed).map(|(_, len)| len)
+/// Number of lines of the pipe table starting at the first line (header,
+/// delimiter row, body rows), or `None` when no table starts there.
+pub(crate) fn table_block_len(lines: &[&str]) -> Option<usize> {
+    use crate::syntax::table::{delimiter_aligns, is_table_line};
+    lines.get(1).filter(|l| delimiter_aligns(l).is_some())?;
+    Some(lines.iter().take_while(|l| is_table_line(l)).count())
 }

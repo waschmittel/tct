@@ -9,7 +9,7 @@ fn render(text: &str, accent: Color, width: usize) -> Rendered {
 
 /// The read view's spans for a single plain line.
 fn highlight_line(line: &str, accent: Color) -> Vec<Span<'static>> {
-    spans(line, &line_runs(line, accent))
+    spans(line, &classify(&[line], accent)[0].runs)
 }
 
 fn line_text(line: &Line<'_>) -> String {
@@ -105,10 +105,16 @@ fn pipes_in_code_blocks_are_left_alone() {
 
 #[test]
 fn widest_table_line_measures_display_width() {
-    assert_eq!(widest_table_line(["text", "| 日本 | b |", "| a |"]), 12);
-    assert_eq!(widest_table_line(["no table"]), 0);
+    assert_eq!(widest_table_line("text\n| 日本 | b |\n|-|-|\n| a |"), 12);
+    assert_eq!(widest_table_line("no table"), 0);
+    // Only tables count: not pipe lines in code or without a delimiter row.
+    assert_eq!(
+        widest_table_line("```\n| a wide line in code |\n|-|\n```"),
+        0
+    );
+    assert_eq!(widest_table_line("| no | delimiter row |\n| x |"), 0);
     // Measured as drawn: tabs expanded (`crate::tabs`).
-    assert_eq!(widest_table_line(["| a\t| b |"]), 9); // not 8: the tab takes a column
+    assert_eq!(widest_table_line("| a\t| b |\n|-|-|"), 9); // not 8: the tab takes a column
 }
 
 #[test]
@@ -630,6 +636,19 @@ fn classify_styles_table_source_lines_in_place() {
     let glyphs: Vec<Glyph> = styled[2].runs.iter().map(|r| r.glyph).collect();
     assert_eq!(glyphs.first(), Some(&Glyph::Blank));
     assert_eq!(glyphs.last(), Some(&Glyph::Blank));
+}
+
+#[test]
+fn inline_markup_stays_inside_its_table_cell() {
+    // Cells are parsed on their own, as the PDF reads them.
+    let lines = ["| h | i | j |", "|---|---|---|", "| **a | b** | `c | d` |"];
+    let styled = classify(&lines, Color::Cyan);
+    let row = &styled[2].runs;
+    assert!(
+        row.iter()
+            .all(|r| r.style.add_modifier.is_empty() && r.style.bg.is_none()),
+        "no bold, no code span: {row:?}"
+    );
 }
 
 #[test]

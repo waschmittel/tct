@@ -98,7 +98,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
 fn popup_rect(area: Rect, description: &str) -> Rect {
     let frame_w = 2 * PAD + 2;
     let max_width = markdown::WRAP_WIDTH as u16 + frame_w;
-    let table_width = u16::try_from(markdown::widest_table_line(description.lines()))
+    let table_width = u16::try_from(markdown::widest_table_line(description))
         .unwrap_or(u16::MAX)
         .saturating_add(frame_w);
     let screen_max = area.width.saturating_sub(2);
