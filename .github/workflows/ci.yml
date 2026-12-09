@@ -1,5 +1,6 @@
 name: CI
 
+# The gates of AGENTS.md "Build & Test", plus a RustSec audit.
 on:
   push:
     branches: [main]
@@ -11,9 +12,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR supersedes a running check; main keeps every run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fmt:
     name: Formatting
+    # Toolchain, Cargo.lock and vendor/ are pinned: only the audit can change without a commit.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,6 +33,69 @@ jobs:
       # No --all: that would also format the vendored fork (vendor/).
       - name: cargo fmt --check
         run: cargo fmt --check
+
+  test:
+    name: Build, clippy, tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      # Zero warnings; for clippy this also enforces clippy.toml's disallowed-methods (ADR-0034).
+      # Registry deps are exempt (cargo caps their lints); the vendored fork is not.
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Minimal + clippy, selected via env: syncing rust-toolchain.toml's components
+      # conflicted with the runner's preinstalled clippy (see release.yml).
+      - name: Install Rust toolchain
+        run: |
+          v=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$v" --profile minimal --component clippy
+          echo "RUSTUP_TOOLCHAIN=$v" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: cargo build
+        run: cargo build
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets
+
+      # tests/git.rs needs git (preinstalled); .cargo/config.toml pins TZ=UTC for the example PDFs.
+      - name: cargo test
+        run: cargo test -- --test-threads=1
+
+  vendor:
+    name: Vendored tui-textarea-2
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The check builds in a temp dir, outside rust-toolchain.toml's reach: select it via env.
+      - name: Install Rust toolchain
+        run: |
+          v=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$v" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$v" >> "$GITHUB_ENV"
+
+      # vendor/ == upstream (downloaded from crates.io) + patch, and the fork's own tests pass.
+      - name: scripts/vendor-textarea.sh check
+        run: scripts/vendor-textarea.sh check
+
+  js:
+    name: JavaScript tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # Dependency-free: the PWA's PDF wire format (pinned against src/export/web.rs) and
+      # the website overflow invariant (ADR-0024; pages.yml only runs it on main).
+      - name: node --test
+        run: node --test docker/pwa/tct-pwa.test.js site/layout.test.mjs
 
   # Known-vulnerable dependencies (RustSec advisory database).
   audit:
