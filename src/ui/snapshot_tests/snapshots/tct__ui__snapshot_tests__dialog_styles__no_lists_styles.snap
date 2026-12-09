@@ -1,0 +1,20 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Can't add a card ────────────────────────────────┐
+    └ 0..52 fg:Red
+│This board has no lists yet.                      │
+    └ 0..29 fg:Red | 51..52 fg:Red
+│                                                  │
+    └ 0..1 fg:Red | 51..52 fg:Red
+│Cards live in lists. Create a list first,         │
+    └ 0..1 fg:Red | 51..52 fg:Red
+│then add cards to it.                             │
+    └ 0..1 fg:Red | 51..52 fg:Red
+│                                                  │
+    └ 0..1 fg:Red | 51..52 fg:Red
+│ N  Create a list     Esc  Close                  │
+    └ 0..1 fg:Red | 1..4 fg:Black bg:Green | 22..27 fg:Black bg:Gray | 51..52 fg:Red
+└──────────────────────────────────────────────────┘
+    └ 0..52 fg:Red

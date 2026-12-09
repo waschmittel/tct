@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Delete Label ──────────────────────────────────┐
+    └ 0..50 fg:Red
+│Delete 'bug' from all cards?                    │
+    └ 0..1 fg:Red | 1..29 fg:White | 49..50 fg:Red
+│                                                │
+    └ 0..1 fg:Red | 49..50 fg:Red
+│ y  Yes     n  No                               │
+    └ 0..1 fg:Red | 1..4 fg:Black bg:Red | 12..15 fg:Black bg:Green | 49..50 fg:Red
+│                                                │
+    └ 0..1 fg:Red | 49..50 fg:Red
+└────────────────────────────────────────────────┘
+    └ 0..50 fg:Red

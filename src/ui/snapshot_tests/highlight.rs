@@ -4,10 +4,9 @@
 //! the card popup with its style runs per row (colors are invisible in text).
 
 use super::*;
-use crate::term_caps::{ColorSupport, TermCaps};
+use crate::term_caps::TermCaps;
 use crate::test_support::MARKDOWN_VARIANTS;
 use ratatui::buffer::Buffer;
-use ratatui::style::Color;
 
 /// Tall enough for `MARKDOWN_VARIANTS` without scrolling.
 const TALL: u16 = 120;
@@ -72,34 +71,6 @@ fn editor_with(description: &str, caps: TermCaps) -> App {
     app
 }
 
-fn ansi256() -> TermCaps {
-    TermCaps {
-        color: ColorSupport::Ansi256,
-        ..TermCaps::full()
-    }
-}
-
-/// Every color inside the popup is one the tier can show.
-fn assert_popup_colors(buffer: &Buffer, allowed: impl Fn(Color) -> bool) {
-    let area = popup_area(buffer);
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            let c = &buffer[(x, y)];
-            for color in [c.fg, c.bg] {
-                assert!(allowed(color), "{color:?} at ({x}, {y})");
-            }
-        }
-    }
-}
-
-fn ansi16(color: Color) -> bool {
-    !matches!(color, Color::Rgb(..) | Color::Indexed(_))
-}
-
-fn no_rgb(color: Color) -> bool {
-    !matches!(color, Color::Rgb(..))
-}
-
 // --- Editor ---
 
 #[test]
@@ -118,7 +89,7 @@ fn editor_variants_256() {
     with_temp_dir(|| {
         let app = editor_with(MARKDOWN_VARIANTS, ansi256());
         let buffer = render_to_buffer_sized(&app, WIDTH, TALL);
-        assert_popup_colors(&buffer, no_rgb);
+        assert_colors_in(&buffer, popup_area(&buffer), no_rgb);
         assert_screen("editor_variants_256", &buffer);
     });
 }
@@ -128,7 +99,7 @@ fn editor_variants_linux_tty() {
     with_temp_dir(|| {
         let app = editor_with(MARKDOWN_VARIANTS, TermCaps::linux_tty());
         let buffer = render_to_buffer_sized(&app, WIDTH, TALL);
-        assert_popup_colors(&buffer, ansi16);
+        assert_colors_in(&buffer, popup_area(&buffer), ansi16);
         assert_screen("editor_variants_linux_tty", &buffer);
     });
 }
@@ -225,7 +196,7 @@ fn read_view_variants_256() {
     with_temp_dir(|| {
         let app = app_with(MARKDOWN_VARIANTS, ansi256());
         let buffer = render_to_buffer_sized(&app, WIDTH, TALL);
-        assert_popup_colors(&buffer, no_rgb);
+        assert_colors_in(&buffer, popup_area(&buffer), no_rgb);
         assert_screen("read_view_variants_256", &buffer);
     });
 }
@@ -235,7 +206,7 @@ fn read_view_variants_linux_tty() {
     with_temp_dir(|| {
         let app = app_with(MARKDOWN_VARIANTS, TermCaps::linux_tty());
         let buffer = render_to_buffer_sized(&app, WIDTH, TALL);
-        assert_popup_colors(&buffer, ansi16);
+        assert_colors_in(&buffer, popup_area(&buffer), ansi16);
         assert_screen("read_view_variants_linux_tty", &buffer);
     });
 }

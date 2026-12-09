@@ -1,0 +1,56 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ History — Fix login flow ────────────────────────────────────────────────────────────────────┐
+    └ 0..96 fg:Indexed(159)
+│» YYYY-MM-DD HH:MM Edit description      │ At      YYYY-MM-DD HH:MM:SS                        │
+    └ 0..1 fg:Indexed(159) | 1..36 fg:Indexed(159) BOLD | 44..52 fg:DarkGray | 95..96 fg:Indexed(159)
+│  YYYY-MM-DD HH:MM Assign label 'bug'    │ Field   Description                                │
+    └ 0..1 fg:Indexed(159) | 44..52 fg:DarkGray | 95..96 fg:Indexed(159)
+│  YYYY-MM-DD HH:MM Edit title            │ Action  Edit description                           │
+    └ 0..1 fg:Indexed(159) | 44..52 fg:DarkGray | 95..96 fg:Indexed(159)
+│  YYYY-MM-DD HH:MM Created               │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │ - Token expires.                                   │
+    └ 0..1 fg:Indexed(159) | 44..60 fg:Red | 95..96 fg:Indexed(159)
+│                                         │ + Token expires too early.                         │
+    └ 0..1 fg:Indexed(159) | 44..70 fg:Green | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 44..46 fg:DarkGray | 95..96 fg:Indexed(159)
+│                                         │   - check refresh                                  │
+    └ 0..1 fg:Indexed(159) | 44..61 fg:DarkGray | 95..96 fg:Indexed(159)
+│                                         │ + - add test                                       │
+    └ 0..1 fg:Indexed(159) | 44..56 fg:Green | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+│                                         │                                                    │
+    └ 0..1 fg:Indexed(159) | 95..96 fg:Indexed(159)
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+    └ 0..96 fg:Indexed(159)

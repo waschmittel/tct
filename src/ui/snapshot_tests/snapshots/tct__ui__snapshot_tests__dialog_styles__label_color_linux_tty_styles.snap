@@ -1,0 +1,22 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Label Color ─────────────────────────────────┐
+    └ 0..48 fg:LightCyan
+│» Hue        ████████████████████████  354°   │
+    └ 0..1 fg:LightCyan | 1..14 fg:LightCyan BOLD | 14..38 fg:LightCyan | 38..44 fg:DarkGray | 47..48 fg:LightCyan
+│  Saturation ████████████████████████  100%   │
+    └ 0..1 fg:LightCyan | 1..14 fg:White | 14..38 fg:LightCyan | 38..44 fg:DarkGray | 47..48 fg:LightCyan
+│  Lightness  ████████████████████░░░░   85%   │
+    └ 0..1 fg:LightCyan | 1..14 fg:White | 14..38 fg:LightCyan | 38..44 fg:DarkGray | 47..48 fg:LightCyan
+│                                              │
+    └ 0..1 fg:LightCyan | 47..48 fg:LightCyan
+│  Preview                             #FFB3BA │
+    └ 0..1 fg:LightCyan | 1..13 fg:White | 13..37 bg:Gray | 37..46 fg:DarkGray | 47..48 fg:LightCyan
+│                                              │
+    └ 0..1 fg:LightCyan | 47..48 fg:LightCyan
+│                                              │
+    └ 0..1 fg:LightCyan | 47..48 fg:LightCyan
+└──────────────────────────────────────────────┘
+    └ 0..48 fg:LightCyan

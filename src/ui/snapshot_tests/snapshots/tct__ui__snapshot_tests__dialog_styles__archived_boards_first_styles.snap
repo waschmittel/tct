@@ -1,0 +1,20 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Archived Boards ───────────────────────────────────┐
+    └ 0..54 fg:Yellow
+│» Old one                                           │
+    └ 0..1 fg:Yellow | 1..10 fg:Rgb(230, 199, 168) BOLD | 53..54 fg:Yellow
+│  Old three                                         │
+    └ 0..1 fg:Yellow | 1..12 fg:Rgb(230, 168, 230) | 53..54 fg:Yellow
+│  Old two                                           │
+    └ 0..1 fg:Yellow | 1..10 fg:Rgb(168, 230, 168) | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+└────────────────────────────────────────────────────┘
+    └ 0..54 fg:Yellow

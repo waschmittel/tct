@@ -1,0 +1,24 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Board Configuration ─────────────────────────┐
+    └ 0..48 fg:Cyan
+│  Hue        ████████████░░░░░░░░░░░░  180°   │
+    └ 0..1 fg:Cyan | 1..14 fg:White | 14..38 fg:Cyan | 38..44 fg:DarkGray | 47..48 fg:Cyan
+│» Saturation █████████████████░░░░░░░   70%   │
+    └ 0..1 fg:Cyan | 1..14 fg:Cyan BOLD | 14..38 fg:Cyan | 38..44 fg:DarkGray | 47..48 fg:Cyan
+│  Lightness  ███████████████████░░░░░   80%   │
+    └ 0..1 fg:Cyan | 1..14 fg:White | 14..38 fg:Cyan | 38..44 fg:DarkGray | 47..48 fg:Cyan
+│                                              │
+    └ 0..1 fg:Cyan | 47..48 fg:Cyan
+│  Preview                             #AAF0F0 │
+    └ 0..1 fg:Cyan | 1..13 fg:White | 13..37 bg:Rgb(170, 240, 240) | 37..46 fg:DarkGray | 47..48 fg:Cyan
+│                                              │
+    └ 0..1 fg:Cyan | 47..48 fg:Cyan
+│  New items  ○ Top    ● Bottom                │
+    └ 0..1 fg:Cyan | 1..14 fg:White | 14..19 fg:DarkGray | 23..31 fg:White BOLD | 47..48 fg:Cyan
+│                                              │
+    └ 0..1 fg:Cyan | 47..48 fg:Cyan
+└──────────────────────────────────────────────┘
+    └ 0..48 fg:Cyan

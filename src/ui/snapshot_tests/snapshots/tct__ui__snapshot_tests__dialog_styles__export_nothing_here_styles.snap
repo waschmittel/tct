@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Export PDF (mono) — Fix login flow ──────────────────────────────────┐
+    └ 0..72 fg:Rgb(170, 240, 240)
+│./zzz                                                                 │
+    └ 0..1 fg:Rgb(170, 240, 240) | 71..72 fg:Rgb(170, 240, 240)
+│──────────────────────────────────────────────────────────────────────│
+    └ 0..1 fg:Rgb(170, 240, 240) | 1..71 fg:DarkGray | 71..72 fg:Rgb(170, 240, 240)
+│  (nothing here)                                                      │
+    └ 0..1 fg:Rgb(170, 240, 240) | 1..17 fg:DarkGray | 71..72 fg:Rgb(170, 240, 240)
+│                                                                      │
+    └ 0..1 fg:Rgb(170, 240, 240) | 71..72 fg:Rgb(170, 240, 240)
+└───────────────────────────────────────── Language: English (default) ┘
+    └ 0..72 fg:Rgb(170, 240, 240)

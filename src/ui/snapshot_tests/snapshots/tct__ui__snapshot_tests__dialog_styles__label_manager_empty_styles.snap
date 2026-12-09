@@ -1,0 +1,20 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Label Manager ───────────────────────┐
+    └ 0..40 fg:Yellow
+│No labels.                            │
+    └ 0..1 fg:Yellow | 1..11 fg:DarkGray | 39..40 fg:Yellow
+│                                      │
+    └ 0..1 fg:Yellow | 39..40 fg:Yellow
+│                                      │
+    └ 0..1 fg:Yellow | 39..40 fg:Yellow
+│                                      │
+    └ 0..1 fg:Yellow | 39..40 fg:Yellow
+│                                      │
+    └ 0..1 fg:Yellow | 39..40 fg:Yellow
+│                                      │
+    └ 0..1 fg:Yellow | 39..40 fg:Yellow
+└──────────────────────────────────────┘
+    └ 0..40 fg:Yellow

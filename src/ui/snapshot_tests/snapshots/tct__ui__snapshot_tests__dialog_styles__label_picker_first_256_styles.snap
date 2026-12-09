@@ -1,0 +1,24 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Labels ──────────────────────────┐
+    └ 0..36 fg:Indexed(159)
+│» ● bug                           │
+    └ 0..1 fg:Indexed(159) | 1..3 fg:White BOLD | 3..8 fg:Indexed(217) BOLD | 35..36 fg:Indexed(159)
+│  ○ feature                       │
+    └ 0..1 fg:Indexed(159) | 1..12 fg:Indexed(157) | 35..36 fg:Indexed(159)
+│  ○ docs                          │
+    └ 0..1 fg:Indexed(159) | 1..9 fg:Indexed(153) | 35..36 fg:Indexed(159)
+│  ● urgent                        │
+    └ 0..1 fg:Indexed(159) | 1..11 fg:Indexed(229) | 35..36 fg:Indexed(159)
+│                                  │
+    └ 0..1 fg:Indexed(159) | 35..36 fg:Indexed(159)
+│                                  │
+    └ 0..1 fg:Indexed(159) | 35..36 fg:Indexed(159)
+│                                  │
+    └ 0..1 fg:Indexed(159) | 35..36 fg:Indexed(159)
+│                                  │
+    └ 0..1 fg:Indexed(159) | 35..36 fg:Indexed(159)
+└──────────────────────────────────┘
+    └ 0..36 fg:Indexed(159)

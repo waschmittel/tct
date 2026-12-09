@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Archived Cards ────────────────────────────────┐
+    └ 0..50 fg:Yellow
+│» Redesign dashboard (YYYY-MM-DD)               │
+    └ 0..1 fg:Yellow | 1..34 fg:Rgb(170, 240, 240) BOLD | 49..50 fg:Yellow
+│  Fix login flow (YYYY-MM-DD)                   │
+    └ 0..1 fg:Yellow | 49..50 fg:Yellow
+│                                                │
+    └ 0..1 fg:Yellow | 49..50 fg:Yellow
+│                                                │
+    └ 0..1 fg:Yellow | 49..50 fg:Yellow
+└────────────────────────────────────────────────┘
+    └ 0..50 fg:Yellow

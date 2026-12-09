@@ -5,8 +5,8 @@
 //! Review changed snapshots with `cargo insta review` (or set
 //! `INSTA_UPDATE=always` and inspect the diff).
 //!
-//! Fixture rules: no due dates (rendered relative to today) and no history
-//! dialogs (timestamps) — both would churn snapshots.
+//! Fixture rules: no due dates (rendered relative to today); history
+//! timestamps are masked (`timestamp_re`, `dialog_styles::mask_stamps`).
 
 use crate::app::{App, AppMode};
 use crate::model::card::{Card, ChecklistItem};
@@ -20,6 +20,7 @@ use ratatui::backend::TestBackend;
 
 mod board;
 mod detail;
+mod dialog_styles;
 mod dialogs;
 mod editor;
 mod help;
@@ -130,6 +131,12 @@ fn style_runs(styles: &[CellStyle]) -> Vec<String> {
 /// The card detail popup (read view or editor) of the demo card "Fix login
 /// flow": from the `┌` of its title row to the `┘` below.
 fn popup_area(buffer: &ratatui::buffer::Buffer) -> ratatui::layout::Rect {
+    popup_titled(buffer, " Fix login flow")
+}
+
+/// The popup whose top border starts with `┌` + `title`: from that `┌` to
+/// the `┘` below the `┐` that ends the row.
+fn popup_titled(buffer: &ratatui::buffer::Buffer, title: &str) -> ratatui::layout::Rect {
     let rows: Vec<Vec<&str>> = (0..buffer.area.height)
         .map(|y| {
             (0..buffer.area.width)
@@ -137,16 +144,13 @@ fn popup_area(buffer: &ratatui::buffer::Buffer) -> ratatui::layout::Rect {
                 .collect()
         })
         .collect();
-    const TITLE: [&str; 3] = ["┌", " ", "F"]; // "┌ Fix login flow"
     let (top, left) = (0..rows.len())
         .find_map(|y| {
-            let x = rows[y].windows(3).position(|w| w == TITLE)?;
-            rows[y]
-                .concat()
-                .contains("┌ Fix login flow")
-                .then_some((y, x))
+            let x = (0..rows[y].len())
+                .find(|&x| rows[y][x] == "┌" && rows[y][x + 1..].concat().starts_with(title))?;
+            Some((y, x))
         })
-        .expect("card detail popup title");
+        .unwrap_or_else(|| panic!("no popup titled {title:?}"));
     let right = (left..rows[top].len())
         .find(|&x| rows[top][x] == "┐")
         .unwrap();
@@ -157,6 +161,38 @@ fn popup_area(buffer: &ratatui::buffer::Buffer) -> ratatui::layout::Rect {
         (right - left + 1) as u16,
         (bottom - top + 1) as u16,
     )
+}
+
+/// Every color inside `area` is one the tier can show.
+fn assert_colors_in(
+    buffer: &ratatui::buffer::Buffer,
+    area: ratatui::layout::Rect,
+    allowed: impl Fn(ratatui::style::Color) -> bool,
+) {
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let c = &buffer[(x, y)];
+            for color in [c.fg, c.bg] {
+                assert!(allowed(color), "{color:?} at ({x}, {y})");
+            }
+        }
+    }
+}
+
+fn ansi256() -> crate::term_caps::TermCaps {
+    crate::term_caps::TermCaps {
+        color: crate::term_caps::ColorSupport::Ansi256,
+        ..crate::term_caps::TermCaps::full()
+    }
+}
+
+fn ansi16(color: ratatui::style::Color) -> bool {
+    use ratatui::style::Color;
+    !matches!(color, Color::Rgb(..) | Color::Indexed(_))
+}
+
+fn no_rgb(color: ratatui::style::Color) -> bool {
+    !matches!(color, ratatui::style::Color::Rgb(..))
 }
 
 fn render_to_buffer(app: &App) -> ratatui::buffer::Buffer {

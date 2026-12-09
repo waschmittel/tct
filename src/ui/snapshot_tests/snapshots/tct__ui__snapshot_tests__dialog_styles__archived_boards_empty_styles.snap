@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Archived Boards ───────────────────────────────────┐
+    └ 0..54 fg:Yellow
+│No archived boards                                  │
+    └ 0..1 fg:Yellow | 1..19 fg:DarkGray | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+│                                                    │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
+└────────────────────────────────────────────────────┘
+    └ 0..54 fg:Yellow

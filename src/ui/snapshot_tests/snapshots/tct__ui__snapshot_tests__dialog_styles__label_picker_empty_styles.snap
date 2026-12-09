@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Labels ──────────────────────────┐
+    └ 0..36 fg:Rgb(170, 240, 240)
+│No labels.                        │
+    └ 0..1 fg:Rgb(170, 240, 240) | 1..11 fg:DarkGray | 35..36 fg:Rgb(170, 240, 240)
+│                                  │
+    └ 0..1 fg:Rgb(170, 240, 240) | 35..36 fg:Rgb(170, 240, 240)
+│                                  │
+    └ 0..1 fg:Rgb(170, 240, 240) | 35..36 fg:Rgb(170, 240, 240)
+│                                  │
+    └ 0..1 fg:Rgb(170, 240, 240) | 35..36 fg:Rgb(170, 240, 240)
+└──────────────────────────────────┘
+    └ 0..36 fg:Rgb(170, 240, 240)

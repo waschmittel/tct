@@ -1,0 +1,24 @@
+---
+source: src/ui/snapshot_tests/dialog_styles.rs
+expression: "mask_stamps(&styled_region(&buffer, area))"
+---
+┌ Export PDF (mono) — Fix login flow ──────────────────────────────────┐
+    └ 0..72 fg:Indexed(159)
+│./fix-login-flow.pdf                                                  │
+    └ 0..1 fg:Indexed(159) | 3..21 fg:DarkGray | 71..72 fg:Indexed(159)
+│──────────────────────────────────────────────────────────────────────│
+    └ 0..1 fg:Indexed(159) | 1..71 fg:DarkGray | 71..72 fg:Indexed(159)
+│» ../                                                                 │
+    └ 0..1 fg:Indexed(159) | 1..3 fg:White BOLD | 3..6 fg:Indexed(159) BOLD | 71..72 fg:Indexed(159)
+│  archive/                                                            │
+    └ 0..11 fg:Indexed(159) | 71..72 fg:Indexed(159)
+│  notes/                                                              │
+    └ 0..9 fg:Indexed(159) | 71..72 fg:Indexed(159)
+│  report.pdf                                                          │
+    └ 0..1 fg:Indexed(159) | 71..72 fg:Indexed(159)
+│  summary.pdf                                                         │
+    └ 0..1 fg:Indexed(159) | 71..72 fg:Indexed(159)
+│                                                                      │
+    └ 0..1 fg:Indexed(159) | 71..72 fg:Indexed(159)
+└───────────────────────────────────────── Language: English (default) ┘
+    └ 0..72 fg:Indexed(159)
