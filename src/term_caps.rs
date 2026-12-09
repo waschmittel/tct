@@ -20,8 +20,9 @@ pub enum ColorSupport {
     /// don't advertise truecolor via `COLORTERM`).
     Ansi256,
     /// Everything is quantized to the 16 ANSI colors (Linux console — the
-    /// kernel VT maps richer SGR sequences to its 16-color palette itself,
-    /// collapsing pastels to white and dark backgrounds to black).
+    /// kernel VT would map richer SGR sequences to its 16-color palette
+    /// itself, collapsing pastels to white and dark backgrounds to black).
+    /// Chromatic colors keep their hue (`nearest_ansi16`).
     Ansi16,
 }
 
@@ -168,12 +169,56 @@ fn dist2(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
+/// Below this chroma (max − min channel) a color counts as gray.
+const MIN_CHROMA: u8 = 32;
+
+/// Hue families of the console palette: anchor hue, dark and light member.
+/// VGA "yellow" is brown (170,85,0), which makes it the orange; purple and
+/// pink get their own anchors so that labels of those hues stay apart.
+const HUE_FAMILIES: [(f64, Color, Color); 8] = [
+    (0.0, Color::Red, Color::LightRed),
+    (30.0, Color::Yellow, Color::Yellow),
+    (60.0, Color::Yellow, Color::LightYellow),
+    (120.0, Color::Green, Color::LightGreen),
+    (180.0, Color::Cyan, Color::LightCyan),
+    (225.0, Color::Blue, Color::LightBlue),
+    (270.0, Color::Blue, Color::Magenta),
+    (325.0, Color::Magenta, Color::LightMagenta),
+];
+
+/// The 16-color stand-in for an RGB color. Nearest RGB alone would put
+/// every pastel (light, low chroma) on Gray or White, so labels and board
+/// accents could no longer be told apart by color: a chromatic color picks
+/// its hue family first and only then the nearer of the family's dark and
+/// light member. Grays stay on the gray ramp.
 fn nearest_ansi16(r: u8, g: u8, b: u8) -> Color {
+    let nearest = |candidates: &[Color]| {
+        *candidates
+            .iter()
+            .min_by_key(|c| dist2((r, g, b), ansi16_rgb(**c)))
+            .unwrap()
+    };
+    if r.max(g).max(b) - r.min(g).min(b) < MIN_CHROMA {
+        return nearest(&[Color::Black, Color::DarkGray, Color::Gray, Color::White]);
+    }
+    let (hue, _, _) = crate::model::label::rgb_to_hsl(r, g, b);
+    let hue_dist = |anchor: f64| {
+        let d = (hue - anchor).abs();
+        d.min(360.0 - d)
+    };
+    let &(_, dark, light) = HUE_FAMILIES
+        .iter()
+        .min_by(|a, b| hue_dist(a.0).total_cmp(&hue_dist(b.0)))
+        .unwrap();
+    nearest(&[dark, light])
+}
+
+fn ansi16_rgb(color: Color) -> (u8, u8, u8) {
     ANSI16
         .iter()
-        .min_by_key(|(_, rgb)| dist2((r, g, b), *rgb))
-        .map(|(c, _)| *c)
-        .unwrap()
+        .find(|(c, _)| *c == color)
+        .map(|(_, rgb)| *rgb)
+        .expect("one of the 16 ANSI colors")
 }
 
 /// First index of the xterm 6×6×6 color cube (indices 16–231).
@@ -273,6 +318,84 @@ mod tests {
         assert_eq!(nearest_ansi16(255, 85, 85), Color::LightRed);
         assert_eq!(nearest_ansi16(200, 0, 10), Color::Red);
         assert_eq!(nearest_ansi16(250, 250, 250), Color::White);
+    }
+
+    /// Every palette entry maps onto itself.
+    #[test]
+    fn ansi16_palette_round_trips() {
+        for (color, (r, g, b)) in ANSI16 {
+            assert_eq!(nearest_ansi16(r, g, b), color, "({r}, {g}, {b})");
+        }
+    }
+
+    /// Near-grays stay gray, light or dark: no tint is invented.
+    #[test]
+    fn ansi16_grays_stay_gray() {
+        let grays = [Color::Black, Color::DarkGray, Color::Gray, Color::White];
+        for (r, g, b) in [(40, 40, 40), (40, 40, 55), (120, 128, 124), (200, 200, 210)] {
+            let c = nearest_ansi16(r, g, b);
+            assert!(grays.contains(&c), "({r}, {g}, {b}) -> {c:?}");
+        }
+        assert_eq!(nearest_ansi16(40, 40, 40), Color::Black);
+        assert_eq!(nearest_ansi16(235, 235, 240), Color::White);
+    }
+
+    /// Pastel labels and accents keep a chromatic color of their hue, and
+    /// different named pastels stay different.
+    #[test]
+    fn ansi16_named_pastels_stay_distinct() {
+        use crate::model::label::LabelColor::*;
+        let expected = [
+            (Red, Color::LightRed),
+            (Orange, Color::Yellow),
+            (Yellow, Color::LightYellow),
+            (Green, Color::LightGreen),
+            (Blue, Color::LightBlue),
+            (Purple, Color::Magenta),
+            (Pink, Color::LightMagenta),
+            (Cyan, Color::LightCyan),
+        ];
+        for (pastel, ansi) in expected {
+            let (r, g, b) = pastel.to_rgb();
+            assert_eq!(nearest_ansi16(r, g, b), ansi, "{pastel:?}");
+        }
+    }
+
+    /// The first eight generated pastels (each kept apart from the ones
+    /// before, as for new labels and boards) map to eight different colors.
+    #[test]
+    fn ansi16_generated_pastels_stay_distinct() {
+        use crate::model::label::LabelColor;
+        let mut pastels: Vec<LabelColor> = Vec::new();
+        let mut ansi = Vec::new();
+        for _ in 0..8 {
+            let pastel = LabelColor::generate_pastel(&pastels);
+            let (r, g, b) = pastel.to_rgb();
+            let c = nearest_ansi16(r, g, b);
+            assert!(!ansi.contains(&c), "{pastel:?} -> {c:?} after {ansi:?}");
+            pastels.push(pastel);
+            ansi.push(c);
+        }
+    }
+
+    /// The five alert colors (GitHub dark theme) stay five colors.
+    #[test]
+    fn ansi16_alert_colors_stay_distinct() {
+        use crate::alert::Alert;
+        let kinds = [
+            Alert::Note,
+            Alert::Tip,
+            Alert::Important,
+            Alert::Caution,
+            Alert::Warning,
+        ];
+        let ansi: Vec<Color> = kinds
+            .iter()
+            .map(|k| TermCaps::linux_tty().adapt_color(k.tui_color()))
+            .collect();
+        for (i, c) in ansi.iter().enumerate() {
+            assert!(!ansi[..i].contains(c), "{ansi:?}");
+        }
     }
 
     /// The selection highlight must never collapse into the plain black

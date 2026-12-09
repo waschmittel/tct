@@ -59,9 +59,9 @@ expression: "styled_region(buffer, popup_area(buffer))"
 │                                                                              │
     └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
 │ > [!important]                                                               │
-    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..16 fg:LightBlue BOLD | 16..77 fg:White | 79..80 fg:LightCyan
+    └ 0..1 fg:LightCyan | 2..4 fg:Magenta | 4..16 fg:Magenta BOLD | 16..77 fg:White | 79..80 fg:LightCyan
 │ > important body                                                             │
-    └ 0..1 fg:LightCyan | 2..4 fg:LightBlue | 4..18 fg:LightBlue ITALIC | 18..77 fg:White | 79..80 fg:LightCyan
+    └ 0..1 fg:LightCyan | 2..4 fg:Magenta | 4..18 fg:Magenta ITALIC | 18..77 fg:White | 79..80 fg:LightCyan
 │                                                                              │
     └ 0..1 fg:LightCyan | 2..77 fg:White | 79..80 fg:LightCyan
 │ > [!caution]                                                                 │

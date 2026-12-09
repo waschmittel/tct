@@ -61,9 +61,9 @@ expression: "styled_region(buffer, popup_area(buffer))"
 │                                                                              │
     └ 0..1 fg:LightCyan | 79..80 fg:LightCyan
 │  > IMPORTANT                                                                 │
-    └ 0..1 fg:LightCyan | 3..5 fg:LightBlue | 5..17 fg:LightBlue BOLD | 79..80 fg:LightCyan
+    └ 0..1 fg:LightCyan | 3..5 fg:Magenta | 5..17 fg:Magenta BOLD | 79..80 fg:LightCyan
 │  > important body                                                            │
-    └ 0..1 fg:LightCyan | 3..5 fg:LightBlue | 5..19 fg:LightBlue ITALIC | 79..80 fg:LightCyan
+    └ 0..1 fg:LightCyan | 3..5 fg:Magenta | 5..19 fg:Magenta ITALIC | 79..80 fg:LightCyan
 │                                                                              │
     └ 0..1 fg:LightCyan | 79..80 fg:LightCyan
 │  > CAUTION                                                                   │
@@ -159,7 +159,7 @@ expression: "styled_region(buffer, popup_area(buffer))"
 │ Labels                                                                       │
     └ 0..1 fg:LightCyan | 2..8 fg:LightCyan BOLD | 79..80 fg:LightCyan
 │ [bug]                                                                        │
-    └ 0..1 fg:LightCyan | 2..7 fg:Black bg:Gray | 79..80 fg:LightCyan
+    └ 0..1 fg:LightCyan | 2..7 fg:Black bg:LightRed | 79..80 fg:LightCyan
 │                                                                              │
     └ 0..1 fg:LightCyan | 79..80 fg:LightCyan
 │                                                                              │

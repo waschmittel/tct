@@ -13,7 +13,7 @@ expression: "mask_stamps(&styled_region(&buffer, area))"
 │                                              │
     └ 0..1 fg:LightCyan | 47..48 fg:LightCyan
 │  Preview                             #FFB3BA │
-    └ 0..1 fg:LightCyan | 1..13 fg:White | 13..37 bg:Gray | 37..46 fg:DarkGray | 47..48 fg:LightCyan
+    └ 0..1 fg:LightCyan | 1..13 fg:White | 13..37 bg:LightRed | 37..46 fg:DarkGray | 47..48 fg:LightCyan
 │                                              │
     └ 0..1 fg:LightCyan | 47..48 fg:LightCyan
 │                                              │

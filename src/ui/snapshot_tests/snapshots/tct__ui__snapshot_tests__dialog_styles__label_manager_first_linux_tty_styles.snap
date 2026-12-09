@@ -5,11 +5,11 @@ expression: "mask_stamps(&styled_region(&buffer, area))"
 ┌ Label Manager ───────────────────────┐
     └ 0..40 fg:Yellow
 │»  bug                                │
-    └ 0..1 fg:Yellow | 1..3 fg:White BOLD | 3..8 fg:Black bg:Gray BOLD | 39..40 fg:Yellow
+    └ 0..1 fg:Yellow | 1..3 fg:White BOLD | 3..8 fg:Black bg:LightRed BOLD | 39..40 fg:Yellow
 │   feature                            │
-    └ 0..1 fg:Yellow | 3..12 fg:Black bg:Gray | 39..40 fg:Yellow
+    └ 0..1 fg:Yellow | 3..12 fg:Black bg:LightGreen | 39..40 fg:Yellow
 │   docs                               │
-    └ 0..1 fg:Yellow | 3..9 fg:Black bg:Gray | 39..40 fg:Yellow
+    └ 0..1 fg:Yellow | 3..9 fg:Black bg:LightBlue | 39..40 fg:Yellow
 │   urgent                             │
     └ 0..1 fg:Yellow | 3..11 fg:Black bg:LightYellow | 39..40 fg:Yellow
 │                                      │

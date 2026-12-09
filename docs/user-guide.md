@@ -668,7 +668,7 @@ This means:
 | `TCT_DATA_DIR` | Complete path of the data directory. Wins over the `.tct` search and `~/.tct`. Must exist — create it with `tct init`. |
 | `TCT_SKIP_CORRUPT` | Any value other than empty or `0`: skip unreadable board/card files and load the rest instead of failing. Single-file loads still fail. |
 | `TCT_WEB` | Set by the Docker/ttyd image: PDF export streams to the browser instead of asking for a path. |
-| `TERM`, `COLORTERM` | `COLORTERM=truecolor`/`24bit` gives full color, otherwise 256 colors; `TERM=linux` gets 16 colors and console-safe glyphs. |
+| `TERM`, `COLORTERM` | `COLORTERM=truecolor`/`24bit` gives full color, otherwise 256 colors; `TERM=linux` gets 16 colors (labels and board colors keep their hue) and console-safe glyphs. |
 
 ### File layout
 
