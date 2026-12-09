@@ -8,6 +8,7 @@ use crate::app::{App, AppMode};
 use crate::insert::InsertHandler;
 use crate::insert::date_picker::DatePicker;
 use crate::insert::markdown_editor::MarkdownEditor;
+use crate::text_units::DisplayCol;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     let mode_str = match &app.mode {
@@ -45,7 +46,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(line), area);
 
     // The chip is padded by a space on either side and followed by one.
-    let used = mode_str.chars().count() + 3 + hints.chars().count();
+    let used = DisplayCol::of(mode_str) + DisplayCol::new(3) + DisplayCol::of(&hints);
     render_data_dir(frame, area, app, used);
 }
 
@@ -68,12 +69,12 @@ fn insert_hint(handler: &dyn InsertHandler) -> String {
 /// Data dir, right-aligned on the status row. Yields to the left content:
 /// shortened to fit the remaining width, dropped entirely if even
 /// `…/<last component>` doesn't fit.
-fn render_data_dir(frame: &mut Frame, area: Rect, app: &App, used: usize) {
+fn render_data_dir(frame: &mut Frame, area: Rect, app: &App, used: DisplayCol) {
     if area.height < 1 {
         return;
     }
     // 2-col gap after the left content, 1 trailing col.
-    let budget = (area.width as usize).saturating_sub(used + 3);
+    let budget = DisplayCol::from(area.width).saturating_sub(used + DisplayCol::new(3));
     let Some(dir) = shorten_path(&app.data_dir_display, budget) else {
         return;
     };
@@ -87,14 +88,14 @@ fn render_data_dir(frame: &mut Frame, area: Rect, app: &App, used: usize) {
 
 /// Fit `path` into `max` columns by dropping leading components behind `…`.
 /// Returns `None` when even the last component doesn't fit.
-fn shorten_path(path: &str, max: usize) -> Option<String> {
-    if path.chars().count() <= max {
+fn shorten_path(path: &str, max: DisplayCol) -> Option<String> {
+    if DisplayCol::of(path) <= max {
         return Some(path.to_string());
     }
     let parts: Vec<&str> = path.split('/').collect();
     for i in 1..parts.len() {
         let candidate = format!("…/{}", parts[i..].join("/"));
-        if candidate.chars().count() <= max {
+        if DisplayCol::of(&candidate) <= max {
             return Some(candidate);
         }
     }
@@ -104,27 +105,43 @@ fn shorten_path(path: &str, max: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::shorten_path;
+    use crate::text_units::DisplayCol;
 
     #[test]
     fn fits_unchanged() {
-        assert_eq!(shorten_path("~/.tct", 10), Some("~/.tct".into()));
+        assert_eq!(
+            shorten_path("~/.tct", DisplayCol::new(10)),
+            Some("~/.tct".into())
+        );
     }
 
     #[test]
     fn drops_leading_components() {
         assert_eq!(
-            shorten_path("~/gitlab-dm/tct/.tct", 12),
+            shorten_path("~/gitlab-dm/tct/.tct", DisplayCol::new(12)),
             Some("…/tct/.tct".into())
         );
     }
 
     #[test]
+    fn wide_chars_take_two_columns() {
+        // "…/プロジェクト/.tct" is 13 chars but 19 columns.
+        assert_eq!(
+            shorten_path("~/日本/プロジェクト/.tct", DisplayCol::new(16)),
+            Some("…/.tct".into())
+        );
+    }
+
+    #[test]
     fn none_when_last_component_too_long() {
-        assert_eq!(shorten_path("~/some/very-long-component", 5), None);
+        assert_eq!(
+            shorten_path("~/some/very-long-component", DisplayCol::new(5)),
+            None
+        );
     }
 
     #[test]
     fn none_at_zero_budget() {
-        assert_eq!(shorten_path("~/.tct", 0), None);
+        assert_eq!(shorten_path("~/.tct", DisplayCol::new(0)), None);
     }
 }

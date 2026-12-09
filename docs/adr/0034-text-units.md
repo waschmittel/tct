@@ -11,7 +11,7 @@ They agree on ASCII and drift apart on everything else: U+00A0 is two bytes, one
 `src/text_units/` gives the two non-byte units their own types and is the only place they convert:
 
 - `CharCol` — chars from the line start, or a number of chars: `count`, `of_byte`, `byte_in` (clamps to the line end), `indent`;
-- `DisplayCol` — cells, or a width in cells: `of`, `indent`, `fitting_prefix`, `to_u16` (saturating), `From<u16>`; `caret_view` scrolls a one-line input (byte cursor) by columns;
+- `DisplayCol` — cells, or a width in cells: `of`, `indent`, `fitting_prefix`, `to_u16` (saturating), `From<u16>`; `caret_view` scrolls a one-line input (byte cursor) by columns, `truncate` cuts one-line text to a width;
 - `Pos { row, col: CharCol }` — a position in the editor's text; `Tree::position` returns one;
 - `Cursor` — the textarea's cursor API in these types (`pos`, `jump`, `selection`, `delete_chars`, `line_end`, `highlight`). `clippy.toml` disallows the untyped originals (`cursor`, `CursorMove::Jump`, `delete_str`, `selection_range`, `custom_highlight`) everywhere else, so the wrapper cannot be bypassed.
 

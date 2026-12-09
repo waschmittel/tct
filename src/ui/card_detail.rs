@@ -225,7 +225,7 @@ fn render_sections(
         (true, true) => placeholder("  (no labels)"),
         // Same look as on the card in the list view: [name] chips on the
         // label's color, side by side, wrapped at chip boundaries.
-        (true, false) => labels::label_lines(&resolved, body_w as usize, false),
+        (true, false) => labels::label_lines(&resolved, body_w.into(), false),
     };
     let due_lines = if show_due {
         due_lines(card)

@@ -21,6 +21,7 @@ use crate::input::keymap::{self, Binding};
 use crate::insert::date_picker::DatePicker;
 use crate::insert::markdown_editor::MarkdownEditor;
 use crate::insert::{InsertHandler, InsertSurface};
+use crate::text_units::{self, DisplayCol};
 
 /// Resolve the surface of the currently active `InsertHandler`, if any.
 fn insert_surface(app: &App) -> Option<InsertSurface> {
@@ -154,14 +155,8 @@ fn render_status_toast(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     // One space of padding on either side of the text.
-    let max = area.width as usize - 2;
-    let text = if msg.chars().count() > max {
-        let head: String = msg.chars().take(max - 1).collect();
-        format!("{head}…")
-    } else {
-        msg.clone()
-    };
-    let width = text.chars().count() as u16 + 2;
+    let text = text_units::truncate(msg, DisplayCol::from(area.width - 2));
+    let width = DisplayCol::of(&text).to_u16() + 2;
     let rect = Rect::new(area.x + area.width - width, area.y, width, 1);
     let toast = Paragraph::new(Span::styled(
         format!(" {text} "),

@@ -120,11 +120,7 @@ pub fn card_lines(
     );
 
     let resolved = card.resolved_labels(board_labels);
-    lines.extend(super::labels::label_lines(
-        &resolved,
-        width as usize,
-        dimmed,
-    ));
+    lines.extend(super::labels::label_lines(&resolved, width.into(), dimmed));
 
     let marker_style = Style::default().fg(if dimmed { Color::DarkGray } else { Color::Gray });
     let due = card.due_date.map(|due| {

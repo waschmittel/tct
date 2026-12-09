@@ -101,6 +101,20 @@ fn snapshot_status_toast() {
     });
 }
 
+/// The toast is as wide as its text's columns: wide chars take two.
+#[test]
+fn snapshot_status_toast_wide_chars() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        let msg = "カード「ログインの修正」をアーカイブしました";
+        app.set_status(msg.into());
+        let screen = render_to_string(&app);
+        assert!(screen.lines().next().unwrap().contains(msg), "{screen}");
+        insta::assert_snapshot!(screen);
+    });
+}
+
 /// Grab state: the status-bar chip flips to MOVE while `m` has a card
 /// grabbed (arrow keys move it instead of navigating).
 #[test]

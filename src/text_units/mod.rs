@@ -15,6 +15,7 @@
 //! raw `cursor`/`Jump`/`delete_str`/`selection_range`), so passing one unit
 //! where another is expected is a compile error.
 
+use std::borrow::Cow;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Range, Sub, SubAssign};
 
@@ -142,6 +143,20 @@ impl DisplayCol {
     pub fn to_u16(self) -> u16 {
         u16::try_from(self.0).unwrap_or(u16::MAX)
     }
+}
+
+/// `s` cut to at most `max` columns, ending in `…` when it was cut.
+pub fn truncate(s: &str, max: DisplayCol) -> Cow<'_, str> {
+    if DisplayCol::of(s) <= max {
+        return Cow::Borrowed(s);
+    }
+    let Some(room) = max.get().checked_sub(1) else {
+        return Cow::Borrowed("");
+    };
+    Cow::Owned(format!(
+        "{}…",
+        &s[..DisplayCol::new(room).fitting_prefix(s)]
+    ))
 }
 
 /// The part of the one-line `text` that a field `width` columns wide shows,

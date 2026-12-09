@@ -17,6 +17,7 @@ use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::model::card::{Card, HistoryField};
 use crate::text_diff::{DiffKind, diff_lines_collapsed};
+use crate::text_units::{DisplayCol, truncate};
 
 /// `YYYY-MM-DD HH:MM`, see `short_stamp`.
 const STAMP_WIDTH: u16 = 16;
@@ -25,7 +26,7 @@ const SUMMARY_MIN_WIDTH: u16 = 2 + STAMP_WIDTH + 1 + 1;
 /// The popup grows with the terminal up to this many columns.
 const MAX_WIDTH: u16 = 200;
 /// Card titles longer than this are cut short in the popup title.
-const TITLE_MAX_CHARS: usize = 40;
+const TITLE_MAX_WIDTH: DisplayCol = DisplayCol::new(40);
 /// Lines PgUp / PgDn scroll the detail pane by.
 const PAGE_STEP: u16 = 5;
 
@@ -127,7 +128,7 @@ impl CardHistory {
 
         let rows = inner.height as usize;
         let offset = (self.selected + 1).saturating_sub(rows);
-        let text_width = (inner.width as usize).saturating_sub(2);
+        let text_width = DisplayCol::from(inner.width).saturating_sub(DisplayCol::new(2));
 
         let lines: Vec<Line> = (0..row_count(card))
             .skip(offset)
@@ -143,7 +144,8 @@ impl CardHistory {
                 let text = truncate(
                     &format!("{} {}", short_stamp(view.at), view.action),
                     text_width,
-                );
+                )
+                .into_owned();
                 Line::from(Span::styled(
                     format!("{}{text}", common::row_marker(selected)),
                     style,
@@ -195,7 +197,7 @@ impl Dialog for CardHistory {
         let block = Block::bordered()
             .title(format!(
                 " History — {} ",
-                truncate(&card.title, TITLE_MAX_CHARS)
+                truncate(&card.title, TITLE_MAX_WIDTH)
             ))
             .border_style(Style::default().fg(accent));
         let inner = common::draw_popup(frame, common::centered(area, width, height), block);
@@ -312,17 +314,6 @@ fn short_stamp(at: DateTime<Utc>) -> String {
         .to_string()
 }
 
-/// `s` cut to `max` chars, the last of them `…` when it was longer.
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-        out.push('…');
-        out
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +389,22 @@ mod tests {
             .draw(|f| dialog.render(f, f.area(), Some(board), Color::Cyan))
             .unwrap();
         terminal.backend().to_string()
+    }
+
+    #[test]
+    fn a_long_title_is_cut_by_columns() {
+        let title = "日本語".repeat(10); // 30 chars, 60 columns
+        with_card_history(
+            |card| card.title = title.clone(),
+            |board| {
+                let text = render_text(&CardHistory::new(), board);
+                let top = text.lines().find(|l| l.contains("History")).unwrap();
+                // 19 wide chars and `…` fill 39 of the 40 columns.
+                let wide = top.chars().filter(|c| "日本語".contains(*c)).count();
+                assert_eq!(wide, 19, "{top}");
+                assert!(top.contains('…'), "{top}");
+            },
+        );
     }
 
     #[test]

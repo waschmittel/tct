@@ -196,3 +196,21 @@ fn the_caret_stays_in_view_and_the_view_fits() {
         }
     }
 }
+
+#[test]
+fn truncation_fits_and_keeps_what_fits() {
+    for line in lines(300) {
+        for max in (0..12).map(DisplayCol::new) {
+            let cut = truncate(&line, max);
+            assert!(DisplayCol::of(&cut) <= max, "{line:?} {max:?}: {cut:?}");
+            if DisplayCol::of(&line) <= max {
+                assert_eq!(cut, line);
+            } else if max > DisplayCol::ZERO {
+                let kept = cut.strip_suffix('…').expect("cut text ends in …");
+                assert!(line.starts_with(kept), "{line:?}: {cut:?}");
+            }
+        }
+    }
+    assert_eq!(truncate("日本語", DisplayCol::new(4)), "日…");
+    assert_eq!(truncate("abc", DisplayCol::ZERO), "");
+}
