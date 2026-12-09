@@ -11,6 +11,8 @@ mod wrap;
 
 pub(crate) use classify::classify;
 use classify::*;
+#[cfg(test)]
+pub(crate) use classify::{Glyph, Layout, StyledLine};
 pub use table::widest_table_line;
 use table::*;
 #[cfg(test)]

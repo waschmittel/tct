@@ -7,6 +7,7 @@ use crate::model::label::{Label, LabelColor};
 use crate::storage::{board_store, card_store};
 use crate::test_support::{add_list, put_cards, with_temp_dir};
 
+mod dialect;
 mod editing;
 mod persistence;
 mod search;

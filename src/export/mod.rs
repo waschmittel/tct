@@ -2,7 +2,7 @@
 //! `tct cards --export` command both hand over a board, a list name and a
 //! card.
 
-mod blocks;
+pub(crate) mod blocks;
 pub mod lang;
 pub mod path;
 mod pdf;
