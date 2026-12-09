@@ -1,22 +1,19 @@
-//! Card-description markdown, parsed into the blocks the PDF layout draws.
-//!
-//! Mirrors the dialect the TUI preview understands (`ui/markdown/`): `#`
-//! headings, `-`/`*`/`1.` list items, `>` citations and `>>>` multiline
-//! quotes (both possibly alerts), fenced code, pipe tables, footnotes, and
-//! `**bold**`, `*italic*`, `***both***`, `~~strike~~` and `` `code` `` inline.
-//! Like the preview, every source line stays its own visual line.
+//! Card-description markdown as the blocks the PDF layout draws: the syntax
+//! tree (`crate::syntax`, ADR-0032) mapped to headings, text lines (list
+//! items, citations, alert boxes), code blocks, tables and footnotes, with
+//! the inline runs of `inline_markup` (ADR-0029) typeset for print. Like the
+//! read view, every source line stays its own visual line.
+
+use std::ops::Range;
 
 use unicode_width::UnicodeWidthStr;
 
 use super::lang::Lang;
 use crate::alert::Alert;
-use crate::code_fence;
 use crate::footnote;
 use crate::inline_markup::{Mark, span_at};
-use crate::insert::table::{Table, is_table_line};
-use crate::ui::markdown::{
-    citation_marker_len, closes_quote, fence_alert, is_quote_fence, quote_alert, table_block_len,
-};
+use crate::insert::table::Table;
+use crate::syntax::{Kind, ListMarker, NodeId, Tree};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Style {
@@ -118,25 +115,34 @@ pub struct Doc {
 }
 
 pub fn parse_doc(markdown: &str, lang: Lang) -> Doc {
-    // Tabs as the editor and the read view show them.
-    let markdown = crate::tabs::expand(markdown);
-    let extracted = footnote::extract(&markdown);
-    let lines: Vec<&str> = extracted.body.iter().map(String::as_str).collect();
-    let mut blocks = parse_lines(&lines, lang);
+    // Tabs as the editor and the read view show them; the private-use marker
+    // chars are reserved for resolved references, so user text cannot forge one.
+    let markdown = crate::tabs::expand(markdown).replace([footnote::OPEN, footnote::CLOSE], "");
+    let tree = Tree::parse(&markdown);
+    let notes = Notes::of(&tree);
+    let mut mapper = Mapper {
+        tree: &tree,
+        notes: &notes,
+        lang,
+        blocks: Vec::new(),
+    };
+    for &child in tree.children(tree.root()) {
+        mapper.block(child);
+    }
+    let mut blocks = mapper.blocks;
     // Definitions usually close the text: the blank lines that set them
     // apart must not leave a gap at its end.
-    if extracted.removed {
+    if tree.footnotes().next().is_some() {
         while blocks.last() == Some(&Block::Blank) {
             blocks.pop();
         }
     }
-    let notes = extracted
-        .notes
+    let notes = notes
+        .cited
         .iter()
-        .map(|note| Note {
-            label: note.label.clone(),
-            lines: note
-                .lines
+        .map(|(def, label)| Note {
+            label: label.clone(),
+            lines: note_lines(&tree, *def)
                 .iter()
                 .map(|l| inline(l, Style::default(), lang))
                 .collect(),
@@ -150,87 +156,210 @@ pub fn parse(markdown: &str) -> Vec<Block> {
     parse_doc(markdown, Lang::En).blocks
 }
 
-fn parse_lines(lines: &[&str], lang: Lang) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut idx = 0;
-    // Between `>>>` fences.
-    let mut in_fenced_quote = false;
-    // The alert the current quote (fenced or of `>` lines) is.
-    let mut alert: Option<Alert> = None;
-    // The previous line was a `>` line, so this one continues its quote.
-    let mut prev_cite = false;
-    while idx < lines.len() {
-        let line = lines[idx];
-        if code_fence::is_fence(line) {
-            let body: Vec<String> = lines[idx + 1..]
-                .iter()
-                .take_while(|l| !code_fence::is_fence(l))
-                .map(|l| l.to_string())
-                .collect();
-            idx += body.len() + 2;
-            blocks.push(Block::Code(body));
-            prev_cite = false;
-            continue;
-        }
-        if is_quote_fence(line) && (!in_fenced_quote || closes_quote(line)) {
-            in_fenced_quote = !in_fenced_quote;
-            alert = if in_fenced_quote {
-                fence_alert(line)
-            } else {
-                None
-            };
-            blocks.extend(alert.map(|kind| title(kind, lang)));
-            prev_cite = false;
-            idx += 1;
-            continue;
-        }
-        if in_fenced_quote {
-            let block = parse_line(line, lang);
-            blocks.push(match alert {
-                Some(kind) => in_alert(block, kind),
-                None => quoted_once_more(block),
-            });
-            idx += 1;
-            continue;
-        }
-        if let Some((table, len)) = table_at(&lines[idx..]) {
-            blocks.push(Block::Table(table));
-            prev_cite = false;
-            idx += len;
-            continue;
-        }
-        let trimmed = line.trim_start();
-        let block = if let Some(marker) = citation_marker_len(trimmed) {
-            // An alert tag only counts on the first line of a quote.
-            let first = !prev_cite;
-            if first {
-                alert = quote_alert(line);
-            }
-            prev_cite = true;
-            match alert {
-                Some(kind) if first => title(kind, lang),
-                Some(kind) => in_alert(parse_line(&trimmed[marker..], lang), kind),
-                None => parse_line(line, lang),
-            }
-        } else {
-            prev_cite = false;
-            alert = None;
-            parse_line(line, lang)
-        };
-        blocks.push(block);
-        idx += 1;
-    }
-    blocks
+/// The footnotes of a description: what each reference prints, and the
+/// definitions in order of their first reference. Numbered notes count up
+/// in that order (as on GitHub); named ones keep their name. The first
+/// definition of a label wins; references in definitions stay text.
+struct Notes {
+    /// Byte range and marker of every reference that resolves.
+    refs: Vec<(Range<usize>, String)>,
+    /// Definition and marker, by first reference.
+    cited: Vec<(NodeId, String)>,
 }
 
-/// The pipe table starting at `lines[0]` and how many lines it takes.
-fn table_at(lines: &[&str]) -> Option<(Table, usize)> {
-    if !is_table_line(lines[0]) {
-        return None;
+impl Notes {
+    fn of(tree: &Tree) -> Notes {
+        let defs: Vec<(NodeId, &str)> = tree.footnotes().collect();
+        let mut notes = Notes {
+            refs: Vec::new(),
+            cited: Vec::new(),
+        };
+        let mut numbered = 0;
+        for (id, label) in tree.references().filter(|&(id, _)| !tree.in_footnote(id)) {
+            let Some(&(def, def_label)) = defs.iter().find(|(_, l)| *l == label) else {
+                continue;
+            };
+            let marker = match notes.cited.iter().find(|(d, _)| *d == def) {
+                Some((_, marker)) => marker.clone(),
+                None => {
+                    let marker = if footnote::is_numbered(def_label) {
+                        numbered += 1;
+                        numbered.to_string()
+                    } else {
+                        def_label.to_string()
+                    };
+                    notes.cited.push((def, marker.clone()));
+                    marker
+                }
+            };
+            notes.refs.push((tree.span(id), marker));
+        }
+        notes
     }
-    let len = table_block_len(lines)?;
-    let rows: Vec<String> = lines[..len].iter().map(|l| l.to_string()).collect();
-    Table::parse(&rows).map(|table| (table, len))
+}
+
+/// A note's text, one entry per source line (empty for a paragraph break).
+fn note_lines(tree: &Tree, def: NodeId) -> Vec<String> {
+    let rows = tree.rows_of(def);
+    let start = tree.row(rows.start);
+    let text = tree.children(start)[1];
+    std::iter::once(tree.str(text).trim().to_string())
+        .chain(rows.skip(1).map(|r| tree.row_str(r).trim().to_string()))
+        .collect()
+}
+
+/// The first child of `id` of the given kind.
+fn child(tree: &Tree, id: NodeId, kind: &Kind) -> Option<NodeId> {
+    tree.children(id)
+        .iter()
+        .copied()
+        .find(|&c| tree.kind(c) == kind)
+}
+
+/// Turns the tree into layout blocks.
+struct Mapper<'a> {
+    tree: &'a Tree<'a>,
+    notes: &'a Notes,
+    lang: Lang,
+    blocks: Vec<Block>,
+}
+
+impl Mapper<'_> {
+    fn block(&mut self, id: NodeId) {
+        let tree = self.tree;
+        match tree.kind(id) {
+            Kind::Code => {
+                let lines = tree.children(id).iter().copied();
+                let lines = lines
+                    .filter(|&c| tree.kind(c) == &Kind::CodeLine)
+                    .map(|c| tree.str(c).to_string())
+                    .collect();
+                self.blocks.push(Block::Code(lines));
+            }
+            Kind::Quote { alert } => self.quote(id, *alert),
+            Kind::Citation { alert: Some(kind) } => {
+                // The first line holds the tag; the others their rest as a line.
+                self.blocks.push(title(*kind, self.lang));
+                for &line in &tree.children(id)[1..] {
+                    let body = tree.children(line).last().copied();
+                    let block = match body {
+                        Some(body) if tree.kind(body) != &Kind::Marker => self.line(body),
+                        _ => Block::Blank,
+                    };
+                    self.blocks.push(in_alert(block, *kind));
+                }
+            }
+            Kind::Citation { alert: None } => {
+                for &line in tree.children(id) {
+                    let block = self.line(line);
+                    self.blocks.push(block);
+                }
+            }
+            Kind::Table { .. } => {
+                let rows: Vec<String> = tree
+                    .rows_of(id)
+                    .map(|r| self.resolved(tree.span(tree.row(r))))
+                    .collect();
+                let table = Table::parse(&rows).expect("the tree found a delimiter row");
+                self.blocks.push(Block::Table(table));
+            }
+            // Definitions become notes.
+            Kind::Footnote { .. } => {}
+            _ => {
+                let block = self.line(id);
+                self.blocks.push(block);
+            }
+        }
+    }
+
+    /// A `>>>` quote: an alert box (title line, then its lines), or its lines
+    /// one quote level deeper. Code inside stays code.
+    fn quote(&mut self, id: NodeId, alert: Option<Alert>) {
+        let tree = self.tree;
+        self.blocks.extend(alert.map(|kind| title(kind, self.lang)));
+        for &child in tree.children(id) {
+            let lines: Vec<NodeId> = match tree.kind(child) {
+                Kind::QuoteFence | Kind::Footnote { .. } => continue,
+                Kind::Code => {
+                    self.block(child);
+                    continue;
+                }
+                Kind::Citation { .. } => tree.children(child).to_vec(),
+                _ => vec![child],
+            };
+            for line in lines {
+                let block = self.line(line);
+                self.blocks.push(match alert {
+                    Some(kind) => in_alert(block, kind),
+                    None => quoted_once_more(block),
+                });
+            }
+        }
+    }
+
+    /// A line node (or a citation's rest) as one block.
+    fn line(&self, id: NodeId) -> Block {
+        let tree = self.tree;
+        let runs = |range: Range<usize>| inline(&self.resolved(range), Style::default(), self.lang);
+        let text = || child(tree, id, &Kind::Text).map_or(Vec::new(), |t| runs(tree.span(t)));
+        let marker = child(tree, id, &Kind::Marker);
+        match tree.kind(id) {
+            Kind::Heading { level } => Block::Heading {
+                level: *level,
+                runs: text(),
+            },
+            Kind::ListItem(kind) => {
+                // In columns, as the editor and the read view show it (U+00A0
+                // is two bytes but one column).
+                let indent = child(tree, id, &Kind::Indent).map_or(0, |i| tree.str(i).width());
+                let marker = match kind {
+                    ListMarker::Bullet(_) if indent >= 2 => "◦".to_string(),
+                    ListMarker::Bullet(_) => "•".to_string(),
+                    // As typed, without its space.
+                    ListMarker::Numbered(_) => {
+                        marker.map_or("", |m| tree.str(m)).trim_end().to_string()
+                    }
+                };
+                Block::Text {
+                    level: indent / 2,
+                    marker: Some(marker),
+                    quote_depth: 0,
+                    alert: None,
+                    runs: text(),
+                }
+            }
+            Kind::CitationLine { depth } => {
+                let rest = marker.map_or(0, |m| tree.span(m).end)..tree.span(id).end;
+                Block::Text {
+                    level: 0,
+                    marker: None,
+                    quote_depth: *depth,
+                    alert: None,
+                    runs: runs(rest),
+                }
+            }
+            Kind::Paragraph => Block::text(None, text()),
+            _ => Block::Blank,
+        }
+    }
+
+    /// The source in `range`, each reference that resolves replaced by its
+    /// marker wrapped in `OPEN`/`CLOSE` (which `inline` sets raised).
+    fn resolved(&self, range: Range<usize>) -> String {
+        let text = self.tree.text();
+        let mut out = String::new();
+        let mut at = range.start;
+        let inside = self.notes.refs.iter();
+        for (span, marker) in inside.filter(|(s, _)| range.start <= s.start && s.end <= range.end) {
+            out.push_str(&text[at..span.start]);
+            out.push(footnote::OPEN);
+            out.push_str(marker);
+            out.push(footnote::CLOSE);
+            at = span.end;
+        }
+        out.push_str(&text[at..range.end]);
+        out
+    }
 }
 
 /// A line inside a plain `>>>` quote: one level deeper than it reads alone.
@@ -270,72 +399,6 @@ fn in_alert(block: Block, kind: Alert) -> Block {
         Block::Heading { runs, .. } => Block::text(alert, runs.iter().map(Run::bold).collect()),
         _ => Block::text(alert, Vec::new()),
     }
-}
-
-fn parse_line(line: &str, lang: Lang) -> Block {
-    if line.trim().is_empty() {
-        return Block::Blank;
-    }
-    if let Some((level, rest)) = heading(line) {
-        return Block::Heading {
-            level,
-            runs: inline(rest, Style::default(), lang),
-        };
-    }
-
-    let trimmed = line.trim_start();
-    // In columns, as the editor and the read view show it (U+00A0 is two
-    // bytes but one column).
-    let indent = line[..line.len() - trimmed.len()].width();
-
-    if let Some(marker_len) = citation_marker_len(trimmed) {
-        let quote_depth = trimmed[..marker_len].matches('>').count();
-        return Block::Text {
-            level: 0,
-            marker: None,
-            quote_depth,
-            alert: None,
-            runs: inline(&trimmed[marker_len..], Style::default(), lang),
-        };
-    }
-    if let Some(rest) = trimmed
-        .strip_prefix("- ")
-        .or_else(|| trimmed.strip_prefix("* "))
-    {
-        let marker = if indent >= 2 { "◦" } else { "•" };
-        return list_item(indent, marker.to_string(), rest, lang);
-    }
-    if let Some(dot) = trimmed.find(". ")
-        && trimmed[..dot].parse::<u64>().is_ok()
-    {
-        return list_item(
-            indent,
-            format!("{}.", &trimmed[..dot]),
-            &trimmed[dot + 2..],
-            lang,
-        );
-    }
-    Block::text(None, inline(line, Style::default(), lang))
-}
-
-fn list_item(indent: usize, marker: String, text: &str, lang: Lang) -> Block {
-    Block::Text {
-        level: indent / 2,
-        marker: Some(marker),
-        quote_depth: 0,
-        alert: None,
-        runs: inline(text, Style::default(), lang),
-    }
-}
-
-fn heading(line: &str) -> Option<(u8, &str)> {
-    let hashes = line.chars().take_while(|&c| c == '#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    line[hashes..]
-        .strip_prefix(' ')
-        .map(|rest| (hashes as u8, rest))
 }
 
 /// How a footnote reference is printed, in the text and in front of its note.
@@ -851,5 +914,106 @@ mod tests {
             parse("```\na\nb"),
             vec![Block::Code(vec!["a".into(), "b".into()])]
         );
+    }
+
+    /// The plain text of every text block.
+    fn texts(blocks: &[Block]) -> Vec<String> {
+        blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Text { runs, .. } => Some(plain(runs)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The raised runs (footnote references) of every text block.
+    fn sups(blocks: &[Block]) -> Vec<String> {
+        blocks
+            .iter()
+            .flat_map(|b| match b {
+                Block::Text { runs, .. } => runs.clone(),
+                _ => Vec::new(),
+            })
+            .filter(|r| r.style.sup)
+            .map(|r| r.text)
+            .collect()
+    }
+
+    fn notes(doc: &Doc) -> Vec<(&str, Vec<String>)> {
+        doc.notes
+            .iter()
+            .map(|n| (n.label.as_str(), n.lines.iter().map(|l| plain(l)).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn notes_follow_the_first_reference_and_definitions_leave_the_body() {
+        let doc = parse_doc(
+            "x[^b] y[^a] z[^b]\n\n[^a]: A\n[^b]: B  \nmore\n[^unused]: U\n",
+            Lang::En,
+        );
+        // The blank line before the definitions goes with them.
+        assert_eq!(doc.blocks.len(), 1);
+        assert_eq!(texts(&doc.blocks), ["x[b] y[a] z[b]"]);
+        assert_eq!(sups(&doc.blocks), ["[b]", "[a]", "[b]"]);
+        assert_eq!(
+            notes(&doc),
+            [
+                ("b", vec!["B".into(), "more".into()]),
+                ("a", vec!["A".into()])
+            ]
+        );
+    }
+
+    #[test]
+    fn numbered_notes_count_up_by_first_reference_and_named_ones_keep_their_name() {
+        let doc = parse_doc(
+            "a[^7] b[^x] c[^3] d[^7]\n\n[^3]: three\n[^7]: seven\n[^x]: ex",
+            Lang::En,
+        );
+        assert_eq!(sups(&doc.blocks), ["[1]", "[x]", "[2]", "[1]"]);
+        let labels: Vec<&str> = notes(&doc).into_iter().map(|(l, _)| l).collect();
+        assert_eq!(labels, ["1", "x", "2"]);
+        assert_eq!(notes(&doc)[0].1, ["seven"]);
+        assert_eq!(notes(&doc)[2].1, ["three"]);
+    }
+
+    #[test]
+    fn unresolved_references_and_code_stay_literal() {
+        let doc = parse_doc("a[^1] `b[^2]`\n```\nc[^2]\n```\n[^2]: n", Lang::En);
+        assert_eq!(texts(&doc.blocks), ["a[^1] b[^2]"]);
+        assert!(doc.blocks.contains(&Block::Code(vec!["c[^2]".into()])));
+        assert!(doc.notes.is_empty());
+    }
+
+    #[test]
+    fn duplicate_definitions_first_wins_and_forged_markers_are_stripped() {
+        let doc = parse_doc(
+            &format!(
+                "a[^x]{}9{}\n[^x]: first\n[^x]: second",
+                footnote::OPEN,
+                footnote::CLOSE
+            ),
+            Lang::En,
+        );
+        assert_eq!(notes(&doc), [("x", vec!["first".into()])]);
+        assert_eq!(texts(&doc.blocks), ["a[x]9"]);
+        assert_eq!(sups(&doc.blocks), ["[x]"]);
+    }
+
+    #[test]
+    fn text_without_footnotes_keeps_its_blank_lines() {
+        let doc = parse_doc("a\n\nb\n", Lang::En);
+        assert_eq!(doc.blocks.len(), 3);
+        assert_eq!(doc.blocks[1], Block::Blank);
+    }
+
+    #[test]
+    fn a_definition_between_quote_lines_ends_the_quote_as_in_the_read_view() {
+        // The read view sees two quotes here, so the second can be an alert.
+        let blocks = parse("> a\n[^1]: note\n> [!tip]\n> b");
+        let alerts: Vec<_> = blocks.iter().filter_map(alert_of).collect();
+        assert_eq!(alerts, [(Alert::Tip, true), (Alert::Tip, false)]);
     }
 }

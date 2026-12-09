@@ -308,90 +308,6 @@ pub fn resolved(lines: &[String]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// A footnote as exported: its marker (the name of a named note, a running
-/// count for numbered ones) and its source lines.
-pub struct Note {
-    pub label: String,
-    pub lines: Vec<String>,
-}
-
-/// A description split for export: the body without definitions, with each
-/// resolvable reference replaced by `OPEN marker CLOSE`, plus the notes in
-/// order of first reference. Numbered notes count up in that order (as on
-/// GitHub); named ones keep their name.
-pub struct Extracted {
-    pub body: Vec<String>,
-    pub notes: Vec<Note>,
-    /// Whether any definition line was removed from the body.
-    pub removed: bool,
-}
-
-pub fn extract(markdown: &str) -> Extracted {
-    let lines: Vec<String> = markdown
-        .lines()
-        .map(|l| l.replace([OPEN, CLOSE], ""))
-        .collect();
-    let defs = definitions(&lines);
-    let fenced = fenced_rows(&lines);
-    let mut dropped = vec![false; lines.len()];
-    for d in &defs {
-        dropped[d.start..=d.end].fill(true);
-    }
-    // The cited definitions with their markers, in order of first reference.
-    let mut cited: Vec<(&Def, String)> = Vec::new();
-    let mut numbered_count = 0;
-    let mut body = Vec::new();
-    for (row, line) in lines.iter().enumerate() {
-        if dropped[row] {
-            continue;
-        }
-        if fenced[row] {
-            body.push(line.clone());
-            continue;
-        }
-        let chars: Vec<char> = line.chars().collect();
-        let mut out = String::new();
-        let mut at = 0;
-        for (col, len, label) in refs(line) {
-            // The first definition of a label wins.
-            let Some(def) = defs.iter().find(|d| d.label == label) else {
-                continue;
-            };
-            let marker = match cited.iter().find(|(d, _)| std::ptr::eq(*d, def)) {
-                Some((_, marker)) => marker.clone(),
-                None => {
-                    let marker = if is_numbered(&def.label) {
-                        numbered_count += 1;
-                        numbered_count.to_string()
-                    } else {
-                        def.label.clone()
-                    };
-                    cited.push((def, marker.clone()));
-                    marker
-                }
-            };
-            out.extend(&chars[at..col]);
-            out.push(OPEN);
-            out.push_str(&marker);
-            out.push(CLOSE);
-            at = col + len;
-        }
-        out.extend(&chars[at..]);
-        body.push(out);
-    }
-    Extracted {
-        body,
-        notes: cited
-            .into_iter()
-            .map(|(d, label)| Note {
-                label,
-                lines: d.lines.clone(),
-            })
-            .collect(),
-        removed: !defs.is_empty(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,35 +384,6 @@ mod tests {
         assert_eq!(next_number(&v("a[^1] b[^7]\n[^3]: x\n[^name]: y")), 8);
         assert_eq!(next_number(&v("[^note]: only names")), 1);
         assert_eq!(next_number(&v("```\n[^9]\n```")), 1);
-    }
-
-    #[test]
-    fn extraction_orders_by_first_reference_and_drops_definitions() {
-        let e = extract("x[^b] y[^a] z[^b]\n\n[^a]: A\n[^b]: B  \nmore\n[^unused]: U\n");
-        assert_eq!(
-            e.body[0],
-            format!("x{OPEN}b{CLOSE} y{OPEN}a{CLOSE} z{OPEN}b{CLOSE}")
-        );
-        assert_eq!(e.body.len(), 2);
-        assert_eq!(labels(&e), ["b", "a"]);
-        assert_eq!(e.notes[0].lines, ["B", "more"]);
-        assert!(e.removed);
-    }
-
-    fn labels(e: &Extracted) -> Vec<&str> {
-        e.notes.iter().map(|n| n.label.as_str()).collect()
-    }
-
-    #[test]
-    fn numbered_notes_count_up_by_first_reference_and_named_ones_keep_their_name() {
-        let e = extract("a[^7] b[^x] c[^3] d[^7]\n\n[^3]: three\n[^7]: seven\n[^x]: ex");
-        assert_eq!(labels(&e), ["1", "x", "2"]);
-        assert_eq!(e.notes[0].lines, ["seven"]);
-        assert_eq!(e.notes[2].lines, ["three"]);
-        assert_eq!(
-            e.body[0],
-            format!("a{OPEN}1{CLOSE} b{OPEN}x{CLOSE} c{OPEN}2{CLOSE} d{OPEN}1{CLOSE}")
-        );
     }
 
     #[test]
@@ -608,27 +495,5 @@ mod tests {
             let twice = renumbered(&once, None).lines;
             assert_eq!(once, twice, "{case:?}");
         }
-    }
-
-    #[test]
-    fn unresolved_references_and_code_stay_literal() {
-        let e = extract("a[^1] `b[^2]`\n```\nc[^2]\n```\n[^2]: n");
-        assert_eq!(e.body[0], "a[^1] `b[^2]`");
-        assert_eq!(e.body[2], "c[^2]");
-        assert!(e.notes.is_empty());
-    }
-
-    #[test]
-    fn duplicate_definitions_first_wins_and_forged_markers_are_stripped() {
-        let e = extract(&format!("a[^x]{OPEN}9{CLOSE}\n[^x]: first\n[^x]: second"));
-        assert_eq!(e.notes[0].lines, ["first"]);
-        assert_eq!(e.body[0], format!("a{OPEN}x{CLOSE}9"));
-    }
-
-    #[test]
-    fn text_without_footnotes_is_unchanged() {
-        let e = extract("a\n\nb");
-        assert_eq!(e.body, ["a", "", "b"]);
-        assert!(!e.removed);
     }
 }
