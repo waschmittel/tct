@@ -29,8 +29,15 @@ never splits one (ratatui draws the parts at other widths). Upstream tests that 
 positions inside clusters are adjusted; tests: `tests/clusters.rs`, `wrap.rs`'s
 `glyph_wrap_measures_grapheme_clusters`.
 
+It also exposes the soft wrap: `tui_textarea::soft_wrap(line, mode, width, tab_len, indent)` returns
+the rows (byte range + hanging indent) the widget wraps a line into, so a preview can break lines
+exactly where the editor does. And a no-break space (U+00A0, U+2007, U+202F) is part of its word, not
+a break opportunity — upstream broke at every `char::is_whitespace`; other spaces (U+3000 included)
+still break. Tests: `wrap.rs`'s `no_break_spaces_do_not_break`, tct's
+`insert::text_area_input::tests::a_no_break_space_keeps_its_words_on_one_row`.
+
 The fork is **upstream + one patch**: `vendor/patches/tui-textarea-2.patch`
-(touches `wrap.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`, `util.rs`,
+(touches `wrap.rs`, `lib.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`, `util.rs`,
 `Cargo.toml` (`ratatui-core` ≥ 0.1.2 for `CellWidth`, the `clusters` test) and four upstream tests; all
 additions are marked `TCT patch`). Never edit `vendor/tui-textarea-2` without regenerating the patch.
 
@@ -45,6 +52,6 @@ The vendored crate is not a workspace member, so `cargo test` never runs its own
 the patch's); `check` runs them on a copy (`--features search`, as tct uses it). Run it after
 every edit under `vendor/`.
 
-If upstream ever ships hanging indent, undo grouping, the highlight fix and cluster widths, drop the fork: delete `vendor/`, restore the registry
+If upstream ever ships hanging indent, undo grouping, the highlight fix, cluster widths, a public soft wrap and no-break spaces, drop the fork: delete `vendor/`, restore the registry
 dependency in `Cargo.toml`, and remove the `set_wrap_continuation_indent` call in
 `src/insert/text_area_input.rs`.

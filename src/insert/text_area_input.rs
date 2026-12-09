@@ -91,6 +91,15 @@ mod tests {
     }
 
     #[test]
+    fn a_no_break_space_keeps_its_words_on_one_row() {
+        for nbsp in ['\u{a0}', '\u{2007}', '\u{202f}'] {
+            let rows = render_rows(&format!("aaa bb{nbsp}cc"), 6, false);
+            assert_eq!(rows[0].trim_end(), "aaa", "{nbsp:?}");
+            assert_eq!(rows[1].trim_end(), format!("bb{nbsp}cc"), "{nbsp:?}");
+        }
+    }
+
+    #[test]
     fn spaces_inside_a_row_are_kept() {
         let rows = render_rows("ab cd ef", 20, false);
         assert_eq!(rows[0].trim_end(), "ab cd ef");

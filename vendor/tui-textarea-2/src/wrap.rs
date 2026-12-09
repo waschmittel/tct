@@ -61,7 +61,8 @@ pub(crate) fn wrapped_rows(
     let mut rows = Vec::new();
 
     for (row, line) in lines.iter().enumerate() {
-        let ranges = indented_line_ranges(line, mode, width, tab_len, continuation_indent);
+        let indent = continuation_indent.map_or(0, |f| f(line));
+        let ranges = soft_wrap(line, mode, width, tab_len, indent);
         let mut start_col = 0usize;
         for (i, (start_byte, end_byte, indent)) in ranges.iter().copied().enumerate() {
             let end_col = start_col + line[start_byte..end_byte].chars().count();
@@ -82,20 +83,21 @@ pub(crate) fn wrapped_rows(
     rows
 }
 
-/// TCT patch: like [`line_ranges`], but continuation rows are wrapped to `width - indent`
-/// and carry that indent as the third tuple element.
-fn indented_line_ranges(
+/// TCT patch: the rows `line` soft-wraps into, as `(start byte, end byte, indent)`: like
+/// [`line_ranges`], but continuation rows are wrapped to `width - indent` and carry that indent.
+/// `width` excludes the caret column the widget keeps. Public so a preview of the text can break
+/// its lines exactly where the textarea does.
+pub fn soft_wrap(
     line: &str,
     mode: WrapMode,
     width: usize,
     tab_len: u8,
-    continuation_indent: Option<ContinuationIndent>,
+    indent: usize,
 ) -> Vec<(usize, usize, usize)> {
     let first = line_ranges(line, mode, width, tab_len);
     let plain = |ranges: Vec<(usize, usize)>| ranges.into_iter().map(|(s, e)| (s, e, 0)).collect();
 
     let width = width.max(1);
-    let indent = continuation_indent.map_or(0, |f| f(line));
     // Keep at least two cells for text on continuation rows; otherwise don't indent.
     if first.len() < 2 || mode == WrapMode::None || width.saturating_sub(indent) < 2 {
         return plain(first);
@@ -193,7 +195,8 @@ fn wrap_words(line: &str, width: usize, tab_len: u8) -> Vec<(usize, usize)> {
 }
 
 /// TCT patch: split into whitespace-delimited words (one unit per maximal run of
-/// non-whitespace) plus single-grapheme whitespace units. Upstream used Unicode
+/// non-whitespace) plus single-grapheme whitespace units. No-break spaces
+/// (U+00A0, U+2007, U+202F) belong to the word: they exist to keep it together. Upstream used Unicode
 /// word boundaries, which separate punctuation from the word it touches
 /// (`word,`, `"word`, `(word)`, `a.b`), allowing a wrap right before a comma,
 /// period or closing quote.
@@ -204,7 +207,7 @@ fn word_wrap_units(line: &str) -> Vec<WordWrapUnit> {
     let mut word_start: Option<usize> = None;
 
     for (start, grapheme) in UnicodeSegmentation::grapheme_indices(line, true) {
-        if grapheme.chars().all(char::is_whitespace) {
+        if grapheme.chars().all(is_break_space) {
             if let Some(w_start) = word_start.take() {
                 units.push(WordWrapUnit {
                     start: w_start,
@@ -256,6 +259,11 @@ fn word_wrap_units(line: &str) -> Vec<WordWrapUnit> {
         });
     }
     units
+}
+
+/// TCT patch: whitespace a line may break at.
+fn is_break_space(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
 fn split_range_by_grapheme_width(
@@ -417,6 +425,16 @@ mod tests {
         assert_eq!(segments("aaaa bbbb; cc", WrapMode::Word, 7), vec!["aaaa ", "bbbb; ", "cc"]);
     }
 
+    // TCT patch: a no-break space keeps its words on one row; other spaces break.
+    #[test]
+    fn no_break_spaces_do_not_break() {
+        for nbsp in ["\u{a0}", "\u{2007}", "\u{202f}"] {
+            let line = format!("aa bb{nbsp}cc");
+            assert_eq!(segments(&line, WrapMode::Word, 6), vec!["aa ", &line[3..]], "{nbsp:?}");
+        }
+        assert_eq!(segments("aa bb\u{3000}cc", WrapMode::Word, 6), vec!["aa bb\u{3000}", "cc"]);
+    }
+
     #[test]
     fn hyphen_in_middle_of_word_wraps_after_hyphen() {
         // width 5: "foo-bar" splits into "foo-" and "bar"
@@ -444,7 +462,7 @@ mod tests {
     }
 
     fn indented(line: &str, width: usize) -> Vec<(&str, usize)> {
-        indented_line_ranges(line, WrapMode::WordOrGlyph, width, 4, Some(list_indent))
+        soft_wrap(line, WrapMode::WordOrGlyph, width, 4, list_indent(line))
             .into_iter()
             .map(|(s, e, i)| (&line[s..e], i))
             .collect()
@@ -471,7 +489,7 @@ mod tests {
     fn no_indent_fn_matches_plain_wrapping() {
         let plain = segments("- aaa bbb ccc ddd", WrapMode::WordOrGlyph, 8);
         let none: Vec<&str> =
-            indented_line_ranges("- aaa bbb ccc ddd", WrapMode::WordOrGlyph, 8, 4, None)
+            soft_wrap("- aaa bbb ccc ddd", WrapMode::WordOrGlyph, 8, 4, 0)
                 .into_iter()
                 .map(|(s, e, _)| &"- aaa bbb ccc ddd"[s..e])
                 .collect();

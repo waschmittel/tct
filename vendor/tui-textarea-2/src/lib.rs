@@ -47,4 +47,5 @@ pub use textarea::{
     AtomicCursorBias, AtomicDeleteDirection, AtomicRange, AtomicRangeError,
     AtomicRangeRejectReason, CursorRenderMode, RejectedAtomicRange, TextArea, TextAreaMeasure,
 };
-pub use wrap::WrapMode;
+// TCT patch: `soft_wrap`, so a preview can break lines where the textarea does.
+pub use wrap::{WrapMode, soft_wrap};
