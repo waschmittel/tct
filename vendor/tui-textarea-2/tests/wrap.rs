@@ -215,7 +215,8 @@ fn glyph_mode_combining_grapheme_renders_in_two_rows() {
     textarea.set_wrap_mode(WrapMode::Glyph);
 
     let lines = render_lines(&textarea, 1, 2);
-    assert_eq!(lines, vec!["e".to_string(), "x".to_string()]);
+    // TCT patch: the cursor on `e` covers its whole cluster, so the accent is drawn too.
+    assert_eq!(lines, vec!["e\u{301}".to_string(), "x".to_string()]);
 }
 
 #[test]

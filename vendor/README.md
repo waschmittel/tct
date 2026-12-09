@@ -17,9 +17,22 @@ segment's ranges by rank (cursor 30, search 20, selection 10, custom = its prior
 in insertion order), each patching the ones below (`Style::patch`) — except the cursor, which
 stays opaque. tct-side tests: `insert::text_area_input::tests::*_crossing_a_custom_highlight_*`.
 
+It also measures text per grapheme cluster, as ratatui draws it (ADR-0034): upstream summed
+char widths, so `❤️` took one column and a ZWJ family six while ratatui draws both in two cells —
+soft wrap spilled past the edge and the cursor column drifted. `util::cluster_width` is ratatui's
+own `CellWidth` (0 for a cluster with a control char, which ratatui skips); wrap, screen map, tab
+stops (`insert_tab`, the tab display) and alignment use it. The cursor never stops inside a
+cluster: `Forward`/`Back` step over whole clusters, every other move, `Jump` and search snap to
+the cluster edge in the direction moved (`snap_to_cluster`), Backspace/Delete remove the whole
+cluster, and highlight layers widen to whole clusters (`snap_byte_to_cluster`), so a span edge
+never splits one (ratatui draws the parts at other widths). Upstream tests that pinned per-char
+positions inside clusters are adjusted; tests: `tests/clusters.rs`, `wrap.rs`'s
+`glyph_wrap_measures_grapheme_clusters`.
+
 The fork is **upstream + one patch**: `vendor/patches/tui-textarea-2.patch`
-(touches `wrap.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`; all additions are marked
-`TCT patch`). Never edit `vendor/tui-textarea-2` without regenerating the patch.
+(touches `wrap.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`, `util.rs`,
+`Cargo.toml` (`ratatui-core` ≥ 0.1.2 for `CellWidth`, the `clusters` test) and four upstream tests; all
+additions are marked `TCT patch`). Never edit `vendor/tui-textarea-2` without regenerating the patch.
 
 ```sh
 scripts/vendor-textarea.sh check            # vendor/ == upstream + patch? its tests pass? newer upstream?
@@ -32,6 +45,6 @@ The vendored crate is not a workspace member, so `cargo test` never runs its own
 the patch's); `check` runs them on a copy (`--features search`, as tct uses it). Run it after
 every edit under `vendor/`.
 
-If upstream ever ships hanging indent, undo grouping and the highlight fix, drop the fork: delete `vendor/`, restore the registry
+If upstream ever ships hanging indent, undo grouping, the highlight fix and cluster widths, drop the fork: delete `vendor/`, restore the registry
 dependency in `Cargo.toml`, and remove the `set_wrap_continuation_indent` call in
 `src/insert/text_area_input.rs`.

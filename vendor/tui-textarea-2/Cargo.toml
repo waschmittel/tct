@@ -169,6 +169,10 @@ name = "atomic"
 path = "tests/atomic.rs"
 
 [[test]]
+name = "clusters"
+path = "tests/clusters.rs"
+
+[[test]]
 name = "cursor"
 path = "tests/cursor.rs"
 
@@ -219,7 +223,7 @@ package = "crossterm"
 version = "1.11.1"
 
 [dependencies.ratatui-core]
-version = "0.1.0"
+version = "0.1.2"
 optional = true
 default-features = false
 

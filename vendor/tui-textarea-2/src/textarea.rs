@@ -11,7 +11,7 @@ use crate::screen_map::{DataLine, ScreenLine};
 use crate::scroll::Scrolling;
 #[cfg(feature = "search")]
 use crate::search::Search;
-use crate::util::{Pos, spaces};
+use crate::util::{Pos, snap_to_cluster, spaces, str_width};
 use crate::widget::Viewport;
 use crate::word::{find_word_exclusive_end_forward, find_word_start_backward};
 use crate::wrap::{WrapMode, WrappedLine, wrapped_rows};
@@ -23,7 +23,6 @@ use std::cell::{Cell, RefCell};
 use std::cmp::{self, Ordering};
 use std::fmt;
 use std::time::Instant;
-use unicode_width::UnicodeWidthChar as _;
 
 #[derive(Debug, Clone)]
 enum YankText {
@@ -1339,11 +1338,10 @@ impl<'a> TextArea<'a> {
         }
 
         let DataCursor(row, col) = self.cursor;
-        let width: usize = self.lines[row]
-            .chars()
-            .take(col)
-            .map(|c| c.width().unwrap_or(0))
-            .sum();
+        // TCT patch: the column as drawn, per grapheme cluster.
+        let line = &self.lines[row];
+        let prefix = line.char_indices().nth(col).map_or(line.as_str(), |(i, _)| &line[..i]);
+        let width = str_width(prefix);
         let len = self.tab_len - (width % self.tab_len as usize) as u8;
         self.insert_piece(spaces(len).to_string())
     }
@@ -1436,6 +1434,13 @@ impl<'a> TextArea<'a> {
             return self.delete_newline();
         }
 
+        // TCT patch: a whole grapheme cluster goes (`❤️`, `👍🏽`, a flag), not its last char.
+        let start = snap_to_cluster(&self.lines[row], col - 1, false);
+        if start + 1 < col {
+            self.cursor.1 = start;
+            return self.delete_str(col - start);
+        }
+
         let line = &mut self.lines[row];
         if let Some((offset, c)) = line.char_indices().nth(col - 1) {
             line.remove(offset);
@@ -1477,7 +1482,8 @@ impl<'a> TextArea<'a> {
         // characters and at wrapped boundaries, but deletion consumes one scalar.
         let DataCursor(row, col) = self.cursor;
         if col < self.lines[row].chars().count() {
-            self.cursor.1 += 1;
+            // TCT patch: over the whole grapheme cluster, which `delete_char` then deletes.
+            self.cursor.1 = snap_to_cluster(&self.lines[row], col + 1, true);
         } else if row + 1 < self.lines.len() {
             self.cursor = DataCursor(row + 1, 0);
         } else {
@@ -1846,6 +1852,13 @@ impl<'a> TextArea<'a> {
             .unwrap_or(line.len())
     }
 
+    /// TCT patch: `cursor` on a grapheme cluster boundary (see [`snap_to_cluster`]): moves
+    /// step over whole clusters, and a jump or search match inside one lands on its edge.
+    fn snap_cursor_to_cluster(&self, cursor: DataCursor, forward: bool) -> DataCursor {
+        let DataCursor(row, col) = cursor;
+        DataCursor(row, snap_to_cluster(&self.lines[row], col, forward))
+    }
+
     fn clamp_cursor_to_buffer(&mut self, cursor: (usize, usize)) -> DataCursor {
         if self.lines.is_empty() {
             self.lines.push(String::new());
@@ -2000,6 +2013,7 @@ impl<'a> TextArea<'a> {
                 self.cancel_selection();
             }
             let cursor = self.screen_to_data_cursor(cursor);
+            let cursor = self.snap_cursor_to_cluster(cursor, cursor > self.cursor);
             self.cursor = self
                 .normalize_data_cursor_around_atomic_ranges(cursor, Self::movement_atomic_bias(m));
         }
@@ -3148,7 +3162,8 @@ impl<'a> TextArea<'a> {
             .search
             .forward(&self.lines, self.cursor.into(), match_cursor)
         {
-            self.cursor = cursor.into();
+            // TCT patch: forward past a match inside a cluster, so repeating the search moves on.
+            self.cursor = self.snap_cursor_to_cluster(cursor.into(), true);
             true
         } else {
             false
@@ -3195,7 +3210,8 @@ impl<'a> TextArea<'a> {
             .search
             .back(&self.lines, self.cursor.into(), match_cursor)
         {
-            self.cursor = cursor.into();
+            // TCT patch: onto the start of a cluster the match is inside.
+            self.cursor = self.snap_cursor_to_cluster(cursor.into(), false);
             true
         } else {
             false

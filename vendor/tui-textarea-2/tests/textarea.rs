@@ -2227,15 +2227,14 @@ fn test_delete_next_char() {
 
 #[test]
 fn delete_next_char_consumes_zero_width_scalars() {
+    use unicode_segmentation::UnicodeSegmentation as _;
     for text in ["\0\u{1}\0", "\u{301}\u{200d}", "a\u{301}b", "界🦀"] {
         let mut textarea = TextArea::from([text]);
-        for (offset, ch) in text.char_indices() {
+        // TCT patch: one grapheme cluster at a time (`\u{301}\u{200d}` is one).
+        for (offset, g) in text.grapheme_indices(true) {
             let before = textarea.lines().to_vec();
             assert!(textarea.delete_next_char(), "{text:?} at {offset}");
-            assert_eq!(
-                textarea.lines(),
-                [text[offset + ch.len_utf8()..].to_owned()]
-            );
+            assert_eq!(textarea.lines(), [text[offset + g.len()..].to_owned()]);
             assert_eq!(textarea.cursor(), (0, 0));
             let after = textarea.lines().to_vec();
             assert!(textarea.undo());

@@ -31,7 +31,9 @@ fn search_backward_includes_matches_before_end_of_line() {
         for include_cursor in [false, true] {
             textarea.move_cursor(CursorMove::End);
             assert!(textarea.search_back(include_cursor), "{text:?}");
-            assert_eq!(textarea.cursor(), (0, text.chars().count() - 1));
+            // TCT patch: the match on U+0301 lands on its cluster's start.
+            let last = text.chars().count() - if text.ends_with('\u{301}') { 2 } else { 1 };
+            assert_eq!(textarea.cursor(), (0, last));
         }
     }
 }

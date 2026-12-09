@@ -4,10 +4,9 @@ use crate::ratatui::style::Style;
 use crate::ratatui::text::{Span, Text};
 use crate::ratatui::widgets::{Paragraph, Widget};
 use crate::textarea::{CursorRenderMode, TextArea};
-use crate::util::num_digits;
+use crate::util::{cluster_width, num_digits};
 use portable_atomic::{AtomicU64, Ordering};
 use std::cmp;
-use unicode_width::UnicodeWidthStr as _;
 
 // &mut 'a (u16, u16, u16, u16) is not available since `render` method takes immutable reference of TextArea
 // instance. In the case, the TextArea instance cannot be accessed from any other objects since it is mutablly
@@ -164,7 +163,8 @@ impl<'a> TextArea<'a> {
 
         let mut rendered_width = 0u16;
         for grapheme in rendered.styled_graphemes(Style::default()) {
-            let grapheme_width = u16::try_from(grapheme.symbol.width()).unwrap_or(u16::MAX);
+            // TCT patch: as ratatui measures the cluster (`CellWidth`).
+            let grapheme_width = u16::try_from(cluster_width(grapheme.symbol)).unwrap_or(u16::MAX);
             if grapheme_width > width {
                 continue;
             }

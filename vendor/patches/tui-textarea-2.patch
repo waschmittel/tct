@@ -1,3 +1,26 @@
+diff -ruN --exclude=.cargo-ok a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	1970-01-01 01:00:01
++++ b/Cargo.toml	2026-12-09 22:50:56
+@@ -169,6 +169,10 @@
+ path = "tests/atomic.rs"
+ 
+ [[test]]
++name = "clusters"
++path = "tests/clusters.rs"
++
++[[test]]
+ name = "cursor"
+ path = "tests/cursor.rs"
+ 
+@@ -219,7 +223,7 @@
+ version = "1.11.1"
+ 
+ [dependencies.ratatui-core]
+-version = "0.1.0"
++version = "0.1.2"
+ optional = true
+ default-features = false
+ 
 diff -ruN --exclude=.cargo-ok a/Cargo.toml.orig b/Cargo.toml.orig
 --- a/Cargo.toml.orig	2006-07-24 03:21:28
 +++ b/Cargo.toml.orig	1970-01-01 01:00:00
@@ -117,13 +140,16 @@ diff -ruN --exclude=.cargo-ok a/Cargo.toml.orig b/Cargo.toml.orig
 -rustdoc-args = ["--cfg", "docsrs"]
 diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
 --- a/src/highlight.rs	2006-07-24 03:21:28
-+++ b/src/highlight.rs	2026-12-04 14:43:22
-@@ -2,43 +2,23 @@
++++ b/src/highlight.rs	2026-12-09 22:50:56
+@@ -1,44 +1,24 @@
+ use crate::ratatui::style::Style;
  use crate::ratatui::text::{Line, Span};
- use crate::util::{num_digits, spaces};
+-use crate::util::{num_digits, spaces};
++use crate::util::{cluster_width, num_digits, snap_byte_to_cluster, spaces};
  use std::borrow::Cow;
 -use std::cmp::Ordering;
- use unicode_width::UnicodeWidthChar as _;
+-use unicode_width::UnicodeWidthChar as _;
++use unicode_segmentation::UnicodeSegmentation as _;
  
 -enum Boundary {
 -    Cursor(Style),
@@ -176,7 +202,31 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
  }
  
  #[derive(Clone, Copy, Debug)]
-@@ -107,7 +87,7 @@
+@@ -77,8 +57,9 @@
+ 
+         let tab = spaces(self.tab_len);
+         let mut buf = String::new();
+-        for (i, c) in s.char_indices() {
+-            if c == '\t' {
++        // TCT patch: tab stops count grapheme clusters as drawn (`cluster_width`), not chars.
++        for (i, g) in s.grapheme_indices(true) {
++            if g == "\t" {
+                 if buf.is_empty() {
+                     buf.reserve(s.len());
+                     buf.push_str(&s[..i]);
+@@ -90,9 +71,9 @@
+                 }
+             } else {
+                 if !buf.is_empty() {
+-                    buf.push(c);
++                    buf.push_str(g);
+                 }
+-                self.width += c.width().unwrap_or(0);
++                self.width += cluster_width(g);
+             }
+         }
+ 
+@@ -107,7 +88,7 @@
  pub struct LineHighlighter<'a> {
      line: &'a str,
      spans: Vec<Span<'a>>,
@@ -185,7 +235,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
      style_begin: Style,
      cursor_at_end: bool,
      cursor_cell: CursorCellRender,
-@@ -128,7 +108,7 @@
+@@ -128,7 +109,7 @@
          Self {
              line,
              spans: vec![],
@@ -194,7 +244,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
              style_begin: Style::default(),
              cursor_at_end: false,
              cursor_cell: cursor_cell.into(),
-@@ -152,9 +132,13 @@
+@@ -152,9 +133,13 @@
      pub fn cursor_line(&mut self, cursor_col: usize, style: Style) {
          if let Some((start, c)) = self.line.char_indices().nth(cursor_col) {
              if let CursorCellRender::Draw(cursor_style) = self.cursor_cell {
@@ -211,7 +261,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
              }
          } else {
              self.cursor_at_end = true;
-@@ -169,13 +153,22 @@
+@@ -169,13 +154,22 @@
      #[cfg(feature = "search")]
      pub fn search(&mut self, matches: impl Iterator<Item = (usize, usize)>, style: Style) {
          for (start, end) in matches {
@@ -238,7 +288,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
      // Shared code for selection and custom highlights
      fn multiline_highlight(
          &mut self,
-@@ -184,7 +177,8 @@
+@@ -184,7 +178,8 @@
          start_off: usize,
          end_row: usize,
          end_off: usize,
@@ -248,7 +298,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
      ) {
          let (start, end) = if current_row == start_row {
              if start_row == end_row {
-@@ -201,10 +195,7 @@
+@@ -201,10 +196,7 @@
          } else {
              return;
          };
@@ -260,7 +310,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
      }
  
      pub fn selection(
-@@ -221,16 +212,13 @@
+@@ -221,16 +213,13 @@
              start_off,
              end_row,
              end_off,
@@ -280,7 +330,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
          if select_at_end {
              self.select_at_end = true;
          }
-@@ -250,7 +238,8 @@
+@@ -250,7 +239,8 @@
              start_off,
              end_row,
              end_off,
@@ -290,7 +340,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
          );
      }
  
-@@ -258,7 +247,7 @@
+@@ -258,7 +248,7 @@
          let Self {
              line,
              mut spans,
@@ -299,7 +349,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
              tab_len,
              style_begin,
              cursor_cell,
-@@ -269,7 +258,7 @@
+@@ -269,7 +259,7 @@
          } = self;
          let mut builder = DisplayTextBuilder::new(tab_len, mask);
  
@@ -308,7 +358,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
              let built = builder.build(line);
              if !built.is_empty() {
                  spans.push(Span::styled(built, style_begin));
-@@ -287,33 +276,31 @@
+@@ -287,31 +277,35 @@
              return Line::from(spans);
          }
  
@@ -333,6 +383,15 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
 -                stack.pop().unwrap_or(style_begin)
 -            };
 -            start = end;
++        // Widen every layer to whole grapheme clusters: a span edge inside one (a search
++        // match on the `👩` of a ZWJ family) would make ratatui draw its parts at other widths.
++        for l in &mut layers {
++            l.start = snap_byte_to_cluster(line, l.start, false);
++            l.end = snap_byte_to_cluster(line, l.end, true);
+         }
+-
+-        if start != line.len() {
+-            spans.push(Span::styled(builder.build(&line[start..]), style));
 +        // Cut the line at every layer edge: each segment is then inside or outside of
 +        // every layer as a whole. Stable sort: equal ranks stack in insertion order.
 +        layers.sort_by_key(|l| l.rank);
@@ -358,14 +417,8 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
 +            spans.push(Span::styled(builder.build(&line[start..end]), style));
          }
  
--        if start != line.len() {
--            spans.push(Span::styled(builder.build(&line[start..]), style));
--        }
--
          if cursor_at_end {
-             let style = match cursor_cell {
-                 CursorCellRender::Draw(cursor_style) => cursor_style,
-@@ -332,7 +319,7 @@
+@@ -332,7 +326,7 @@
  #[cfg(test)]
  mod tests {
      use super::*;
@@ -374,7 +427,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
      use std::fmt::Debug;
      use unicode_width::UnicodeWidthStr as _;
  
-@@ -671,6 +658,149 @@
+@@ -671,6 +665,149 @@
                      lh
                  },
                  &[("a", LINE), ("b", CUR), ("c", LINE)][..],
@@ -526,7 +579,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
  
 diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
 --- a/src/history.rs	2006-07-24 03:21:28
-+++ b/src/history.rs	2026-12-04 14:43:22
++++ b/src/history.rs	2026-12-09 22:50:56
 @@ -120,6 +120,8 @@
      kind: EditKind,
      before: Pos,
@@ -705,8 +758,83 @@ diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
      #[test]
 diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
 --- a/src/screen_map.rs	2006-07-24 03:21:28
-+++ b/src/screen_map.rs	2026-12-04 14:43:22
-@@ -77,6 +77,7 @@
++++ b/src/screen_map.rs	2026-12-09 22:50:56
+@@ -1,7 +1,8 @@
+ use crate::cursor::{DataCursor, ScreenCursor};
+ use crate::textarea::TextArea;
++use crate::util::cluster_width;
+ use crate::wrap::{WrappedLine, wrapped_rows};
+-use unicode_width::UnicodeWidthChar;
++use unicode_segmentation::UnicodeSegmentation as _;
+ 
+ #[derive(Debug, Clone, Copy)]
+ pub(crate) struct ScreenLine {
+@@ -21,28 +22,37 @@
+     line.is_ascii() && !line.contains('\t')
+ }
+ 
+-fn char_display_width(c: char, col: usize, tab_len: u8) -> usize {
+-    if c == '\t' {
++// TCT patch: columns are measured per grapheme cluster, as ratatui draws them (upstream
++// summed chars, so `❤️` took one column and a ZWJ family six, and the cursor could stop
++// inside a cluster).
++fn cluster_display_width(g: &str, col: usize, tab_len: u8) -> usize {
++    if g == "\t" {
+         let tab = tab_len.max(1) as usize;
+         let pad = tab - (col % tab);
+         pad.max(1)
+     } else {
+-        c.width().unwrap_or(0)
++        cluster_width(g)
+     }
+ }
+ 
+ fn display_width(text: &str, tab_len: u8) -> usize {
+     let mut col = 0usize;
+-    for c in text.chars() {
+-        col += char_display_width(c, col, tab_len);
++    for g in text.graphemes(true) {
++        col += cluster_display_width(g, col, tab_len);
+     }
+     col
+ }
+ 
++/// The column of the cluster holding char `char_offset` (its start, when inside one).
+ fn screen_col_for_char_offset(text: &str, char_offset: usize, tab_len: u8) -> usize {
+     let mut col = 0usize;
+-    for c in text.chars().take(char_offset) {
+-        col += char_display_width(c, col, tab_len);
++    let mut chars = 0usize;
++    for g in text.graphemes(true) {
++        chars += g.chars().count();
++        if chars > char_offset {
++            break;
++        }
++        col += cluster_display_width(g, col, tab_len);
+     }
+     col
+ }
+@@ -50,16 +60,16 @@
+ fn char_offset_for_screen_col(text: &str, screen_col: usize, tab_len: u8) -> usize {
+     let mut col = 0usize;
+     let mut chars = 0usize;
+-    for c in text.chars() {
++    for g in text.graphemes(true) {
+         if col >= screen_col {
+             break;
+         }
+-        let width = char_display_width(c, col, tab_len);
++        let width = cluster_display_width(g, col, tab_len);
+         if col + width > screen_col {
+             break;
+         }
+         col += width;
+-        chars += 1;
++        chars += g.chars().count();
+     }
+     chars
+ }
+@@ -77,6 +87,7 @@
                  end_col: line.chars().count(),
                  first_in_row: true,
                  last_in_row: true,
@@ -714,7 +842,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
              })
              .collect()
      }
-@@ -88,7 +89,13 @@
+@@ -88,7 +99,13 @@
              .flatten();
  
          let rows = match wrap_width {
@@ -729,7 +857,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
              None => self.fallback_rows(),
          };
  
-@@ -104,18 +111,20 @@
+@@ -104,18 +121,20 @@
  
              let fragment = &self.lines[wrapped.row][wrapped.start_byte..wrapped.end_byte];
              let char_count = wrapped.end_col.saturating_sub(wrapped.start_col);
@@ -760,7 +888,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
                  cursor_max_col,
              });
          }
-@@ -148,7 +157,11 @@
+@@ -148,7 +167,11 @@
          let line = self.screen_line(screen.row);
          let fragment =
              &self.lines[line.wrapped.row][line.wrapped.start_byte..line.wrapped.end_byte];
@@ -773,7 +901,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
          DataCursor(line.wrapped.row, line.wrapped.start_col + char_offset)
      }
  
-@@ -175,7 +188,8 @@
+@@ -175,7 +198,8 @@
          let line = screen_lines[screen_idx];
          let fragment = &self.lines[data.0][line.wrapped.start_byte..line.wrapped.end_byte];
          let char_offset = data.1.saturating_sub(line.wrapped.start_col);
@@ -785,8 +913,25 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
              row: screen_idx,
 diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
 --- a/src/textarea.rs	2006-07-24 03:21:28
-+++ b/src/textarea.rs	2026-12-04 14:43:22
-@@ -219,6 +219,7 @@
++++ b/src/textarea.rs	2026-12-09 22:50:56
+@@ -11,7 +11,7 @@
+ use crate::scroll::Scrolling;
+ #[cfg(feature = "search")]
+ use crate::search::Search;
+-use crate::util::{Pos, spaces};
++use crate::util::{Pos, snap_to_cluster, spaces, str_width};
+ use crate::widget::Viewport;
+ use crate::word::{find_word_exclusive_end_forward, find_word_start_backward};
+ use crate::wrap::{WrapMode, WrappedLine, wrapped_rows};
+@@ -23,7 +23,6 @@
+ use std::cmp::{self, Ordering};
+ use std::fmt;
+ use std::time::Instant;
+-use unicode_width::UnicodeWidthChar as _;
+ 
+ #[derive(Debug, Clone)]
+ enum YankText {
+@@ -219,6 +218,7 @@
      search: Search,
      alignment: Alignment,
      wrap_mode: WrapMode,
@@ -794,7 +939,7 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
      min_rows: u16,
      max_rows: u16,
      pub(crate) placeholder: Text<'a>,
-@@ -339,6 +340,7 @@
+@@ -339,6 +339,7 @@
              search: Search::default(),
              alignment: Alignment::Left,
              wrap_mode: WrapMode::None,
@@ -802,7 +947,69 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
              min_rows: 1,
              max_rows: u16::MAX,
              placeholder: Text::default().style(Style::default().fg(Color::DarkGray)),
-@@ -2027,6 +2029,22 @@
+@@ -1337,11 +1338,10 @@
+         }
+ 
+         let DataCursor(row, col) = self.cursor;
+-        let width: usize = self.lines[row]
+-            .chars()
+-            .take(col)
+-            .map(|c| c.width().unwrap_or(0))
+-            .sum();
++        // TCT patch: the column as drawn, per grapheme cluster.
++        let line = &self.lines[row];
++        let prefix = line.char_indices().nth(col).map_or(line.as_str(), |(i, _)| &line[..i]);
++        let width = str_width(prefix);
+         let len = self.tab_len - (width % self.tab_len as usize) as u8;
+         self.insert_piece(spaces(len).to_string())
+     }
+@@ -1434,6 +1434,13 @@
+             return self.delete_newline();
+         }
+ 
++        // TCT patch: a whole grapheme cluster goes (`❤️`, `👍🏽`, a flag), not its last char.
++        let start = snap_to_cluster(&self.lines[row], col - 1, false);
++        if start + 1 < col {
++            self.cursor.1 = start;
++            return self.delete_str(col - start);
++        }
++
+         let line = &mut self.lines[row];
+         if let Some((offset, c)) = line.char_indices().nth(col - 1) {
+             line.remove(offset);
+@@ -1475,7 +1482,8 @@
+         // characters and at wrapped boundaries, but deletion consumes one scalar.
+         let DataCursor(row, col) = self.cursor;
+         if col < self.lines[row].chars().count() {
+-            self.cursor.1 += 1;
++            // TCT patch: over the whole grapheme cluster, which `delete_char` then deletes.
++            self.cursor.1 = snap_to_cluster(&self.lines[row], col + 1, true);
+         } else if row + 1 < self.lines.len() {
+             self.cursor = DataCursor(row + 1, 0);
+         } else {
+@@ -1844,6 +1852,13 @@
+             .unwrap_or(line.len())
+     }
+ 
++    /// TCT patch: `cursor` on a grapheme cluster boundary (see [`snap_to_cluster`]): moves
++    /// step over whole clusters, and a jump or search match inside one lands on its edge.
++    fn snap_cursor_to_cluster(&self, cursor: DataCursor, forward: bool) -> DataCursor {
++        let DataCursor(row, col) = cursor;
++        DataCursor(row, snap_to_cluster(&self.lines[row], col, forward))
++    }
++
+     fn clamp_cursor_to_buffer(&mut self, cursor: (usize, usize)) -> DataCursor {
+         if self.lines.is_empty() {
+             self.lines.push(String::new());
+@@ -1998,6 +2013,7 @@
+                 self.cancel_selection();
+             }
+             let cursor = self.screen_to_data_cursor(cursor);
++            let cursor = self.snap_cursor_to_cluster(cursor, cursor > self.cursor);
+             self.cursor = self
+                 .normalize_data_cursor_around_atomic_ranges(cursor, Self::movement_atomic_bias(m));
+         }
+@@ -2027,6 +2043,22 @@
          }
      }
  
@@ -825,7 +1032,7 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
      /// Redo the last undo change. This method returns if the redo modified text contents or not in the textarea.
      /// ```
      /// use tui_textarea::{TextArea, CursorMove};
-@@ -2847,6 +2865,19 @@
+@@ -2847,6 +2879,19 @@
          self.wrap_mode
      }
  
@@ -845,7 +1052,7 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
      /// Set the minimum preferred height in rows.
      ///
      /// The value is applied to measured outer rows (content + block chrome). Setting 0 is
-@@ -2940,7 +2971,14 @@
+@@ -2940,7 +2985,14 @@
          }
  
          let rows = if let Some(wrap_width) = self.layout_metrics(width_cols).wrap_width() {
@@ -861,10 +1068,109 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
          } else {
              self.lines.len()
          };
+@@ -3110,7 +3162,8 @@
+             .search
+             .forward(&self.lines, self.cursor.into(), match_cursor)
+         {
+-            self.cursor = cursor.into();
++            // TCT patch: forward past a match inside a cluster, so repeating the search moves on.
++            self.cursor = self.snap_cursor_to_cluster(cursor.into(), true);
+             true
+         } else {
+             false
+@@ -3157,7 +3210,8 @@
+             .search
+             .back(&self.lines, self.cursor.into(), match_cursor)
+         {
+-            self.cursor = cursor.into();
++            // TCT patch: onto the start of a cluster the match is inside.
++            self.cursor = self.snap_cursor_to_cluster(cursor.into(), false);
+             true
+         } else {
+             false
+diff -ruN --exclude=.cargo-ok a/src/util.rs b/src/util.rs
+--- a/src/util.rs	2006-07-24 03:21:28
++++ b/src/util.rs	2026-12-09 22:50:56
+@@ -1,3 +1,5 @@
++use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
++
+ pub fn spaces(size: u8) -> &'static str {
+     const SPACES: &str = "                                                                                                                                                                                                                                                                ";
+     &SPACES[..size as usize]
+@@ -18,4 +20,57 @@
+     pub fn new(row: usize, col: usize, offset: usize) -> Self {
+         Self { row, col, offset }
+     }
++}
++
++/// TCT patch: the cells ratatui draws grapheme cluster `g` in (`CellWidth`, as `Buffer`
++/// and `Span` measure it); a cluster holding a control char is not drawn at all. Widths
++/// are per cluster, never per char: `❤️` takes two cells, its chars one and none.
++pub(crate) fn cluster_width(g: &str) -> usize {
++    use crate::ratatui::buffer::CellWidth as _;
++    if g.contains(char::is_control) {
++        0
++    } else {
++        usize::from(g.cell_width())
++    }
++}
++
++/// TCT patch: the display width of `s`, summed per grapheme cluster.
++pub(crate) fn str_width(s: &str) -> usize {
++    s.graphemes(true).map(cluster_width).sum()
++}
++
++/// TCT patch: char column `col` of `line` moved onto a grapheme cluster boundary: to the
++/// end of the cluster it is inside when `forward`, else to its start. A cursor inside a
++/// cluster would split it into spans, which ratatui draws at other widths.
++pub(crate) fn snap_to_cluster(line: &str, col: usize, forward: bool) -> usize {
++    if line.is_ascii() {
++        return col;
++    }
++    let mut start = 0;
++    for g in line.graphemes(true) {
++        let end = start + g.chars().count();
++        if col < end {
++            return if col == start || !forward { start } else { end };
++        }
++        start = end;
++    }
++    col
++}
++
++/// TCT patch: byte offset `at` of `line` moved onto a grapheme cluster boundary, to the
++/// start of its cluster (`forward` false) or its end.
++pub(crate) fn snap_byte_to_cluster(line: &str, at: usize, forward: bool) -> usize {
++    if line.is_ascii() || at >= line.len() {
++        return at.min(line.len());
++    }
++    let mut cursor = GraphemeCursor::new(at, line.len(), true);
++    if cursor.is_boundary(line, 0).unwrap_or(true) {
++        return at;
++    }
++    let to = if forward {
++        cursor.next_boundary(line, 0)
++    } else {
++        cursor.prev_boundary(line, 0)
++    };
++    to.ok().flatten().unwrap_or(at)
+ }
 diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
 --- a/src/widget.rs	2006-07-24 03:21:28
-+++ b/src/widget.rs	2026-12-04 14:43:22
-@@ -105,7 +105,15 @@
++++ b/src/widget.rs	2026-12-09 22:50:56
+@@ -4,10 +4,9 @@
+ use crate::ratatui::text::{Span, Text};
+ use crate::ratatui::widgets::{Paragraph, Widget};
+ use crate::textarea::{CursorRenderMode, TextArea};
+-use crate::util::num_digits;
++use crate::util::{cluster_width, num_digits};
+ use portable_atomic::{AtomicU64, Ordering};
+ use std::cmp;
+-use unicode_width::UnicodeWidthStr as _;
+ 
+ // &mut 'a (u16, u16, u16, u16) is not available since `render` method takes immutable reference of TextArea
+ // instance. In the case, the TextArea instance cannot be accessed from any other objects since it is mutablly
+@@ -105,7 +104,15 @@
          let mut lines = Vec::with_capacity(bottom_row - top_row);
          for row in &screen_lines[top_row..bottom_row] {
              let line = &self.lines()[row.wrapped.row];
@@ -881,9 +1187,29 @@ diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
          }
          Text::from(lines)
      }
+@@ -156,7 +163,8 @@
+ 
+         let mut rendered_width = 0u16;
+         for grapheme in rendered.styled_graphemes(Style::default()) {
+-            let grapheme_width = u16::try_from(grapheme.symbol.width()).unwrap_or(u16::MAX);
++            // TCT patch: as ratatui measures the cluster (`CellWidth`).
++            let grapheme_width = u16::try_from(cluster_width(grapheme.symbol)).unwrap_or(u16::MAX);
+             if grapheme_width > width {
+                 continue;
+             }
 diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
 --- a/src/wrap.rs	2006-07-24 03:21:28
-+++ b/src/wrap.rs	2026-12-04 14:43:22
++++ b/src/wrap.rs	2026-12-09 22:50:56
+@@ -2,8 +2,8 @@
+ use arbitrary::Arbitrary;
+ #[cfg(feature = "serde")]
+ use serde::{Deserialize, Serialize};
++use crate::util::cluster_width;
+ use unicode_segmentation::UnicodeSegmentation;
+-use unicode_width::UnicodeWidthChar;
+ 
+ /// Specify how logical lines are soft-wrapped at render time.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 @@ -31,8 +31,13 @@
      pub end_col: usize,
      pub first_in_row: bool,
@@ -1039,7 +1365,42 @@ diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
      units
  }
  
-@@ -311,5 +389,81 @@
+@@ -234,16 +312,17 @@
+     display_width_to(text, start_width, tab_len).saturating_sub(start_width)
+ }
+ 
++/// TCT patch: measured per grapheme cluster as ratatui draws it (was per char).
+ fn display_width_to(text: &str, mut width: usize, tab_len: u8) -> usize {
+-    for c in text.chars() {
+-        if c == '\t' {
++    for g in text.graphemes(true) {
++        if g == "\t" {
+             if tab_len > 0 {
+                 let tab = tab_len as usize;
+                 let pad = tab - (width % tab);
+                 width += pad;
+             }
+         } else {
+-            width += c.width().unwrap_or(0);
++            width += cluster_width(g);
+         }
+     }
+     width
+@@ -307,9 +386,95 @@
+         assert_eq!(have, vec!["e\u{301}", "x"]);
+     }
+ 
++    // TCT patch: clusters take the cells ratatui draws them in, not the sum of their chars.
+     #[test]
++    fn glyph_wrap_measures_grapheme_clusters() {
++        // ❤️ is 1 + 0 per char but two cells; the ZWJ family 6 per char but two cells.
++        assert_eq!(segments("a❤\u{fe0f}b", WrapMode::Glyph, 2), vec!["a", "❤\u{fe0f}", "b"]);
++        let family = "👨\u{200d}👩\u{200d}👧";
++        assert_eq!(segments(&format!("{family}{family}x"), WrapMode::Glyph, 4).len(), 2);
++        assert_eq!(segments("🇩🇪🇩🇪", WrapMode::Glyph, 2), vec!["🇩🇪", "🇩🇪"]);
++    }
++
++    #[test]
      fn tab_width_is_accounted_for_in_wrap() {
          let have = segments("\tX", WrapMode::WordOrGlyph, 2);
          assert_eq!(have, vec!["\t", "X"]);
@@ -1121,3 +1482,274 @@ diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
 +        assert_eq!(plain, none);
      }
  }
+diff -ruN --exclude=.cargo-ok a/tests/clusters.rs b/tests/clusters.rs
+--- a/tests/clusters.rs	1970-01-01 01:00:00
++++ b/tests/clusters.rs	2026-12-09 22:50:56
+@@ -0,0 +1,170 @@
++// TCT patch: grapheme clusters are measured as ratatui draws them, and the cursor never
++// stops inside one.
++use ratatui::buffer::{Buffer, CellWidth as _};
++use ratatui::layout::Rect;
++use ratatui::style::{Modifier, Style};
++use ratatui::widgets::Widget as _;
++use tui_textarea::{CursorMove, TextArea, WrapMode};
++use unicode_segmentation::UnicodeSegmentation as _;
++
++/// Clusters whose width differs from the sum of their chars, plus ones that agree.
++const CLUSTERS: &[&str] = &[
++    "❤\u{fe0f}",                     // VS16: 1 + 0 per char, two cells
++    "👍\u{1f3fd}",                   // skin tone: 2 + 2 per char, two cells
++    "👨\u{200d}👩\u{200d}👧",        // ZWJ family: 6 per char, two cells
++    "🇩🇪",                           // flag: 1 + 1 per char, two cells
++    "1\u{fe0f}\u{20e3}",             // keycap: 1 per char, two cells
++    "e\u{301}",                      // combining acute: one cell
++    "日",                            // wide
++    "\u{a0}",                        // NBSP
++    "\u{3000}",                      // ideographic space
++    "x",
++];
++
++fn cluster_starts(line: &str) -> Vec<usize> {
++    let mut col = 0;
++    let mut starts = vec![0];
++    for g in line.graphemes(true) {
++        col += g.chars().count();
++        starts.push(col);
++    }
++    starts
++}
++
++fn render(ta: &TextArea<'_>, width: u16, height: u16) -> Buffer {
++    let area = Rect::new(0, 0, width, height);
++    let mut buf = Buffer::empty(area);
++    ta.render(area, &mut buf);
++    buf
++}
++
++/// Row `y` as drawn: the symbols of the cells not covered by a wide one before them.
++fn drawn(buf: &Buffer, y: u16) -> Vec<(u16, String)> {
++    let mut out = Vec::new();
++    let mut x = 0;
++    while x < buf.area.width {
++        let cell = &buf[(x, y)];
++        out.push((x, cell.symbol().to_string()));
++        x += cell.symbol().cell_width().max(1);
++    }
++    out
++}
++
++fn line_of(n: usize) -> String {
++    CLUSTERS.iter().cycle().take(n).copied().collect()
++}
++
++#[test]
++fn forward_and_back_step_over_whole_clusters() {
++    let line = line_of(CLUSTERS.len());
++    let mut ta = TextArea::from([line.as_str()]);
++    let starts = cluster_starts(&line);
++    let mut seen = vec![ta.cursor().1];
++    while ta.cursor().1 < *starts.last().unwrap() {
++        ta.move_cursor(CursorMove::Forward);
++        seen.push(ta.cursor().1);
++    }
++    assert_eq!(seen, starts);
++    let mut back = vec![ta.cursor().1];
++    while ta.cursor().1 > 0 {
++        ta.move_cursor(CursorMove::Back);
++        back.push(ta.cursor().1);
++    }
++    back.reverse();
++    assert_eq!(back, starts);
++}
++
++#[test]
++fn backspace_and_delete_remove_whole_clusters() {
++    for g in CLUSTERS {
++        let mut ta = TextArea::from([format!("a{g}b")]);
++        ta.move_cursor(CursorMove::Forward);
++        ta.move_cursor(CursorMove::Forward);
++        ta.delete_char();
++        assert_eq!(ta.lines(), ["ab"], "backspace {g:?}");
++        assert_eq!(ta.cursor(), (0, 1));
++        ta.undo();
++        assert_eq!(ta.lines(), [format!("a{g}b")], "undo {g:?}");
++
++        let mut ta = TextArea::from([format!("a{g}b")]);
++        ta.move_cursor(CursorMove::Forward);
++        ta.delete_next_char();
++        assert_eq!(ta.lines(), ["ab"], "delete {g:?}");
++        assert_eq!(ta.cursor(), (0, 1));
++    }
++}
++
++#[test]
++fn moves_into_a_cluster_land_on_its_edge() {
++    let family = "👨\u{200d}👩\u{200d}👧";
++    let mut ta = TextArea::from([format!("ab{family}"), format!("{family}cd")]);
++    // A jump into the family lands on the edge in the direction it moved.
++    ta.move_cursor(CursorMove::Jump(0, 4));
++    assert_eq!(ta.cursor(), (0, 7));
++    ta.move_cursor(CursorMove::Jump(0, 3));
++    assert_eq!(ta.cursor(), (0, 2));
++    // Bottom keeps the column, which is inside the family on the next line.
++    ta.move_cursor(CursorMove::Jump(0, 2));
++    ta.move_cursor(CursorMove::Bottom);
++    assert_eq!(ta.cursor(), (1, 5));
++    ta.move_cursor(CursorMove::Top);
++    assert_eq!(ta.cursor(), (0, 2));
++}
++
++#[test]
++fn soft_wrap_fits_clusters_and_the_cursor_covers_one() {
++    let line = line_of(60);
++    for width in [5u16, 8, 13] {
++        let mut ta = TextArea::from([line.as_str()]);
++        ta.set_wrap_mode(WrapMode::Glyph);
++        ta.set_cursor_style(Style::default().add_modifier(Modifier::REVERSED));
++        let starts = cluster_starts(&line);
++        let clusters: Vec<&str> = line.graphemes(true).collect();
++        for (i, _) in clusters.iter().enumerate().step_by(7) {
++            ta.move_cursor(CursorMove::Jump(0, starts[i] as u16));
++            let buf = render(&ta, width, 40);
++            let rows: Vec<Vec<(u16, String)>> = (0..40).map(|y| drawn(&buf, y)).collect();
++            // Every cluster is drawn whole and nothing is cut at the right edge.
++            let text: String = rows
++                .iter()
++                .map(|r| r.iter().map(|(_, s)| s.as_str()).collect::<String>())
++                .map(|r| r.trim_end_matches(' ').to_string())
++                .collect();
++            assert_eq!(text, line, "width {width}");
++            // The cursor cell holds exactly the cluster under the cursor.
++            let cursor: Vec<String> = (0..40)
++                .flat_map(|y| (0..width).map(move |x| (x, y)))
++                .filter(|&p| buf[p].modifier.contains(Modifier::REVERSED))
++                .map(|p| buf[p].symbol().to_string())
++                .collect();
++            assert_eq!(cursor.first().map(String::as_str), Some(clusters[i]), "width {width}");
++        }
++    }
++}
++
++#[cfg(feature = "search")]
++#[test]
++fn a_search_match_inside_a_cluster_does_not_split_it() {
++    let family = "👨\u{200d}👩\u{200d}👧";
++    let line = format!("a{family}b");
++    let plain = render(&TextArea::from([line.as_str()]), 10, 1);
++    let mut ta = TextArea::from([line.as_str()]);
++    ta.set_search_pattern("👩").unwrap();
++    assert!(ta.search_forward(true));
++    assert_eq!(ta.cursor(), (0, 6), "forward past the cluster the match is in");
++    assert!(ta.search_back(false));
++    assert_eq!(ta.cursor(), (0, 1), "back onto its start");
++    let searched = render(&ta, 10, 1);
++    let symbols = |b: &Buffer| drawn(b, 0).into_iter().map(|(_, s)| s).collect::<Vec<_>>();
++    assert_eq!(symbols(&searched), symbols(&plain));
++}
++
++#[test]
++fn tab_stops_count_clusters_as_drawn() {
++    let mut ta = TextArea::from(["❤\u{fe0f}"]);
++    ta.set_tab_length(4);
++    ta.move_cursor(CursorMove::End);
++    ta.insert_tab();
++    // ❤️ takes two cells, so the stop at 4 is two spaces away (per char it was three).
++    assert_eq!(ta.lines(), ["❤\u{fe0f}  "]);
++}
+diff -ruN --exclude=.cargo-ok a/tests/cursor.rs b/tests/cursor.rs
+--- a/tests/cursor.rs	2006-07-24 03:21:28
++++ b/tests/cursor.rs	2026-12-09 22:50:56
+@@ -110,7 +110,9 @@
+ 
+ #[test]
+ fn up() {
+-    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾"]]
++    // TCT patch: one-char clusters, so every column is a cursor position (was
++    // "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾", where column 2 is inside 🤟🏿; see tests/clusters.rs).
++    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟💋"]]
+     {
+         let mut t = TextArea::from(text);
+ 
+@@ -144,7 +146,9 @@
+ 
+ #[test]
+ fn down() {
+-    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾"]]
++    // TCT patch: one-char clusters, so every column is a cursor position (was
++    // "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾", where column 2 is inside 🤟🏿; see tests/clusters.rs).
++    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟💋"]]
+     {
+         let mut t = TextArea::from(text);
+ 
+@@ -213,7 +217,9 @@
+ 
+ #[test]
+ fn top() {
+-    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾"]]
++    // TCT patch: one-char clusters, so every column is a cursor position (was
++    // "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾", where column 2 is inside 🤟🏿; see tests/clusters.rs).
++    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟💋"]]
+     {
+         let mut t = TextArea::from(text);
+         for row in 0..=2 {
+@@ -244,7 +250,9 @@
+ 
+ #[test]
+ fn bottom() {
+-    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾"]]
++    // TCT patch: one-char clusters, so every column is a cursor position (was
++    // "👪🤟🏿👩🏻‍❤️‍💋‍👨🏾", where column 2 is inside 🤟🏿; see tests/clusters.rs).
++    for text in [["abc", "def", "ghi"], ["あいう", "🐶🐱🐰", "👪🤟💋"]]
+     {
+         let mut t = TextArea::from(text);
+         for row in 0..=2 {
+diff -ruN --exclude=.cargo-ok a/tests/search.rs b/tests/search.rs
+--- a/tests/search.rs	2006-07-24 03:21:28
++++ b/tests/search.rs	2026-12-09 22:50:56
+@@ -31,7 +31,9 @@
+         for include_cursor in [false, true] {
+             textarea.move_cursor(CursorMove::End);
+             assert!(textarea.search_back(include_cursor), "{text:?}");
+-            assert_eq!(textarea.cursor(), (0, text.chars().count() - 1));
++            // TCT patch: the match on U+0301 lands on its cluster's start.
++            let last = text.chars().count() - if text.ends_with('\u{301}') { 2 } else { 1 };
++            assert_eq!(textarea.cursor(), (0, last));
+         }
+     }
+ }
+diff -ruN --exclude=.cargo-ok a/tests/textarea.rs b/tests/textarea.rs
+--- a/tests/textarea.rs	2006-07-24 03:21:28
++++ b/tests/textarea.rs	2026-12-09 22:50:56
+@@ -2227,15 +2227,14 @@
+ 
+ #[test]
+ fn delete_next_char_consumes_zero_width_scalars() {
++    use unicode_segmentation::UnicodeSegmentation as _;
+     for text in ["\0\u{1}\0", "\u{301}\u{200d}", "a\u{301}b", "界🦀"] {
+         let mut textarea = TextArea::from([text]);
+-        for (offset, ch) in text.char_indices() {
++        // TCT patch: one grapheme cluster at a time (`\u{301}\u{200d}` is one).
++        for (offset, g) in text.grapheme_indices(true) {
+             let before = textarea.lines().to_vec();
+             assert!(textarea.delete_next_char(), "{text:?} at {offset}");
+-            assert_eq!(
+-                textarea.lines(),
+-                [text[offset + ch.len_utf8()..].to_owned()]
+-            );
++            assert_eq!(textarea.lines(), [text[offset + g.len()..].to_owned()]);
+             assert_eq!(textarea.cursor(), (0, 0));
+             let after = textarea.lines().to_vec();
+             assert!(textarea.undo());
+diff -ruN --exclude=.cargo-ok a/tests/wrap.rs b/tests/wrap.rs
+--- a/tests/wrap.rs	2006-07-24 03:21:28
++++ b/tests/wrap.rs	2026-12-09 22:50:56
+@@ -215,7 +215,8 @@
+     textarea.set_wrap_mode(WrapMode::Glyph);
+ 
+     let lines = render_lines(&textarea, 1, 2);
+-    assert_eq!(lines, vec!["e".to_string(), "x".to_string()]);
++    // TCT patch: the cursor on `e` covers its whole cluster, so the accent is drawn too.
++    assert_eq!(lines, vec!["e\u{301}".to_string(), "x".to_string()]);
+ }
+ 
+ #[test]

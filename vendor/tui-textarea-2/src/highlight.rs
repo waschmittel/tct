@@ -1,8 +1,8 @@
 use crate::ratatui::style::Style;
 use crate::ratatui::text::{Line, Span};
-use crate::util::{num_digits, spaces};
+use crate::util::{cluster_width, num_digits, snap_byte_to_cluster, spaces};
 use std::borrow::Cow;
-use unicode_width::UnicodeWidthChar as _;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 // TCT patch: highlights are layers over byte ranges, resolved per segment, instead of a
 // push/pop style stack (which mis-styled partially overlapping ranges, e.g. a selection
@@ -57,8 +57,9 @@ impl DisplayTextBuilder {
 
         let tab = spaces(self.tab_len);
         let mut buf = String::new();
-        for (i, c) in s.char_indices() {
-            if c == '\t' {
+        // TCT patch: tab stops count grapheme clusters as drawn (`cluster_width`), not chars.
+        for (i, g) in s.grapheme_indices(true) {
+            if g == "\t" {
                 if buf.is_empty() {
                     buf.reserve(s.len());
                     buf.push_str(&s[..i]);
@@ -70,9 +71,9 @@ impl DisplayTextBuilder {
                 }
             } else {
                 if !buf.is_empty() {
-                    buf.push(c);
+                    buf.push_str(g);
                 }
-                self.width += c.width().unwrap_or(0);
+                self.width += cluster_width(g);
             }
         }
 
@@ -276,6 +277,12 @@ impl<'a> LineHighlighter<'a> {
             return Line::from(spans);
         }
 
+        // Widen every layer to whole grapheme clusters: a span edge inside one (a search
+        // match on the `👩` of a ZWJ family) would make ratatui draw its parts at other widths.
+        for l in &mut layers {
+            l.start = snap_byte_to_cluster(line, l.start, false);
+            l.end = snap_byte_to_cluster(line, l.end, true);
+        }
         // Cut the line at every layer edge: each segment is then inside or outside of
         // every layer as a whole. Stable sort: equal ranks stack in insertion order.
         layers.sort_by_key(|l| l.rank);

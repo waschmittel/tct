@@ -2,8 +2,8 @@
 use arbitrary::Arbitrary;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use crate::util::cluster_width;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthChar;
 
 /// Specify how logical lines are soft-wrapped at render time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,16 +312,17 @@ fn display_width_from(text: &str, start_width: usize, tab_len: u8) -> usize {
     display_width_to(text, start_width, tab_len).saturating_sub(start_width)
 }
 
+/// TCT patch: measured per grapheme cluster as ratatui draws it (was per char).
 fn display_width_to(text: &str, mut width: usize, tab_len: u8) -> usize {
-    for c in text.chars() {
-        if c == '\t' {
+    for g in text.graphemes(true) {
+        if g == "\t" {
             if tab_len > 0 {
                 let tab = tab_len as usize;
                 let pad = tab - (width % tab);
                 width += pad;
             }
         } else {
-            width += c.width().unwrap_or(0);
+            width += cluster_width(g);
         }
     }
     width
@@ -383,6 +384,16 @@ mod tests {
     fn glyph_wrap_keeps_combining_grapheme_cluster() {
         let have = segments("e\u{301}x", WrapMode::Glyph, 1);
         assert_eq!(have, vec!["e\u{301}", "x"]);
+    }
+
+    // TCT patch: clusters take the cells ratatui draws them in, not the sum of their chars.
+    #[test]
+    fn glyph_wrap_measures_grapheme_clusters() {
+        // ❤️ is 1 + 0 per char but two cells; the ZWJ family 6 per char but two cells.
+        assert_eq!(segments("a❤\u{fe0f}b", WrapMode::Glyph, 2), vec!["a", "❤\u{fe0f}", "b"]);
+        let family = "👨\u{200d}👩\u{200d}👧";
+        assert_eq!(segments(&format!("{family}{family}x"), WrapMode::Glyph, 4).len(), 2);
+        assert_eq!(segments("🇩🇪🇩🇪", WrapMode::Glyph, 2), vec!["🇩🇪", "🇩🇪"]);
     }
 
     #[test]
