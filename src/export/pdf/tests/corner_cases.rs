@@ -301,8 +301,8 @@ pub(super) fn corner_cases() -> Vec<(&'static str, BoardMeta, Card)> {
     cases
 }
 
-/// Definitions first, references spread over several pages: a note is on
-/// the page of its reference, wherever it is defined.
+/// Definitions first, references spread over several pages (also inside
+/// emphasis): a note is on the page of its reference, wherever it is defined.
 pub(super) fn footnote_example() -> String {
     let mut text = String::from(
         "[^late]: Defined at the top, shown on the page of its reference.\n\
@@ -316,7 +316,7 @@ pub(super) fn footnote_example() -> String {
             "Filler paragraph {i} pushes the next reference down.\n"
         ));
     }
-    text.push_str("\nLater on[^fn-long], citing the first again[^1], and a missing one[^nope].\n\n| Cell | Note |\n|---|---|\n| a | with a note[^late] |\n\n- list item[^fn-long]\n\n> quote[^1]\n");
+    text.push_str("\nLater on[^fn-long], citing the first again[^1], and a missing one[^nope].\n\n**Bold with a note[^late]**, *italic[^1]* and ~~struck[^fn-long]~~.\n\n| Cell | Note |\n|---|---|\n| a | with a note[^late] |\n\n- list item[^fn-long]\n\n> quote[^1]\n");
     text
 }
 

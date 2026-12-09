@@ -400,52 +400,74 @@ pub fn inline(text: &str, base: Style, lang: Lang) -> Vec<Run> {
     // Unmarked text is the stretch `start..i`.
     let mut start = 0;
     let mut i = 0;
-
-    let flush = |from: usize, to: usize, runs: &mut Vec<Run>| {
-        if from < to {
-            runs.push(Run {
-                text: typeset(&chars, from, to, lang),
-                style: base,
-            });
-        }
-    };
-
     while i < chars.len() {
-        // `footnote::extract` wrapped the marker of each resolved reference.
-        if chars[i] == footnote::OPEN
-            && let Some(len) = chars[i + 1..].iter().position(|&c| c == footnote::CLOSE)
-        {
-            flush(start, i, &mut runs);
-            let label: String = chars[i + 1..i + 1 + len].iter().collect();
-            runs.push(Run {
-                text: note_marker(&label),
-                style: Style { sup: true, ..base },
-            });
-            i += len + 2;
-            start = i;
+        // A note marker's label is not markup.
+        if let Some(len) = note_len(&chars[i..]) {
+            i += len;
             continue;
         }
         // Same spans as the terminal read view (ADR-0029).
         if let Some(span) = span_at(&chars, i) {
-            flush(start, i, &mut runs);
+            text_runs(&chars, start..i, base, lang, &mut runs);
             let content = span.content();
             let style = mark_style(span.mark, base);
-            runs.push(Run {
-                text: if style.code {
-                    chars[content].iter().collect()
-                } else {
-                    typeset(&chars, content.start, content.end, lang)
-                },
-                style,
-            });
+            if style.code {
+                runs.push(Run {
+                    text: chars[content].iter().collect(),
+                    style,
+                });
+            } else {
+                // References count inside emphasis (the syntax tree's rule).
+                text_runs(&chars, content, style, lang, &mut runs);
+            }
             i = span.end();
             start = i;
             continue;
         }
         i += 1;
     }
-    flush(start, chars.len(), &mut runs);
+    text_runs(&chars, start..chars.len(), base, lang, &mut runs);
     runs
+}
+
+/// `chars[range]` as typeset runs in `style`, each resolved reference
+/// (`OPEN` marker `CLOSE`, see `Mapper::resolved`) as its raised marker.
+fn text_runs(chars: &[char], range: Range<usize>, style: Style, lang: Lang, runs: &mut Vec<Run>) {
+    let push = |from: usize, to: usize, runs: &mut Vec<Run>| {
+        if from < to {
+            runs.push(Run {
+                text: typeset(chars, from, to, lang),
+                style,
+            });
+        }
+    };
+    let (mut start, mut i) = (range.start, range.start);
+    while i < range.end {
+        let Some(len) = note_len(&chars[i..range.end]) else {
+            i += 1;
+            continue;
+        };
+        push(start, i, runs);
+        let label: String = chars[i + 1..i + len - 1].iter().collect();
+        runs.push(Run {
+            text: note_marker(&label),
+            style: Style { sup: true, ..style },
+        });
+        i += len;
+        start = i;
+    }
+    push(start, range.end, runs);
+}
+
+/// Length of the resolved reference (`OPEN` marker `CLOSE`) `chars` start with.
+fn note_len(chars: &[char]) -> Option<usize> {
+    if chars.first() != Some(&footnote::OPEN) {
+        return None;
+    }
+    chars
+        .iter()
+        .position(|&c| c == footnote::CLOSE)
+        .map(|close| close + 1)
 }
 
 /// `base` with the emphasis of `mark` added.
@@ -987,6 +1009,36 @@ mod tests {
         assert_eq!(notes(&doc), [("x", vec!["first".into()])]);
         assert_eq!(texts(&doc.blocks), ["a[x]9"]);
         assert_eq!(sups(&doc.blocks), ["[x]"]);
+    }
+
+    /// A reference inside emphasis is raised like any other, keeps the
+    /// emphasis, and no marker char reaches a run.
+    #[test]
+    fn references_inside_emphasis_are_raised() {
+        let doc = parse_doc(
+            "**word[^1]** *it[^n]* ~~gone[^1]~~ ***both[^n]*** `c[^1]`\n\n[^1]: one\n[^n]: en",
+            Lang::En,
+        );
+        assert_eq!(texts(&doc.blocks), ["word[1] it[n] gone[1] both[n] c[^1]"]);
+        assert_eq!(sups(&doc.blocks), ["[1]", "[n]", "[1]", "[n]"]);
+        let Block::Text { runs, .. } = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks[0]);
+        };
+        let style = |text: &str| runs.iter().find(|r| r.text == text).unwrap().style;
+        assert!(style("word").bold && !style("word").sup);
+        let marks: Vec<Style> = runs
+            .iter()
+            .filter(|r| r.style.sup)
+            .map(|r| r.style)
+            .collect();
+        assert!(
+            marks[0].bold && marks[1].italic && marks[2].strike,
+            "{marks:?}"
+        );
+        assert!(marks[3].bold && marks[3].italic, "{marks:?}");
+        assert!(style("c[^1]").code && !style("c[^1]").sup);
+        let forged = |r: &Run| r.text.contains([footnote::OPEN, footnote::CLOSE]);
+        assert!(!runs.iter().any(forged), "{runs:?}");
     }
 
     #[test]

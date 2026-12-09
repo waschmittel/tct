@@ -156,6 +156,37 @@ fn the_reference_never_ends_up_apart_from_its_note_at_a_page_boundary() {
     assert!(first && second, "the sweep must cover both outcomes");
 }
 
+/// References inside emphasis, in text, a heading, a list item and a table
+/// cell: raised and emphasized like their span, their notes on their page,
+/// and no `?` (a marker char the fonts lack) is drawn.
+#[test]
+fn references_inside_emphasis_are_raised_with_their_note_on_the_page() {
+    let text = format!(
+        "{}\n\n# **Head[^1]**\n\n**bold[^1]** *it[^n]*\n\n- ~~gone[^n]~~\n\n| a |\n|---|\n| **cell[^1]** |\n\n[^1]: One.\n[^n]: En.",
+        lines("filler", 40)
+    );
+    let pages = laid_out(&note_card(text));
+    assert_notes_consistent(&pages, true, "emphasis");
+    let page = page_of(&pages, "bold");
+    let raised: Vec<(&str, Style)> = pages[page]
+        .iter()
+        .filter_map(|op| match op {
+            Op::Text { text, style, .. } if style.sup && !is_marker(&pages[page], op) => {
+                Some((text.as_str(), *style))
+            }
+            _ => None,
+        })
+        .collect();
+    let texts: Vec<&str> = raised.iter().map(|(t, _)| *t).collect();
+    assert_eq!(texts, ["[1]", "[1]", "[n]", "[n]", "[1]"]);
+    assert!(raised[1].1.bold && raised[2].1.italic && raised[3].1.strike);
+    assert_eq!(markers_on(&pages[page]), ["1", "n"]);
+    for p in &pages {
+        let shown = super::texts(p);
+        assert!(shown.iter().all(|t| !t.contains('?')), "{shown:?}");
+    }
+}
+
 #[test]
 fn named_notes_keep_their_name_and_are_drawn_in_order_of_first_reference() {
     let pages = laid_out(&note_card(
