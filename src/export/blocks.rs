@@ -198,14 +198,6 @@ impl Notes {
     }
 }
 
-/// The first child of `id` of the given kind.
-fn child(tree: &Tree, id: NodeId, kind: &Kind) -> Option<NodeId> {
-    tree.children(id)
-        .iter()
-        .copied()
-        .find(|&c| tree.kind(c) == kind)
-}
-
 /// Turns the tree into layout blocks.
 struct Mapper<'a> {
     tree: &'a Tree<'a>,
@@ -291,8 +283,11 @@ impl Mapper<'_> {
     fn line(&self, id: NodeId) -> Block {
         let tree = self.tree;
         let runs = |range: Range<usize>| inline(&self.resolved(range), Style::default(), self.lang);
-        let text = || child(tree, id, &Kind::Text).map_or(Vec::new(), |t| runs(tree.span(t)));
-        let marker = child(tree, id, &Kind::Marker);
+        let text = || {
+            tree.child(id, &Kind::Text)
+                .map_or(Vec::new(), |t| runs(tree.span(t)))
+        };
+        let marker = tree.child(id, &Kind::Marker);
         match tree.kind(id) {
             Kind::Heading { level } => Block::Heading {
                 level: *level,
@@ -301,7 +296,9 @@ impl Mapper<'_> {
             Kind::ListItem(kind) => {
                 // In columns, as the editor and the read view show it (U+00A0
                 // is two bytes but one column).
-                let indent = child(tree, id, &Kind::Indent).map_or(0, |i| tree.str(i).width());
+                let indent = tree
+                    .child(id, &Kind::Indent)
+                    .map_or(0, |i| tree.str(i).width());
                 let marker = match kind {
                     ListMarker::Bullet(_) if indent >= 2 => "◦".to_string(),
                     ListMarker::Bullet(_) => "•".to_string(),

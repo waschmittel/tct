@@ -62,12 +62,7 @@ pub struct Def {
 pub fn note_lines(tree: &Tree, def: NodeId) -> Vec<String> {
     let rows = tree.rows_of(def);
     let start = tree.row(rows.start);
-    let text = tree
-        .children(start)
-        .iter()
-        .copied()
-        .find(|&c| tree.kind(c) == &Kind::Text)
-        .map_or("", |t| tree.str(t));
+    let text = tree.child(start, &Kind::Text).map_or("", |t| tree.str(t));
     std::iter::once(text.trim().to_string())
         .chain(rows.skip(1).map(|r| tree.row_str(r).trim().to_string()))
         .collect()

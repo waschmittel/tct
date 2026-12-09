@@ -140,18 +140,12 @@ pub(super) fn local(tree: &Tree, id: NodeId) -> Range<usize> {
     span.start - start..span.end - start
 }
 
-/// The child of `id` of the given kind.
-pub(super) fn child(tree: &Tree, id: NodeId, kind: &Kind) -> Option<NodeId> {
-    tree.children(id)
-        .iter()
-        .copied()
-        .find(|&c| tree.kind(c) == kind)
-}
-
 /// The indent (empty if none) and marker ranges of a line, relative to it.
 fn indent_and_marker(tree: &Tree, id: NodeId) -> (Range<usize>, Range<usize>) {
     let line = local(tree, id);
-    let marker = child(tree, id, &Kind::Marker).map_or(line.start..line.start, |m| local(tree, m));
+    let marker = tree
+        .child(id, &Kind::Marker)
+        .map_or(line.start..line.start, |m| local(tree, m));
     (line.start..marker.start, marker)
 }
 
@@ -248,7 +242,7 @@ fn footnote_start_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
 
 /// The inline runs of a line's `Text` (a blank line: its whitespace).
 fn line_text_runs(tree: &Tree, id: NodeId) -> Vec<Run> {
-    match child(tree, id, &Kind::Text) {
+    match tree.child(id, &Kind::Text) {
         Some(text) => text_runs(tree, text),
         None => {
             let line = local(tree, id);

@@ -191,6 +191,14 @@ impl<'a> Tree<'a> {
         &self.node(id).children
     }
 
+    /// The first child of `id` of the given kind.
+    pub fn child(&self, id: NodeId, kind: &Kind) -> Option<NodeId> {
+        self.children(id)
+            .iter()
+            .copied()
+            .find(|&c| self.kind(c) == kind)
+    }
+
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.node(id).parent
     }
