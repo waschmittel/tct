@@ -39,18 +39,16 @@ fn missing(fonts: &Fonts, text: &str) -> BTreeSet<char> {
 
 /// Fenced blocks and inline spans of Markdown `text`.
 fn code_of(text: &str) -> String {
-    let mut code = String::new();
-    let mut fenced = false;
-    for line in text.lines() {
-        if crate::code_fence::is_fence(line) {
-            fenced = !fenced;
-        } else if fenced {
-            code += line;
-        } else {
-            code += &line.split('`').skip(1).step_by(2).collect::<String>();
-        }
-    }
-    code
+    use crate::syntax::{Kind, Tree};
+    let tree = Tree::parse(text);
+    tree.walk()
+        .filter_map(|id| match tree.kind(id) {
+            Kind::CodeLine => Some(tree.str(id)),
+            // A code span's content, between its delimiters.
+            Kind::Span(crate::inline_markup::Mark::Code) => Some(tree.str(tree.children(id)[1])),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Everything the card contributes to the page, as typed.

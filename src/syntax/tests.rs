@@ -211,6 +211,15 @@ fn rows(text: &str) -> Vec<String> {
 }
 
 #[test]
+fn only_backtick_fences_at_the_line_start_count() {
+    assert!(line::is_fence("```"));
+    assert!(line::is_fence("```rust"));
+    assert!(!line::is_fence("  ```"));
+    assert!(!line::is_fence("~~~"));
+    assert!(!line::is_fence("``"));
+}
+
+#[test]
 fn code_fences_win_over_everything_and_run_to_the_end_unclosed() {
     let tree = Tree::parse("```\n>>>\n| a |\n|---|\n# x\n```\n> y\n```\n[^1]: z");
     assert_eq!(
@@ -465,8 +474,6 @@ fn positions_are_rows_and_char_columns() {
     assert_eq!(tree.position(0), (0, 0));
     assert_eq!(tree.position(2), (0, 1));
     assert_eq!(tree.position(tree.text().find('本').unwrap()), (1, 1));
-    assert_eq!(tree.offset(1, 1), tree.text().find('本').unwrap());
-    assert_eq!(tree.offset(1, 9), tree.text().len() - 1);
     let (r, _) = tree.references().next().unwrap();
     assert_eq!(tree.position(tree.span(r).start), (0, 1));
 }

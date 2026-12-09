@@ -31,7 +31,7 @@ impl TextAreaInput {
         textarea.set_undo_coalescing(true);
         textarea.set_max_histories(MAX_UNDO_STEPS);
         // Same hanging indent as the markdown preview.
-        textarea.set_wrap_continuation_indent(Some(crate::ui::markdown::detect_list_indent));
+        textarea.set_wrap_continuation_indent(Some(crate::syntax::line::hanging_indent));
         textarea.set_cursor_line_style(Style::default());
         textarea.set_style(Style::default().fg(Color::White));
         textarea.set_search_style(Style::default().bg(Color::Blue).fg(Color::White));

@@ -4,7 +4,6 @@ use unicode_width::UnicodeWidthStr;
 
 mod classify;
 mod inline;
-mod quote;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -12,7 +11,6 @@ mod wrap;
 
 pub(crate) use classify::classify;
 use classify::*;
-pub(crate) use quote::*;
 pub use table::widest_table_line;
 use table::*;
 #[cfg(test)]

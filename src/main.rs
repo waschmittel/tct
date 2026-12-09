@@ -3,7 +3,6 @@ mod app;
 mod board_directory;
 mod board_editor;
 mod cli;
-mod code_fence;
 mod command;
 mod dialog;
 mod event;
@@ -15,8 +14,6 @@ mod input;
 mod insert;
 mod model;
 mod storage;
-// Its consumers move onto it in the commits that follow.
-#[cfg_attr(not(test), allow(dead_code))]
 mod syntax;
 mod tabs;
 mod term_caps;

@@ -6,7 +6,9 @@
 use whichlang::Lang as Detected;
 
 use crate::alert::Alert;
+use crate::inline_markup::Mark;
 use crate::model::card::Card;
+use crate::syntax::{Kind, Tree};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -302,15 +304,23 @@ impl Lang {
 /// which say little about the language.
 fn prose(card: &Card) -> String {
     let mut text = card.title.clone();
-    let mut fenced = false;
-    for line in card.description.lines() {
-        if crate::code_fence::is_fence(line) {
-            fenced = !fenced;
-        } else if !fenced && !line.trim_start().starts_with('|') {
-            text.push('\n');
-            // Every second piece between backticks is inside a code span.
-            text.extend(line.split('`').step_by(2));
+    let tree = Tree::parse(&card.description);
+    let source = tree.text();
+    for row in 0..tree.row_count() {
+        let in_table = tree.enclosing(row, |k| matches!(k, Kind::Table { .. }));
+        if tree.in_code(row) || in_table.is_some() {
+            continue;
         }
+        text.push('\n');
+        let line = tree.span(tree.row(row));
+        let mut at = line.start;
+        let code = tree.descendants(tree.row(row));
+        for span in code.filter(|&id| tree.kind(id) == &Kind::Span(Mark::Code)) {
+            let span = tree.span(span);
+            text.push_str(&source[at..span.start]);
+            at = span.end;
+        }
+        text.push_str(&source[at..line.end]);
     }
     text
 }
@@ -393,6 +403,15 @@ mod tests {
             "```\nthe quick brown fox jumps over the lazy dog and goes home with the dog\n```\n";
         let card = card("", &format!("{code}{german} `the quick brown fox`"));
         assert_eq!(Lang::detect(&card), Some(Lang::De));
+    }
+
+    #[test]
+    fn prose_skips_what_the_tree_calls_code_or_table() {
+        let card = card(
+            "T",
+            "| not a table\na `code` b\n```\nfenced\n```\n| x |\n|---|\n| cell |\n``odd`` c",
+        );
+        assert_eq!(prose(&card), "T\n| not a table\na  b\n``odd`` c");
     }
 
     #[test]

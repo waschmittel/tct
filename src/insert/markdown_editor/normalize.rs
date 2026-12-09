@@ -6,22 +6,21 @@ use super::NEST_INDENT;
 use super::lists::{Marker, indent_chars, parse_marker, renumber_all};
 use crate::insert::table_edit;
 use crate::insert::text_area_input::jump;
+use crate::syntax::Tree;
 
 /// Normalize the whole text: reflow tables, snap list indentation to
 /// `NEST_INDENT` levels, renumber ordered lists. Fenced code is left alone.
 pub(super) fn normalize(ta: &mut TextArea<'static>) {
-    let fenced = fenced_rows(ta.lines());
     table_edit::reformat_all(ta);
-    fix_list_indent(ta, &fenced);
+    fix_list_indent(ta);
     renumber_all(ta);
 }
 
-pub(super) use crate::code_fence::fenced_rows;
-
 /// Rewrite the indent of list items to `NEST_INDENT` per nesting level,
 /// whatever width the source used (2, 4, …).
-fn fix_list_indent(ta: &mut TextArea<'static>, fenced: &[bool]) {
+fn fix_list_indent(ta: &mut TextArea<'static>) {
     let lines = ta.lines().to_vec();
+    let tree = Tree::from_lines(&lines);
     let (cr, cc) = ta.cursor();
     // Indents of the open nesting levels, outermost first.
     let mut levels: Vec<usize> = Vec::new();
@@ -31,7 +30,7 @@ fn fix_list_indent(ta: &mut TextArea<'static>, fenced: &[bool]) {
         if line.trim().is_empty() {
             continue;
         }
-        if fenced.get(r).copied().unwrap_or(false) {
+        if tree.in_code(r) {
             levels.clear();
             continue;
         }

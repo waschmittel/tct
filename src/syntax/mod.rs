@@ -8,7 +8,7 @@
 //! gaps; containers span their lines, the line breaks between them included.
 //! Line syntax is in `line.rs` and `table.rs`, inline spans come from
 //! `crate::inline_markup` (ADR-0029). Byte offsets become rows and char
-//! columns only in [`Tree::position`] and [`Tree::offset`].
+//! columns only in [`Tree::position`].
 //!
 //! The tree does not expand tabs (ADR-0030): the editor buffer never holds
 //! one, and the read view and the PDF expand the stored text before parsing.
@@ -261,6 +261,7 @@ impl<'a> Tree<'a> {
     }
 
     /// [`Tree::in_code`] for every row.
+    #[cfg(test)]
     pub fn code_rows(&self) -> Vec<bool> {
         (0..self.row_count()).map(|r| self.in_code(r)).collect()
     }
@@ -298,14 +299,5 @@ impl<'a> Tree<'a> {
         let row = self.row_at(at);
         let start = self.rows.get(row).map_or(0, |r| r.start);
         (row, self.text[start..at].chars().count())
-    }
-
-    /// (row, char column) as a byte offset; a column past the end is the end.
-    pub fn offset(&self, row: usize, col: usize) -> usize {
-        let range = self.rows[row].clone();
-        self.text[range.clone()]
-            .char_indices()
-            .nth(col)
-            .map_or(range.end, |(i, _)| range.start + i)
     }
 }

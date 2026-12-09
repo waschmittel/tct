@@ -4,9 +4,9 @@
 use tui_textarea::{CursorMove, TextArea};
 
 use super::NEST_INDENT;
-use super::normalize::fenced_rows;
 use crate::insert::text_area_input::jump;
-use crate::ui::markdown::citation_marker_len;
+use crate::syntax::line::{ListMarker, citation_marker_len, list_marker};
+use crate::syntax::{Kind, Tree};
 
 /// Leading whitespace in chars, the unit of cursor columns (`trim_start`
 /// strips the same chars; a byte count would be off for e.g. U+00A0).
@@ -101,9 +101,10 @@ fn continue_item(textarea: &mut TextArea<'static>, col: usize, marker_end: usize
 
 /// `trimmed` starts with `<number>. `: the byte length of the number and its value.
 fn numbered_prefix(trimmed: &str) -> Option<(usize, u64)> {
-    let dot = trimmed.find(". ")?;
-    let n = trimmed[..dot].parse::<u64>().ok()?;
-    Some((dot, n))
+    match list_marker(trimmed)? {
+        (ListMarker::Numbered(n), len) => Some((len - ". ".len(), n)),
+        _ => None,
+    }
 }
 
 /// Break the current line at the cursor (`col`) and start the new line with
@@ -293,16 +294,17 @@ pub(super) enum Marker {
     Citation,
 }
 
-/// Parse a list or citation marker at the start of `trimmed`: its kind and length in chars.
+/// Parse a list or citation marker at the start of `trimmed`: its kind and
+/// length in chars. Besides the dialect's markers (`crate::syntax::line`),
+/// an item being typed counts: a bare `-`, `*` or `12.` at the line end.
 pub(super) fn parse_marker(trimmed: &str) -> Option<(Marker, usize)> {
-    if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-        return Some((Marker::Bullet(trimmed.chars().next()?), 2));
+    match list_marker(trimmed) {
+        Some((ListMarker::Bullet(c), len)) => return Some((Marker::Bullet(c), len)),
+        Some((ListMarker::Numbered(_), len)) => return Some((Marker::Numbered, len)),
+        None => {}
     }
     if trimmed == "-" || trimmed == "*" {
         return Some((Marker::Bullet(trimmed.chars().next()?), 1));
-    }
-    if let Some((digits, _)) = numbered_prefix(trimmed) {
-        return Some((Marker::Numbered, digits + ". ".len()));
     }
     if let Some(num_str) = trimmed
         .strip_suffix('.')
@@ -343,20 +345,22 @@ fn sibling_marker(lines: &[String], row: usize, indent: usize) -> Option<Marker>
 pub(super) fn renumber_all(textarea: &mut TextArea<'static>) {
     let lines = textarea.lines().to_vec();
     let saved = textarea.cursor();
-    let fenced = fenced_rows(&lines);
+    let tree = Tree::from_lines(&lines);
 
     // Open runs, outermost first: (indent, number the next item gets).
     let mut runs: Vec<(usize, u64)> = Vec::new();
 
     for (r, line) in lines.iter().enumerate() {
-        if fenced[r] || line.is_empty() {
+        if tree.in_code(r) || line.is_empty() {
             runs.clear();
             continue;
         }
-        let trimmed = line.trim_start();
         let indent = indent_chars(line);
-
-        let Some((digits, n)) = numbered_prefix(trimmed) else {
+        let item = matches!(
+            tree.kind(tree.row(r)),
+            Kind::ListItem(ListMarker::Numbered(_))
+        );
+        let Some((digits, n)) = numbered_prefix(line.trim_start()).filter(|_| item) else {
             while runs
                 .last()
                 .is_some_and(|&(run_indent, _)| run_indent >= indent)

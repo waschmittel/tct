@@ -2,6 +2,7 @@ use super::*;
 use ratatui::style::{Modifier, Style};
 
 use crate::alert::Alert;
+use crate::syntax::line::{citation_marker_len, hanging_indent};
 
 fn render(text: &str, accent: Color, width: usize) -> Rendered {
     MarkdownRenderer::new(text, width, accent).render()
@@ -353,14 +354,14 @@ fn test_list_indentation_wrapping() {
 
 #[test]
 fn test_detect_list_indent_citations() {
-    assert_eq!(detect_list_indent("> a citation"), 2);
-    assert_eq!(detect_list_indent("  > an indented citation"), 4);
-    assert_eq!(detect_list_indent(">> a nested citation"), 3);
-    assert_eq!(detect_list_indent("> > spaced nested citation"), 4);
-    assert_eq!(detect_list_indent("> "), 2);
-    assert_eq!(detect_list_indent(">"), 1);
-    assert_eq!(detect_list_indent(">= 5"), 0);
-    assert_eq!(detect_list_indent("plain text"), 0);
+    assert_eq!(hanging_indent("> a citation"), 2);
+    assert_eq!(hanging_indent("  > an indented citation"), 4);
+    assert_eq!(hanging_indent(">> a nested citation"), 3);
+    assert_eq!(hanging_indent("> > spaced nested citation"), 4);
+    assert_eq!(hanging_indent("> "), 2);
+    assert_eq!(hanging_indent(">"), 1);
+    assert_eq!(hanging_indent(">= 5"), 0);
+    assert_eq!(hanging_indent("plain text"), 0);
 }
 
 #[test]
