@@ -166,18 +166,7 @@ mod tests {
     fn board_with_label() -> LoadedBoard {
         let mut meta = BoardMeta::new("Test".into());
         meta.labels.push(Label::new("bug".into(), LabelColor::Red));
-        LoadedBoard {
-            meta,
-            lists: vec![],
-            cards: HashMap::new(),
-            selected_list: 0,
-            selected_card: vec![],
-            scroll_offset: vec![],
-            label_filter: None,
-            detail_item_idx: 0,
-            detail_scroll: 0,
-            detail_max_scroll: std::cell::Cell::new(0),
-        }
+        LoadedBoard::new(meta, vec![], HashMap::new())
     }
 
     fn press(mgr: &mut LabelManager, code: KeyCode, board: Option<&LoadedBoard>) -> DialogOutcome {

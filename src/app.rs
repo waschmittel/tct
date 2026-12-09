@@ -86,6 +86,24 @@ pub struct LoadedBoard {
 }
 
 impl LoadedBoard {
+    /// A board view with the first Card of the first List selected, nothing
+    /// scrolled and no label filter — one selection and scroll slot per List.
+    pub fn new(meta: BoardMeta, lists: Vec<CardList>, cards: HashMap<CardId, Card>) -> Self {
+        let num_lists = lists.len();
+        Self {
+            meta,
+            lists,
+            cards,
+            selected_list: 0,
+            selected_card: vec![0; num_lists],
+            scroll_offset: (0..num_lists).map(|_| Cell::new(0)).collect(),
+            detail_item_idx: 0,
+            detail_scroll: 0,
+            detail_max_scroll: Cell::new(0),
+            label_filter: None,
+        }
+    }
+
     pub fn current_card_id(&self) -> Option<&CardId> {
         let list = self.lists.get(self.selected_list)?;
         let ordinal = *self.selected_card.get(self.selected_list)?;

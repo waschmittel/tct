@@ -18,22 +18,15 @@ fn fixed_card(id: &str, title: &str) -> Card {
 fn single_list_board(cards: Vec<Card>) -> LoadedBoard {
     let card_ids: Vec<_> = cards.iter().map(|c| c.id.clone()).collect();
     let cards_map: HashMap<_, _> = cards.into_iter().map(|c| (c.id.clone(), c)).collect();
-    LoadedBoard {
-        meta: BoardMeta::new("X".into()),
-        lists: vec![CardList {
+    LoadedBoard::new(
+        BoardMeta::new("X".into()),
+        vec![CardList {
             id: "l1".into(),
             name: "L".into(),
             card_ids,
         }],
-        cards: cards_map,
-        selected_list: 0,
-        selected_card: vec![0],
-        scroll_offset: vec![Cell::new(0)],
-        label_filter: None,
-        detail_item_idx: 0,
-        detail_scroll: 0,
-        detail_max_scroll: Cell::new(0),
-    }
+        cards_map,
+    )
 }
 
 /// Build a bare `App` (no disk, no board). Caller can override fields.
@@ -63,6 +56,33 @@ fn tick_with_poll_due(app: &mut App) {
     app.reload_interval = Duration::from_millis(0);
     app.last_reload = Instant::now() - Duration::from_secs(1);
     app.on_tick();
+}
+
+#[test]
+fn new_board_starts_at_defaults_with_one_slot_per_list() {
+    let list = |id: &str| CardList {
+        id: id.into(),
+        name: id.into(),
+        card_ids: vec![],
+    };
+    let board = LoadedBoard::new(
+        BoardMeta::new("X".into()),
+        vec![list("l1"), list("l2"), list("l3")],
+        HashMap::new(),
+    );
+    assert_eq!(board.selected_list, 0);
+    assert_eq!(board.selected_card, [0, 0, 0]);
+    let offsets: Vec<_> = board.scroll_offset.iter().map(Cell::get).collect();
+    assert_eq!(offsets, [0, 0, 0]);
+    assert_eq!(board.detail_item_idx, 0);
+    assert_eq!(board.detail_scroll, 0);
+    assert_eq!(board.detail_max_scroll.get(), 0);
+    assert!(board.label_filter.is_none());
+
+    let empty = LoadedBoard::new(BoardMeta::new("Y".into()), vec![], HashMap::new());
+    assert!(empty.selected_card.is_empty());
+    assert!(empty.scroll_offset.is_empty());
+    assert!(empty.current_card().is_none());
 }
 
 #[test]

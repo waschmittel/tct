@@ -6,10 +6,8 @@
 //! is mutated only through the selection verbs below (ADR-0002).
 
 use std::cell::Cell;
-use std::collections::HashMap;
 
 use crate::app::LoadedBoard;
-use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::id::{BoardId, CardId};
 use crate::model::list::{CardList, build_lists};
@@ -68,24 +66,6 @@ impl PendingWrite {
     }
 }
 
-/// A board view with the first Card of the first List selected and nothing
-/// scrolled — one selection and scroll slot per active List.
-fn fresh_board(meta: BoardMeta, lists: Vec<CardList>, cards: HashMap<CardId, Card>) -> LoadedBoard {
-    let num_lists = lists.len();
-    LoadedBoard {
-        meta,
-        lists,
-        cards,
-        selected_list: 0,
-        selected_card: vec![0; num_lists],
-        scroll_offset: (0..num_lists).map(|_| Cell::new(0)).collect(),
-        label_filter: None,
-        detail_item_idx: 0,
-        detail_scroll: 0,
-        detail_max_scroll: Cell::new(0),
-    }
-}
-
 impl BoardEditor {
     pub fn load(board_id: &BoardId) -> Result<Self, BoardEditorError> {
         let meta = board_store::load_board(board_id)?;
@@ -93,7 +73,7 @@ impl BoardEditor {
         let diagnostics = repair_references(board_id, &meta, &mut cards);
         let lists = build_lists(&meta, &cards, false);
         let editor = Self {
-            board: fresh_board(meta, lists, cards),
+            board: LoadedBoard::new(meta, lists, cards),
             last_added_card_id: None,
             diagnostics,
         };

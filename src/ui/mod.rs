@@ -539,18 +539,7 @@ mod tests {
             // selector background; other handlers use the BoardView.
             let board_meta = crate::model::board::BoardMeta::new("Test".into());
             app.editor = Some(crate::board_editor::BoardEditor::from_loaded(
-                crate::app::LoadedBoard {
-                    meta: board_meta,
-                    lists: vec![],
-                    cards: std::collections::HashMap::new(),
-                    selected_list: 0,
-                    selected_card: vec![],
-                    scroll_offset: vec![],
-                    label_filter: None,
-                    detail_item_idx: 0,
-                    detail_scroll: 0,
-                    detail_max_scroll: std::cell::Cell::new(0),
-                },
+                crate::app::LoadedBoard::new(board_meta, vec![], std::collections::HashMap::new()),
             ));
 
             // NewBoardName → BoardSelector surface

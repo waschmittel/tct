@@ -72,7 +72,7 @@ fn loaded_board(cards: Vec<Card>) -> LoadedBoard {
         card_ids: cards.iter().map(|c| c.id.clone()).collect(),
     };
     let cards = cards.into_iter().map(|c| (c.id.clone(), c)).collect();
-    fresh_board(BoardMeta::new("X".into()), vec![list], cards)
+    LoadedBoard::new(BoardMeta::new("X".into()), vec![list], cards)
 }
 
 /// Build a single-list board, one card homed in that list. `mutate` can
@@ -90,7 +90,7 @@ fn invariant_board(mutate: impl FnOnce(&mut LoadedBoard)) -> BoardEditor {
     card.position = 1.0;
     let cards: HashMap<_, _> = std::iter::once((card.id.clone(), card)).collect();
     let lists = build_lists(&meta, &cards, false);
-    let mut board = fresh_board(meta, lists, cards);
+    let mut board = LoadedBoard::new(meta, lists, cards);
     mutate(&mut board);
     BoardEditor::from_loaded(board)
 }
