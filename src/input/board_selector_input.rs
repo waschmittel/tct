@@ -1,3 +1,4 @@
+use anyhow::Context;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::App;
@@ -173,7 +174,8 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::Help => shared_actions::open_help(app),
         Action::CycleAccentColor => {
             if let Some(id) = app.selected_board().map(|b| b.id.clone()) {
-                let next = board_directory::cycle_accent(&id)?;
+                let next =
+                    board_directory::cycle_accent(&id).context("Could not change board color")?;
                 if let Some(board) = app.selected_board_mut() {
                     board.accent_color = next;
                 }
@@ -196,7 +198,8 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
             }
         }
         Action::ViewArchived => {
-            let archived = board_directory::list_archived()?;
+            let archived =
+                board_directory::list_archived().context("Could not list archived boards")?;
             app.open_dialog(Box::new(ArchivedBoards {
                 boards: archived,
                 selected: 0,
@@ -216,7 +219,7 @@ fn move_board(app: &mut App, direction: isize) -> anyhow::Result<()> {
     else {
         return Ok(());
     };
-    board_directory::reorder(&app.boards, idx, new_idx)?;
+    board_directory::reorder(&app.boards, idx, new_idx).context("Could not move board")?;
     app.boards.swap(idx, new_idx);
     app.selected_board_idx = new_idx;
     Ok(())

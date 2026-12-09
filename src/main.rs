@@ -122,6 +122,8 @@ fn run_tui(args: &[String]) -> anyhow::Result<()> {
     result
 }
 
+/// Ends on quit, on terminal I/O errors, and on the fatal input failures
+/// `handle_input`/`handle_paste` return — they toast all others (ADR-0031).
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,

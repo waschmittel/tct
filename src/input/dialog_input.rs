@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use anyhow::Context;
 use crossterm::event::KeyEvent;
 
 use crate::app::{App, AppMode};
@@ -28,15 +29,15 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     // the dialog still open, and `follow` may replace or remove it.
     app.dialog = Some(dialog);
 
-    if let Some(cmd) = outcome.apply {
-        app.apply(cmd)?;
-    }
-    if let Some(effect) = outcome.side_effect {
-        apply_side_effect(app, effect)?;
-    }
-    if let Some(status) = outcome.status {
+    let result = run_effects(app, outcome.apply, outcome.side_effect);
+    if result.is_ok()
+        && let Some(status) = outcome.status
+    {
         app.set_status(status);
     }
+    // The follow-up runs on failure too (ADR-0031): a dialog holds no typed
+    // work, and it may have updated itself already (the archived lists drop
+    // the row before the delete runs). The error's toast tells what failed.
     match outcome.follow {
         Follow::Stay => {}
         Follow::Close => app.close_dialog(),
@@ -45,6 +46,21 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         Follow::Open(next) => app.dialog = Some(next),
         // The dialog stays alive on `app.dialog`; Help-Esc returns to it.
         Follow::Help => app.mode = AppMode::Help,
+    }
+    result
+}
+
+/// The command, then the side effect — which is skipped if the command failed.
+fn run_effects(
+    app: &mut App,
+    cmd: Option<Command>,
+    effect: Option<DialogSideEffect>,
+) -> anyhow::Result<()> {
+    if let Some(cmd) = cmd {
+        app.apply(cmd)?;
+    }
+    if let Some(effect) = effect {
+        apply_side_effect(app, effect)?;
     }
     Ok(())
 }
@@ -57,11 +73,9 @@ fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<
             }
         }
         DialogSideEffect::DeleteArchivedBoard { board_id, name } => {
-            let status = match board_directory::delete(&board_id) {
-                Ok(()) => format!("Deleted board '{name}'"),
-                Err(e) => format!("Could not delete board '{name}': {e}"),
-            };
-            app.set_status(status);
+            board_directory::delete(&board_id)
+                .with_context(|| format!("Could not delete board '{name}'"))?;
+            app.set_status(format!("Deleted board '{name}'"));
         }
         DialogSideEffect::DeleteArchivedList {
             list_id,
@@ -71,14 +85,12 @@ fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<
             let Some(editor) = &mut app.editor else {
                 return Ok(());
             };
-            // Like every delete here, a failure toasts instead of ending the
-            // session; the list stays archived with the cards that could
+            // On failure the list stays archived with the cards that could
             // not be deleted.
-            let status = match editor.delete_archived_list(&list_id, &card_ids) {
-                Ok(()) => format!("Deleted list '{name}'"),
-                Err(e) => format!("Could not delete list '{name}': {e}"),
-            };
-            app.set_status(status);
+            editor
+                .delete_archived_list(&list_id, &card_ids)
+                .with_context(|| format!("Could not delete list '{name}'"))?;
+            app.set_status(format!("Deleted list '{name}'"));
         }
         DialogSideEffect::ExportCardPdf {
             card_id,
@@ -89,14 +101,13 @@ fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<
             let Some(editor) = &mut app.editor else {
                 return Ok(());
             };
-            let status = match editor.delete_archived_card(&card_id) {
-                Ok(()) => format!("Deleted card '{title}'"),
-                Err(e) => format!("Could not delete card '{title}': {e}"),
-            };
-            app.set_status(status);
+            editor
+                .delete_archived_card(&card_id)
+                .with_context(|| format!("Could not delete card '{title}'"))?;
+            app.set_status(format!("Deleted card '{title}'"));
         }
         DialogSideEffect::RestoreArchivedBoard { board_id } => {
-            board_directory::restore(&board_id)?;
+            board_directory::restore(&board_id).context("Could not restore board")?;
             app.reload_boards()?;
         }
         DialogSideEffect::ArchiveSelectedBoard => archive_selected_board(app)?,
@@ -182,7 +193,7 @@ fn archive_selected_board(app: &mut App) -> anyhow::Result<()> {
     let Some(id) = app.selected_board().map(|b| b.id.clone()) else {
         return Ok(());
     };
-    board_directory::archive(&id)?;
+    board_directory::archive(&id).context("Could not archive board")?;
     app.reload_boards()?;
     // Keep the cursor in range, also when no board is left.
     app.selected_board_idx = app
@@ -199,7 +210,8 @@ fn configure_selected_board(
     let Some(id) = app.selected_board().map(|b| b.id.clone()) else {
         return Ok(());
     };
-    board_directory::configure_board(&id, color, new_card_position)?;
+    board_directory::configure_board(&id, color, new_card_position)
+        .context("Could not configure board")?;
     if let Some(board) = app.selected_board_mut() {
         board.accent_color = color;
         board.new_card_position = new_card_position;

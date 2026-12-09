@@ -12,6 +12,7 @@ use crate::storage::{board_store, card_store, paths};
 use crate::test_support::with_temp_dir;
 
 mod basics;
+mod failures;
 mod history;
 mod invariants;
 mod persistence;

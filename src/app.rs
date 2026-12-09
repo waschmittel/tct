@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use ratatui::style::Color;
 
 use crate::board_editor::BoardEditor;
@@ -57,6 +58,7 @@ const POLL_RELOAD_INTERVAL: Duration = Duration::from_secs(15);
 /// Safety-net poll interval while a watcher delivers the real changes.
 const WATCHED_RELOAD_INTERVAL: Duration = Duration::from_secs(300);
 
+#[derive(Clone)]
 pub struct LoadedBoard {
     pub meta: BoardMeta,
     pub lists: Vec<CardList>,
@@ -297,13 +299,14 @@ impl App {
     }
 
     /// Route a Command through the Board Editor. The result is the id of a
-    /// card created by `AddCard`, if any.
+    /// card created by `AddCard`, if any. On failure the board is as the disk
+    /// has it (ADR-0031).
     pub fn apply(&mut self, cmd: Command) -> anyhow::Result<Option<CardId>> {
         let editor = self
             .editor
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("no board loaded"))?;
-        editor.apply(cmd)?;
+        editor.apply(cmd).context("Not saved")?;
         Ok(editor.last_added_card_id().cloned())
     }
 
@@ -384,7 +387,7 @@ impl App {
 
     pub fn load_board(&mut self, board_id: &BoardId) -> anyhow::Result<()> {
         self.remember_current_board_focus();
-        let mut editor = BoardEditor::load(board_id)?;
+        let mut editor = BoardEditor::load(board_id).context("Could not open board")?;
         if let Some(card_id) = self.focused_cards.get(board_id) {
             editor.focus_card(card_id, self.search());
         }
@@ -404,13 +407,13 @@ impl App {
         Ok(())
     }
 
-    /// Close the open board and return to the Board Selector.
+    /// Close the open board and return to the Board Selector — also when the
+    /// board list cannot be re-read: the board view needs a board.
     pub fn close_board(&mut self) -> anyhow::Result<()> {
         self.remember_current_board_focus();
         self.editor = None;
-        self.reload_boards()?;
         self.mode = AppMode::BoardSelector;
-        Ok(())
+        self.reload_boards().context("Could not list boards")
     }
 
     pub fn reload_boards(&mut self) -> anyhow::Result<()> {

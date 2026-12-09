@@ -76,7 +76,8 @@ src/
     card_store.rs    # Card CRUD + load_all_cards + archived listing
     version.rs       # .tct/.version gate; no on-load migrations (ADR-0009)
   input/
-    mod.rs           # Input dispatch by AppMode, bracketed paste routing
+    mod.rs           # Input dispatch by AppMode, bracketed paste routing, `settle` (failure policy)
+    failure/         # Which failures end the session: `severity`, `toast_text` (ADR-0031)
     keymap.rs        # Generic Binding table + lookup/action_for + help_rows (ADR-0005)
     shared_actions.rs# Actions several keymaps share (help, title/description, labels, due date, date toggles)
     normal/          # Board view: `bindings.rs` (Action + KEYMAP), `actions.rs` (`run`), `mod.rs` (`handle`)
@@ -143,3 +144,10 @@ handler. `Insert` and `Dialog` are parameterless — the live handler is a
 dispatch through per-mode keymap tables (ADR-0005). Description editing supports
 intra-app clipboard fallback, bracketed paste, and non-destructive shortcut
 help (ADR-0011).
+
+Failures: handlers return `anyhow::Result` and use `?`; `input::handle_input` /
+`handle_paste` decide in one place (`settle`, `input/failure/`) that a
+recoverable failure becomes a toast and the session goes on — only the data dir
+gate's refusals are fatal (ADR-0031). `BoardEditor::apply` rolls the board back
+(or re-reads it after a partly landed write), so the open board always shows
+what the disk has; an insert whose confirm failed stays open with its text.

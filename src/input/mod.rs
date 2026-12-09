@@ -2,6 +2,7 @@ pub mod board_selector_input;
 pub mod card_detail_input;
 mod command;
 mod dialog_input;
+mod failure;
 mod insert;
 pub mod keymap;
 pub mod normal;
@@ -12,6 +13,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use crate::app::{App, AppMode};
 use crate::insert::line_input::has_ctrl_or_cmd;
 
+/// Handle one key. Recoverable failures become a toast; only fatal ones
+/// (`failure::Severity`) are returned, and end the session.
 pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     if key.kind != KeyEventKind::Press {
         return Ok(());
@@ -31,8 +34,25 @@ pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
             Ok(())
         }
     };
+    let result = settle(app, result);
     app.enforce_mode_invariants();
     result
+}
+
+/// The one place that decides what a failed key or paste means (ADR-0031):
+/// a recoverable failure is toasted and the session goes on. The handlers
+/// left the open board as the disk has it; the board list is re-read in case
+/// a Board Directory operation got only part way.
+fn settle(app: &mut App, result: anyhow::Result<()>) -> anyhow::Result<()> {
+    match result {
+        Err(e) if failure::severity(&e) == failure::Severity::Recoverable => {
+            app.set_status(failure::toast_text(&e));
+            // Unreadable too: the list stays as it was.
+            let _ = app.reload_boards();
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// Every key that opens Help also closes it, plus Esc and `q`.
@@ -56,19 +76,23 @@ fn close_help(app: &mut App) {
     };
 }
 
-/// The board under the Board Selector's cursor.
+/// Handle one bracketed paste, under the same failure policy as a key.
 pub fn handle_paste(app: &mut App, text: String) -> anyhow::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
-    match &app.mode {
-        AppMode::Insert => insert::handle_paste(app, &text)?,
-        // The search query is a single line.
-        AppMode::Command => app.search_query.push_str(&text.replace(['\r', '\n'], " ")),
-        _ => {}
-    }
+    let result = match &app.mode {
+        AppMode::Insert => insert::handle_paste(app, &text),
+        AppMode::Command => {
+            // The search query is a single line.
+            app.search_query.push_str(&text.replace(['\r', '\n'], " "));
+            Ok(())
+        }
+        _ => Ok(()),
+    };
+    let result = settle(app, result);
     app.enforce_mode_invariants();
-    Ok(())
+    result
 }
 
 #[cfg(test)]

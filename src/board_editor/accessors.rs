@@ -45,8 +45,11 @@ impl BoardEditor {
             card_store::delete_card(&self.board.meta.id, cid)?;
             self.board.cards.remove(cid);
         }
-        self.board.meta.lists.retain(|l| &l.id != list_id);
-        board_store::save_board(&self.board.meta)?;
+        // Dropped in memory only once the disk has it dropped too.
+        let mut meta = self.board.meta.clone();
+        meta.lists.retain(|l| &l.id != list_id);
+        board_store::save_board(&meta)?;
+        self.board.meta = meta;
         Ok(())
     }
 

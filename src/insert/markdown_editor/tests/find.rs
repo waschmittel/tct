@@ -337,6 +337,7 @@ fn ctrl_s_and_ctrl_q_from_find_bar_close_bar_and_save() {
 
     let out = ctrl_out(&mut e, 's');
     assert!(matches!(out, InsertOutcome::Save(_)));
+    e.saved();
     assert!(e.find_state().is_none());
     assert!(e.input.textarea.search_pattern().is_none());
 

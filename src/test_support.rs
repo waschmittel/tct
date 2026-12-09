@@ -3,6 +3,8 @@
 //! Only compiled in `cfg(test)` builds — never linked into release binaries.
 
 use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::model::board::{BoardMeta, ListMeta};
 use crate::model::card::Card;
@@ -32,6 +34,41 @@ impl Drop for UnsetDataDirOnDrop {
     fn drop(&mut self) {
         // SAFETY: as in `with_temp_dir`.
         unsafe { env::remove_var("TCT_DATA_DIR") };
+    }
+}
+
+/// A path tct can neither read nor write through, from [`block`].
+#[must_use = "lift() puts the original back"]
+pub struct Blocked {
+    path: PathBuf,
+    aside: PathBuf,
+}
+
+/// Put a directory in a file's place or a file in a directory's, which
+/// fails reads and writes of `path` even as root (unlike permissions). The
+/// original waits next to it under a name that is no valid id.
+pub fn block(path: &Path) -> Blocked {
+    let aside = path.with_extension("aside");
+    fs::rename(path, &aside).unwrap();
+    if aside.is_dir() {
+        fs::write(path, "").unwrap();
+    } else {
+        fs::create_dir(path).unwrap();
+    }
+    Blocked {
+        path: path.to_path_buf(),
+        aside,
+    }
+}
+
+impl Blocked {
+    pub fn lift(self) {
+        if self.path.is_dir() {
+            fs::remove_dir(&self.path).unwrap();
+        } else {
+            fs::remove_file(&self.path).unwrap();
+        }
+        fs::rename(&self.aside, &self.path).unwrap();
     }
 }
 

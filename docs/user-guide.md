@@ -654,6 +654,7 @@ This means:
 - **`tct init`** — like `git init`: creates `.tct/` (plus a `README.md` explaining it) in the current directory, or at `$TCT_DATA_DIR` if that is set. Safe to re-run; an existing README is never overwritten
 - Only `~/.tct/` is created implicitly (with the same `README.md` as `tct init`). A `TCT_DATA_DIR` that does not exist is an error ("run `tct init`"), so a typo cannot silently start a fresh data directory
 - tct exits with an error if the current directory no longer exists (except `tct init` with `TCT_DATA_DIR` set)
+- When a change cannot be saved in the TUI (disk full, no permission, …), tct shows why in the top-right corner and keeps running: the change is not made, and an open editor or input keeps your text, so you can fix the cause and save again
 - **`tct init --git enable|disable`** — also decides on [git integration](#git-integration) and says what it chose: enabled when the new `.tct/` is inside a git repository that does not ignore it, disabled otherwise; the flag overrides, a re-init keeps an existing setting
 
 `TCT_DATA_DIR` is the *complete* path of the data directory — `.version` and `boards/` go directly into it, nothing is appended. It may be a symlink (your own choice; a *discovered* `.tct` must be a real directory, and one owned by another user is refused unless you name it in `TCT_DATA_DIR`).

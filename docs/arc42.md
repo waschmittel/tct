@@ -337,9 +337,13 @@ sequenceDiagram
             Main->>Input: handle_input(app, key)
             Input->>App: mutate state
             opt data changed
-                Input->>Storage: save_card / save_list / save_board
+                Input->>Storage: save_card / save_board
                 Storage-->>Input: Result<()>
             end
+            opt recoverable failure (ADR-0031)
+                Input->>App: toast, board as on disk, input kept
+            end
+            Input-->>Main: Err only if fatal (ends the session)
         else Paste event (bracketed paste)
             EventHandler-->>Main: AppEvent::Paste(text)
             Main->>Input: handle_paste(app, text)
@@ -529,6 +533,10 @@ All file mutations go through `storage::atomic_write()`:
 
 This ensures no partial writes are visible even on crash.
 
+### 8.1a Failed Operations Do Not End the Session
+
+`input::handle_input` / `handle_paste` decide in one place what a failure means (`input/failure/`, ADR-0031). Handlers propagate with `?`; a recoverable error — the default: storage, I/O, Board Editor, git, export — becomes a one-line toast and the session goes on. Only the data dir gate's refusals (newer/older/unreadable format, foreign owner) are fatal; terminal I/O ends the session from the event loop itself. After a failure the open board is as the disk has it (`BoardEditor::apply` rolls back, or re-reads after a partly landed write), an open insert keeps its text (the description editor counts a save as done only once it landed), and the board list is re-read.
+
 ### 8.2 Modal Input Architecture
 
 The `AppMode` enum is the single source of truth for what key handler and renderer are active:
@@ -659,6 +667,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0023](adr/0023-testing-caveats.md) | Unit tests never touch a real data dir (`with_temp_dir`, enforced by a `cfg(test)` guard) and other testing caveats |
 | [0024](adr/0024-website-no-horizontal-scroll.md) | Website invariant: never allow horizontal page scroll at any viewport width (down to 320px) |
 | [0025](adr/0025-editor-find-and-replace.md) | In-editor Find and Find & Replace: docked bar, regex default, Tab-focusable chips, zero vendor patch |
+| [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
 
 Foundational decisions not captured as ADRs:
 
@@ -705,6 +714,7 @@ mindmap
 | ID | Quality | Scenario | Metric |
 |----|---------|----------|--------|
 | QS-1 | Reliability | App crashes during card save | No data corruption (atomic write) |
+| QS-1a | Reliability | A save fails (disk full, permissions) while editing a description | Session and editor text survive; the board shows what the disk has (ADR-0031) |
 | QS-2 | Usability | User presses wrong key in Normal mode | Destructive actions require confirmation dialog |
 | QS-3 | Performance | User navigates 100+ cards on a board | Render completes within single frame |
 | QS-4 | Portability | User runs on macOS with kitty terminal | Cmd+S works via `has_ctrl_or_cmd()` helper |

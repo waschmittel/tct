@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn ctrl_s_returns_save_and_resets_is_modified() {
+fn ctrl_s_returns_save_and_a_landed_save_resets_is_modified() {
     let mut e = make_editor("initial");
     press(&mut e, KeyCode::Char('!'));
     assert!(e.input.is_modified());
@@ -17,7 +17,9 @@ fn ctrl_s_returns_save_and_resets_is_modified() {
         }
         _ => panic!("expected InsertOutcome::Save"),
     }
-    // After Ctrl+S, is_modified is reset
+    // Until the dispatcher says the save landed, the text is unsaved.
+    assert!(e.input.is_modified());
+    e.saved();
     assert!(!e.input.is_modified());
 
     // Subsequent Esc should now cancel directly, not prompt
@@ -246,8 +248,21 @@ fn second_save_without_edits_is_a_noop() {
     let mut e = make_editor("one");
     plain(&mut e, 'x');
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Save(_)));
+    e.saved();
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Stay));
     assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Cancel));
+}
+
+/// A save the dispatcher did not confirm (it failed) is offered again, and
+/// Esc still asks before discarding.
+#[test]
+fn an_unconfirmed_save_stays_unsaved() {
+    let mut e = make_editor("one");
+    plain(&mut e, 'x');
+    assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Save(_)));
+    assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Save(_)));
+    let esc = e.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::empty()), None);
+    assert!(matches!(esc, InsertOutcome::OpenDialogOverInsert(_)));
 }
 
 #[test]

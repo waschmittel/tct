@@ -4,6 +4,7 @@
 //! interprets its [`InsertOutcome`] — applies commands, side effects,
 //! and follow-up navigation.
 
+use anyhow::Context;
 use crossterm::event::KeyEvent;
 
 use crate::app::{App, AppMode};
@@ -29,12 +30,19 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     let outcome = handler.handle_key(key, app.board());
     app.insert = Some(handler);
 
+    // A failing command or side effect returns before the handler closes,
+    // so a failed confirm keeps its input (ADR-0031).
     match outcome {
         InsertOutcome::Stay => {}
         InsertOutcome::StayWithStatus(Some(msg)) => app.set_status(msg),
         InsertOutcome::StayWithStatus(None) => app.status_message = None,
         InsertOutcome::Cancel => app.cancel_insert(),
-        InsertOutcome::Save(cmd) => apply_and_report(app, cmd)?,
+        InsertOutcome::Save(cmd) => {
+            apply_and_report(app, cmd)?;
+            if let Some(handler) = &mut app.insert {
+                handler.saved();
+            }
+        }
         InsertOutcome::Confirm(cmd) => {
             // Selection-follow for Add* commands happens inside
             // BoardEditor::apply.
@@ -51,10 +59,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
             app.open_dialog(dialog);
         }
         InsertOutcome::OpenDialogOverInsert(dialog) => app.open_dialog_over_insert(dialog),
-        InsertOutcome::ConfirmSideEffect(effect) => {
-            apply_side_effect(app, *effect)?;
-            app.cancel_insert();
-        }
+        InsertOutcome::ConfirmSideEffect(effect) => apply_side_effect(app, *effect)?,
         // The handler stays alive on `app.insert`; Help-Esc returns to it.
         InsertOutcome::Help => app.mode = AppMode::Help,
     }
@@ -103,19 +108,24 @@ fn card_title(app: &App, card_id: &CardId) -> String {
         .map_or_else(|| "card".into(), |c| c.title.clone())
 }
 
+/// Runs the effect and closes the insert once it is on disk — before the
+/// follow-up re-listing, so a failing re-list cannot invite a second create.
 fn apply_side_effect(app: &mut App, effect: InsertSideEffect) -> anyhow::Result<()> {
     match effect {
         InsertSideEffect::CreateBoard { name } => {
-            let meta = board_directory::create(name)?;
-            app.reload_boards()?;
+            let meta = board_directory::create(name).context("Could not create board")?;
+            app.cancel_insert();
             app.set_status(format!("Created board '{}'", meta.name));
+            app.reload_boards()?;
         }
         InsertSideEffect::RenameSelectedBoard { new_name } => {
             if let Some(board) = app.selected_board_mut() {
-                board.name = board_directory::rename(&board.id, new_name)?;
+                board.name = board_directory::rename(&board.id, new_name)
+                    .context("Could not rename board")?;
                 let status = format!("Renamed board to '{}'", board.name);
                 app.set_status(status);
             }
+            app.cancel_insert();
         }
     }
     Ok(())

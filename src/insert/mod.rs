@@ -47,7 +47,8 @@ pub enum InsertOutcome {
     StayWithStatus(Option<String>),
     /// Cancel insert; the dispatcher returns to the mode it was opened from.
     Cancel,
-    /// Apply this command and keep insert active.
+    /// Apply this command and keep insert active; once it landed, the
+    /// dispatcher calls [`InsertHandler::saved`].
     Save(Command),
     /// Apply this command and close insert.
     Confirm(Command),
@@ -95,6 +96,11 @@ pub trait InsertHandler {
     /// Process a paste event (bracketed paste). A paste only ever edits the
     /// buffer, so the handler stays open; single-line inputs ignore it.
     fn handle_paste(&mut self, _text: &str) {}
+
+    /// The dispatcher's word that the command of the last `Save` landed. A
+    /// handler tracking unsaved changes moves its baseline only here, so a
+    /// failed save leaves them unsaved (ADR-0031).
+    fn saved(&mut self) {}
 
     /// What background surface this handler overlays.
     fn surface(&self) -> InsertSurface;

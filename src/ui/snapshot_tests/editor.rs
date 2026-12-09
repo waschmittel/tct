@@ -59,6 +59,34 @@ fn snapshot_description_editor_paste() {
     });
 }
 
+/// A save that cannot be written (the card file is a directory) toasts why;
+/// the editor stays open with the text (ADR-0031).
+#[test]
+fn snapshot_description_editor_failed_save() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        set_description(&mut app, "Token expires too early.");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('e'));
+        for c in " Draft".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let board = app.board().unwrap();
+        let path =
+            crate::storage::paths::card_path(&board.meta.id, board.current_card_id().unwrap());
+        let blocked = crate::test_support::block(&path);
+        crate::input::handle_input(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(app.mode, AppMode::Insert);
+        insta::assert_snapshot!(render_to_string(&app));
+        blocked.lift();
+    });
+}
+
 #[test]
 fn snapshot_description_editor_paste_mode() {
     with_temp_dir(|| {

@@ -11,9 +11,44 @@ const CHECKLIST_OUT_OF_RANGE: &str = "checklist index out of range";
 
 impl BoardEditor {
     /// Apply one domain mutation: change the in-memory board, record history,
-    /// then persist what changed. A command that fails writes nothing.
+    /// then persist what changed.
+    ///
+    /// A failed command leaves the board as the disk has it (ADR-0031): one
+    /// that fails before writing is rolled back; after a failed write the
+    /// board is re-read, since an earlier write of the same command may have
+    /// landed — and rolled back if it cannot be read.
     pub fn apply(&mut self, cmd: Command) -> Result<(), BoardEditorError> {
         self.last_added_card_id = None;
+        let before = self.board.clone();
+        let committed = self.stage(cmd).map(|pending| self.commit_pending(pending));
+        match committed {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                self.roll_back(before);
+                // Unreadable: the rolled-back board is the best account left.
+                let _ = self.reload();
+                return Err(e);
+            }
+            Err(e) => {
+                self.roll_back(before);
+                return Err(e);
+            }
+        }
+        self.board.clamp_selection();
+        #[cfg(debug_assertions)]
+        if let Err(e) = self.check_invariants() {
+            panic!("board invariant violated after applying command: {e}");
+        }
+        Ok(())
+    }
+
+    fn roll_back(&mut self, before: LoadedBoard) {
+        self.board = before;
+        self.last_added_card_id = None;
+    }
+
+    /// Change the in-memory board and say what to write.
+    fn stage(&mut self, cmd: Command) -> Result<Vec<PendingWrite>, BoardEditorError> {
         let mut pending: Vec<PendingWrite> = Vec::new();
         match cmd {
             // ── Cards ──────────────────────────────────────────────────────
@@ -290,13 +325,7 @@ impl BoardEditor {
             }
         }
         self.drop_dead_label_filter();
-        self.commit_pending(pending)?;
-        self.board.clamp_selection();
-        #[cfg(debug_assertions)]
-        if let Err(e) = self.check_invariants() {
-            panic!("board invariant violated after applying command: {e}");
-        }
-        Ok(())
+        Ok(pending)
     }
 
     /// Run `edit` on one Card and, when it succeeds, stage the Card's write.

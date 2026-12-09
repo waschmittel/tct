@@ -119,9 +119,7 @@ impl MarkdownEditor {
             // Nothing but maybe the cursor moved: not worth a save.
             return InsertOutcome::Stay;
         }
-        let body = self.input.current_text();
-        self.input.original = body.clone();
-        InsertOutcome::Save(self.edit_command(body))
+        InsertOutcome::Save(self.edit_command(self.input.current_text()))
     }
 
     /// `Ctrl+Q`: save and close.
@@ -155,6 +153,11 @@ impl InsertHandler for MarkdownEditor {
             self.paste_text(text);
         }
         self.refresh_highlights();
+    }
+
+    /// Called right after the `Save` key, so the text is the one saved.
+    fn saved(&mut self) {
+        self.input.original = self.input.current_text();
     }
 
     fn surface(&self) -> InsertSurface {
