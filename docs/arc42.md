@@ -666,12 +666,22 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0012](adr/0012-italic-on-ctrl-e.md) | Italic is `Ctrl+E` (not `Ctrl+I`, which terminals send as Tab); `Ctrl+B` toggles bold |
 | [0013](adr/0013-matrix-tables.md) | A pipe table with an empty top-left cell is a *matrix*: labels left and top, rendered differently in the read view and the PDF |
 | [0014](adr/0014-pdf-themes-share-grays.md) | The monochrome PDF theme keeps the color theme's grays; only chromatic elements differ |
+| [0015](adr/0015-preview-preserves-text-and-multiline-quotes.md) | The read view never moves characters (restyling and same-width glyphs only); `>>>` opens and closes a multiline quote |
+| [0016](adr/0016-alerts.md) | Alerts: a quote tagged `[!note]` … `[!warning]`, shown in its color with the kind in capitals (icons PDF-only); `Ctrl+G` chord |
+| [0017](adr/0017-footnotes.md) | Footnotes in GitHub syntax, one parser for all views; in the PDF every note is on its reference's page; `Ctrl+N` inserts one |
+| [0018](adr/0018-pdf-language-detection.md) | The PDF's language is detected from the card's text (English when unsure) and drives quotes, alert titles and fixed texts |
 | [0019](adr/0019-git-integration.md) | Git integration: explicit commits of the data directory only (`tct commit`, `C`, optional commit-on-quit); opt-in in local git config |
 | [0020](adr/0020-module-layout.md) | Directory modules for large files; tests beside, not inside a big file |
+| [0021](adr/0021-file-watching.md) | A native file watcher reloads the board on external changes; polling stays as fallback and safety net |
 | [0022](adr/0022-pdf-dashes.md) | PDF-only typographic dashes: `--`, `---` and a spaced hyphen |
 | [0023](adr/0023-testing-caveats.md) | Unit tests never touch a real data dir (`with_temp_dir`, enforced by a `cfg(test)` guard) and other testing caveats |
 | [0024](adr/0024-website-no-horizontal-scroll.md) | Website invariant: never allow horizontal page scroll at any viewport width (down to 320px) |
 | [0025](adr/0025-editor-find-and-replace.md) | In-editor Find and Find & Replace: docked bar, regex default, Tab-focusable chips, zero vendor patch |
+| [0026](adr/0026-symlink-safe-writes-and-trusted-discovery.md) | Symlink-safe writes (random exclusive 0600 temp file, 0700 dirs) and trusted data-dir discovery (no symlinked or foreign-owned `.tct`) |
+| [0027](adr/0027-pdf-fonts-dejavu.md) | PDF fonts are the bundled DejaVu faces, chosen for glyph coverage in one font (no per-character fallback) |
+| [0028](adr/0028-editor-syntax-highlighting.md) | The description editor is highlighted by the read view's classifier, applied as layered textarea highlights |
+| [0029](adr/0029-shared-inline-markup-rules.md) | One inline-markup matcher for terminal and PDF, with CommonMark-like delimiter rules and no nesting |
+| [0030](adr/0030-tabs-become-spaces.md) | Tabs become spaces to the next tab stop (every 4 columns) in every view; the editor buffer, titles and names never hold a tab |
 | [0031](adr/0031-recoverable-failures-toast.md) | One failure policy: a failed operation toasts and leaves board and input intact; only data dir gate refusals end the session |
 | [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
 | [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, nothing is staged |
