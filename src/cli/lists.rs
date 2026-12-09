@@ -5,6 +5,7 @@ use super::util::{count_active, flag_value, flag_values2, has_flag, required_arg
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::outln;
+use crate::plural::count;
 
 const USAGE: &str =
     "Usage: tct lists <board> [--create|--rename|--archive|--restore|--delete|--archived ...]";
@@ -24,11 +25,11 @@ pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
         );
         for (i, list) in archived.iter().enumerate() {
             outln!(
-                "  {}. [{}]  {}  ({} cards)",
+                "  {}. [{}]  {}  ({})",
                 i + 1,
                 list.id,
                 list.name,
-                list.card_ids.len()
+                count(list.card_ids.len(), "card")
             );
         }
     } else if let Some(name) = flag_value(args, "--create") {
@@ -76,11 +77,11 @@ fn list_active(board: &LoadedBoard) {
     }
     for (i, list) in board.lists.iter().enumerate() {
         outln!(
-            "  {}. [{}]  {}  ({} active cards)",
+            "  {}. [{}]  {}  ({})",
             i + 1,
             list.id,
             list.name,
-            count_active(&list.card_ids, &board.cards)
+            count(count_active(&list.card_ids, &board.cards), "active card")
         );
     }
 }

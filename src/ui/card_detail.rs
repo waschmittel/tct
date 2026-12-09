@@ -8,6 +8,7 @@ use crate::app::{App, AppMode, LoadedBoard};
 use crate::insert::InsertSurface;
 use crate::insert::markdown_editor::{FindFocus, FindState, MarkdownEditor};
 use crate::model::card::Card;
+use crate::plural::count;
 
 use super::markdown;
 use super::widgets::{card_widget, labels, text_field};
@@ -456,13 +457,7 @@ fn due_lines(card: &Card) -> Vec<Line<'static>> {
         return placeholder("  (no due date)");
     };
     let today = chrono::Local::now().date_naive();
-    let days = (due - today).num_days();
-    let (status, color) = match days {
-        ..0 => (format!("{} days overdue", -days), Color::Red),
-        0 => ("Due today!".to_string(), Color::Yellow),
-        1..=3 => (format!("Due in {days} days"), Color::Yellow),
-        _ => (format!("Due in {days} days"), Color::Green),
-    };
+    let (status, color) = due_status((due - today).num_days());
     vec![
         Line::from(Span::styled(
             format!("  {}", due.format("%Y-%m-%d")),
@@ -473,6 +468,17 @@ fn due_lines(card: &Card) -> Vec<Line<'static>> {
             Style::default().fg(color),
         )),
     ]
+}
+
+/// How far away a due date `days` from today is, colored by urgency.
+fn due_status(days: i64) -> (String, Color) {
+    let n = count(days.unsigned_abs() as usize, "day");
+    match days {
+        ..0 => (format!("{n} overdue"), Color::Red),
+        0 => ("Due today!".to_string(), Color::Yellow),
+        1..=3 => (format!("Due in {n}"), Color::Yellow),
+        _ => (format!("Due in {n}"), Color::Green),
+    }
 }
 
 fn render_divider(frame: &mut Frame, inner: Rect, y: u16, glyph: &str) {
@@ -763,7 +769,7 @@ fn render_scrollbar(
 mod tests {
     use ratatui::layout::Rect;
 
-    use super::popup_rect;
+    use super::{due_status, popup_rect};
 
     #[test]
     fn popup_fits_huge_and_tiny_terminals() {
@@ -774,5 +780,15 @@ mod tests {
         let tiny = Rect::new(0, 0, 3, 2);
         let popup = popup_rect(tiny, "");
         assert!(popup.width <= 1 && popup.height == 0);
+    }
+
+    #[test]
+    fn due_status_counts_days_in_singular_and_plural() {
+        let text = |days| due_status(days).0;
+        assert_eq!(text(-2), "2 days overdue");
+        assert_eq!(text(-1), "1 day overdue");
+        assert_eq!(text(0), "Due today!");
+        assert_eq!(text(1), "Due in 1 day");
+        assert_eq!(text(4), "Due in 4 days");
     }
 }

@@ -13,6 +13,7 @@ use super::confirm_restore_list::ConfirmRestoreList;
 use super::{Dialog, DialogHelp, DialogOutcome, DialogSideEffect, Follow, Listing};
 use crate::app::LoadedBoard;
 use crate::model::list::CardList;
+use crate::plural::count;
 
 pub struct ArchivedLists {
     pub lists: Vec<CardList>,
@@ -59,10 +60,10 @@ impl Dialog for ArchivedLists {
                     Style::default()
                 };
                 let text = format!(
-                    "{}{} ({} cards)",
+                    "{}{} ({})",
                     row_marker(selected),
                     list.name,
-                    list.card_ids.len()
+                    count(list.card_ids.len(), "card")
                 );
                 Line::from(Span::styled(text, style))
             })

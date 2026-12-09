@@ -6,6 +6,8 @@ expression: "mask_stamps(&styled_region(&buffer, area))"
     └ 0..54 fg:Yellow
 │» To Do (2 cards)                                   │
     └ 0..1 fg:Yellow | 1..18 fg:Rgb(170, 240, 240) BOLD | 53..54 fg:Yellow
+│  Done (1 card)                                     │
+    └ 0..1 fg:Yellow | 53..54 fg:Yellow
 │  Later (0 cards)                                   │
     └ 0..1 fg:Yellow | 53..54 fg:Yellow
 │                                                    │

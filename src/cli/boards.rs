@@ -5,6 +5,7 @@ use super::util::{board_summary_counts, flag_value, has_flag};
 use crate::board_directory;
 use crate::board_editor::BoardEditor;
 use crate::outln;
+use crate::plural::count;
 
 pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     if has_flag(args, "--archived") {
@@ -56,11 +57,11 @@ fn list_active() -> anyhow::Result<()> {
         let board = &editor.board().meta;
         let (lists, total_cards) = board_summary_counts(editor.board());
         outln!(
-            "  [{}]  {:<30} {} lists, {} active cards",
+            "  [{}]  {:<30} {}, {}",
             board.id,
             board.name,
-            lists,
-            total_cards
+            count(lists, "list"),
+            count(total_cards, "active card")
         );
     }
     Ok(())

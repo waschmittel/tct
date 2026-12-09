@@ -138,7 +138,7 @@ Addressing items by ID (use `--by-id` when name matching is ambiguous):
 # List boards to find the ID
 tct boards
 # Active boards (1):
-#   [a1b2c3d4]  My Project   3 lists, 1 active cards
+#   [a1b2c3d4]  My Project   3 lists, 1 active card
 
 # Use ID for unambiguous operations (--by-id applies to all identifier args)
 tct lists a1b2c3d4 --by-id

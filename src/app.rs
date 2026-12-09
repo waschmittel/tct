@@ -408,7 +408,8 @@ impl App {
         self.mode = AppMode::Normal;
         if repaired > 0 {
             self.set_status(format!(
-                "Repaired {repaired} reference issue(s) on load — see card order/labels"
+                "Repaired {} on load — see card order/labels",
+                crate::plural::count(repaired, "reference issue")
             ));
         }
         Ok(())

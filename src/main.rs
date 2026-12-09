@@ -13,6 +13,7 @@ mod inline_markup;
 mod input;
 mod insert;
 mod model;
+mod plural;
 mod storage;
 mod syntax;
 mod tabs;

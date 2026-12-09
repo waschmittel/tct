@@ -34,6 +34,7 @@ src/
   event.rs           # Crossterm event polling (key, paste, tick)
   term_caps.rs       # Terminal capability detection + color/glyph degradation
   term_out.rs        # outln!/errln! — control-char-safe output for the CLI surfaces
+  plural.rs          # Counted nouns ("1 card", "2 cards") for TUI and CLI text
   text_diff.rs       # Line diff for the history detail pane
   export/
     mod.rs           # Card export entry point (`card_pdf`)

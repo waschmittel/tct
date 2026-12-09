@@ -107,3 +107,37 @@ fn local_tct_dir_discovery() {
         ".tct/boards should exist inside the local dir"
     );
 }
+
+// ── Counts ────────────────────────────────────────────────────────────────────
+
+/// A count of one takes the singular in every listing and message.
+#[test]
+fn counts_of_one_are_singular() {
+    let tmp = TempDir::new().unwrap();
+    ok(&tmp, &["boards", "--create", "Proj"]);
+    ok(&tmp, &["lists", "Proj", "--create", "Tasks"]);
+    ok(&tmp, &["cards", "Proj", "--create", "Tasks", "My card"]);
+    ok(
+        &tmp,
+        &["checklist", "Proj", "My card", "--add", "only item"],
+    );
+
+    let has = |args: &[&str], text: &str| {
+        let out = ok(&tmp, args);
+        assert!(out.contains(text), "tct {args:?}: {out}");
+    };
+    has(&["boards"], " 1 list, 1 active card\n");
+    has(&["lists", "Proj"], "  Tasks  (1 active card)\n");
+    has(&["cards", "Proj"], "]  (1 active card)\n");
+    has(
+        &["cards", "Proj", "--list", "Tasks"],
+        "]  (1 active card)\n",
+    );
+    has(&["search", "card"], "Searching 1 board for \"card\"");
+    has(&["search", "card"], "\nFound 1 card.\n");
+    let e = fail(&tmp, &["checklist", "Proj", "My card", "--toggle", "2"]);
+    assert!(e.contains("(card has 1 item)"), "{e}");
+
+    ok(&tmp, &["lists", "Proj", "--archive", "Tasks"]);
+    has(&["lists", "Proj", "--archived"], "  Tasks  (1 card)\n");
+}

@@ -8,6 +8,7 @@ use crate::board_editor::BoardEditor;
 use crate::command::Command;
 use crate::model::card::Card;
 use crate::outln;
+use crate::plural::count;
 
 pub(super) fn run(args: &[String], by_id: bool) -> anyhow::Result<()> {
     let board_partial = required_arg(
@@ -84,7 +85,7 @@ fn item_index(n: usize, card: &Card) -> anyhow::Result<usize> {
         .ok_or_else(|| anyhow::anyhow!("Index must be >= 1"))?;
     let total = card.checklist.len();
     if idx >= total {
-        bail!("Index {n} out of range (card has {total} items)");
+        bail!("Index {n} out of range (card has {})", count(total, "item"));
     }
     Ok(idx)
 }

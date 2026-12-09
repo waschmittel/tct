@@ -13,6 +13,7 @@ use crate::board_editor::BoardEditor;
 use crate::command::Command;
 use crate::export;
 use crate::outln;
+use crate::plural::count;
 
 const USAGE: &str = "Usage: tct cards <board> [--show|--export|--create|--edit|--archive|--restore|--delete|--list|--archived ...]";
 
@@ -104,12 +105,12 @@ fn list_one(board: &LoadedBoard, list_partial: &str, by_id: bool) -> anyhow::Res
     let list = find_list(&board.lists, list_partial, by_id)?;
     let active = active_cards(&list.card_ids, &board.cards);
     outln!(
-        "Board: {} [{}]  List: {} [{}]  ({} active cards)",
+        "Board: {} [{}]  List: {} [{}]  ({})",
         board.meta.name,
         board.meta.id,
         list.name,
         list.id,
-        active.len()
+        count(active.len(), "active card")
     );
     for (i, card) in active.iter().enumerate() {
         print_card_line(i + 1, card, &board.meta.labels);
@@ -123,10 +124,10 @@ fn list_all(board: &LoadedBoard) {
     for list in &board.lists {
         let active = active_cards(&list.card_ids, &board.cards);
         outln!(
-            "  List: {} [{}]  ({} active cards)",
+            "  List: {} [{}]  ({})",
             list.name,
             list.id,
-            active.len()
+            count(active.len(), "active card")
         );
         for (i, card) in active.iter().enumerate() {
             print_card_line(i + 1, card, &board.meta.labels);

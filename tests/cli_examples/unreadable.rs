@@ -97,7 +97,7 @@ fn corrupt_card_fails_with_one_error_line_and_writes_nothing() {
         (&["boards"], "Active boards (2):\n"),
         (
             &["search", "Card"],
-            "Searching 2 board(s) for \"Card\" (substring):\n",
+            "Searching 2 boards for \"Card\" (substring):\n",
         ),
     ];
     for (args, stdout) in commands {
@@ -215,7 +215,7 @@ fn dangling_references_are_repaired_on_load() {
 
     let out = ok(&tmp, &["cards", "Proj", "--list", "Todo"]);
     assert!(
-        out.contains("(1 active cards)") && out.contains("Card"),
+        out.contains("(1 active card)") && out.contains("Card"),
         "{out}"
     );
     let repaired: serde_json::Value =

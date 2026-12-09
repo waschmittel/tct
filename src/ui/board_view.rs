@@ -6,6 +6,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::app::{App, AppMode};
 use crate::insert::InsertSurface;
+use crate::plural::count;
 
 use super::widgets::list_widget;
 
@@ -33,7 +34,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(accent).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!("({} lists)", board.lists.len()),
+            format!("({})", count(board.lists.len(), "list")),
             Style::default().fg(Color::DarkGray),
         ),
     ];

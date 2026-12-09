@@ -11,6 +11,7 @@ use crate::model::board::BoardMeta;
 use crate::model::card::Card;
 use crate::model::label::Label;
 use crate::outln;
+use crate::plural::count;
 
 pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     let text = required_arg(
@@ -45,7 +46,10 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     }
 
     let mode = if use_regex { "regex" } else { "substring" };
-    outln!("Searching {} board(s) for {text:?} ({mode}):", boards.len());
+    outln!(
+        "Searching {} for {text:?} ({mode}):",
+        count(boards.len(), "board")
+    );
 
     let matches = |card: &Card, board: &BoardMeta| {
         (include_archived || !card.archived)
@@ -92,7 +96,7 @@ pub(super) fn run(args: &[String]) -> anyhow::Result<()> {
     if total == 0 {
         outln!("\nNo cards found.");
     } else {
-        outln!("\nFound {total} card(s).");
+        outln!("\nFound {}.", count(total, "card"));
     }
 
     Ok(())

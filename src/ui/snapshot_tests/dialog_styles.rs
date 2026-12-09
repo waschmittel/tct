@@ -239,27 +239,29 @@ fn archived_boards_styles() {
     });
 }
 
-/// Two lists of 2 and 0 cards (a list of 1 would show "1 cards").
-fn seed_two_lists() -> BoardId {
+/// Lists of 2, 1 and 0 cards: plural, singular and zero counts.
+fn seed_three_lists() -> BoardId {
     let mut meta = BoardMeta::new("Lists".into());
     board_store::save_board(&meta).unwrap();
     let todo = crate::test_support::add_list(&mut meta, "To Do");
+    let done = crate::test_support::add_list(&mut meta, "Done");
     crate::test_support::add_list(&mut meta, "Later");
     let mut cards = [Card::new("One".into()), Card::new("Two".into())];
     crate::test_support::put_cards(&meta.id, &todo, &mut cards);
+    crate::test_support::put_cards(&meta.id, &done, &mut [Card::new("Three".into())]);
     meta.id
 }
 
 #[test]
 fn archived_lists_styles() {
     with_temp_dir(|| {
-        let mut app = app_on(&seed_two_lists(), TermCaps::full());
-        for _ in 0..2 {
+        let mut app = app_on(&seed_three_lists(), TermCaps::full());
+        for _ in 0..3 {
             keys(&mut app, &[KeyCode::Char('A'), KeyCode::Char('y')]);
         }
         press(&mut app, KeyCode::Char('V'));
         assert_dialog("archived_lists_first", &app, " Archived Lists ");
-        press(&mut app, KeyCode::Down);
+        keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
         assert_dialog("archived_lists_last", &app, " Archived Lists ");
     });
 }

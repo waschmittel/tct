@@ -2,7 +2,7 @@
 source: src/ui/snapshot_tests/dialogs.rs
 expression: board
 ---
- Labeled (1 lists)                                                          Merged into label 'bug'
+ Labeled (1 list)                                                           Merged into label 'bug'
 ┌ To Do (2) ───────────────────────────────────────────────────────────────────────────────────────┐
 │┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃Implement authentication                                                                        ┃│

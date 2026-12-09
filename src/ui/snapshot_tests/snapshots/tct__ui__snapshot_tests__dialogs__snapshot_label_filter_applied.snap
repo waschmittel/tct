@@ -2,7 +2,7 @@
 source: src/ui/snapshot_tests/dialogs.rs
 expression: text
 ---
- Labeled (1 lists)  [label: bug]
+ Labeled (1 list)  [label: bug]
 ┌ To Do (1/2) ─────────────────────────────────────────────────────────────────────────────────────┐
 │┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃Implement authentication                                                                        ┃│

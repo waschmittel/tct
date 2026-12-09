@@ -286,15 +286,15 @@ fn restoring_an_archived_list_relists_what_is_left() {
     with_temp_dir(|| {
         let mut app = board_with(&[], &["Old", "Older"]);
         press(&mut app, KeyCode::Char('V'));
-        assert_row(&app, "Old (1 cards)", true);
+        assert_row(&app, "Old (1 card)", true);
         let blocked = block(&board_json(&app));
 
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Char('y'));
         assert_mode(&app, AppMode::Dialog);
         assert_toast(&app, "Not saved: ");
-        assert_row(&app, "Old (1 cards)", true);
-        assert_row(&app, "Older (1 cards)", false);
+        assert_row(&app, "Old (1 card)", true);
+        assert_row(&app, "Older (1 card)", false);
         blocked.lift();
         assert_matches_disk(&app);
 
@@ -302,7 +302,7 @@ fn restoring_an_archived_list_relists_what_is_left() {
         press(&mut app, KeyCode::Char('y'));
         assert_mode(&app, AppMode::Dialog);
         assert_eq!(status(&app), "Restored list 'Old'");
-        assert_row(&app, "Older (1 cards)", true);
+        assert_row(&app, "Older (1 card)", true);
         let shown: Vec<_> = app.board().unwrap().lists.iter().map(|l| &l.name).collect();
         assert_eq!(shown, ["To Do", "Done", "Old"]);
         assert_matches_disk(&app);
@@ -320,8 +320,8 @@ fn deleting_an_archived_list_relists_what_is_left() {
         press(&mut app, KeyCode::Char('x'));
         assert_mode(&app, AppMode::Dialog);
         assert_toast(&app, "Could not delete list 'Old': ");
-        assert_row(&app, "Old (1 cards)", true);
-        assert_row(&app, "Older (1 cards)", false);
+        assert_row(&app, "Old (1 card)", true);
+        assert_row(&app, "Older (1 card)", false);
         blocked.lift();
         assert_matches_disk(&app);
 
@@ -329,7 +329,7 @@ fn deleting_an_archived_list_relists_what_is_left() {
         assert_mode(&app, AppMode::Dialog);
         assert_eq!(status(&app), "Deleted list 'Old'");
         assert_no_row(&app, "Old (");
-        assert_row(&app, "Older (1 cards)", true);
+        assert_row(&app, "Older (1 card)", true);
         let meta = &app.board().unwrap().meta;
         assert!(meta.lists.iter().all(|l| l.id != old));
         assert_matches_disk(&app);
