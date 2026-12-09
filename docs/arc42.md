@@ -642,7 +642,7 @@ The description is Markdown text in tct's own dialect, parsed once into a lossle
 
 Pipe tables are modelled by `insert/table.rs` (`Table`), shared by the editor (live reformatting), the read view and the PDF. A table whose top-left cell is empty is a *matrix* (`Table::is_matrix`, ADR-0013): its first column is bold, the corner is open, and the PDF draws it with heavier label/content separators and its own thresholds for column and row lines.
 
-PDF export (`export::card_pdf`, PDF/A-2b via krilla, fonts embedded) has two themes (ADR-0014): `Mono` (default; black text and rules, shared grays, outlined label chips) and `Color`. The layout is identical; a test compares text positions across themes. Browser sessions (`TCT_WEB`) stream the PDF through the terminal instead of writing a file (`export/web.rs`). Sample output lives in `docs/export-examples/` (`cargo test write_example_pdfs -- --ignored`).
+PDF export (`export::card_pdf`, PDF/A-2b via krilla, fonts embedded) has two themes (ADR-0014): `Mono` (default; black text and rules, shared grays, outlined label chips) and `Color`. The layout is identical; a test compares text positions across themes. Browser sessions (`TCT_WEB`) stream the PDF through the terminal instead of writing a file (`export/web.rs`); their failures toast through the failure policy, and the page delivers only a whole PDF (ADR-0035). Sample output lives in `docs/export-examples/` (`cargo test write_example_pdfs -- --ignored`).
 
 ---
 
@@ -686,6 +686,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0032](adr/0032-one-syntax-tree-for-the-markdown-dialect.md) | One lossless syntax tree of tct's own markdown dialect; read view, PDF and editor all read it |
 | [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, a dialog holding typed input stays after a failure, nothing is staged |
 | [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper |
+| [0035](adr/0035-browser-export-failures.md) | The browser export reports failures through the failure policy; the page delivers a transfer only from `%PDF-` to `%%EOF`, so a cut one is never downloaded |
 
 Foundational decisions not captured as ADRs:
 

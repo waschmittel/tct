@@ -403,8 +403,8 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::ToggleCreatedDate => shared_actions::toggle_created_date(app)?,
         Action::ToggleUpdatedDate => shared_actions::toggle_updated_date(app)?,
         Action::HistoryDialog => shared_actions::open_card_history(app),
-        Action::ExportPdf => app.open_export_dialog(Theme::Mono),
-        Action::ExportPdfColor => app.open_export_dialog(Theme::Color),
+        Action::ExportPdf => app.open_export_dialog(Theme::Mono)?,
+        Action::ExportPdfColor => app.open_export_dialog(Theme::Color)?,
         Action::Help => shared_actions::open_help(app),
         Action::Quit => app.should_quit = true,
     }

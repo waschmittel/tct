@@ -415,7 +415,7 @@ mod tests {
     fn web_app(title: &str) -> (App, crate::export::web::tests::SharedBuf) {
         let sink = crate::export::web::tests::SharedBuf::default();
         let mut app = app_with_card(title);
-        app.web_sink = Some(Box::new(sink.clone()));
+        app.web_sink = Some(sink.sink());
         (app, sink)
     }
 
@@ -437,6 +437,7 @@ mod tests {
             );
             let pdf: Vec<u8> = parts.into_iter().flat_map(|p| p.3).collect();
             assert!(pdf.starts_with(b"%PDF-"));
+            assert!(pdf.ends_with(b"%%EOF"), "what tct-pwa.js requires");
             assert_eq!(
                 app.status_message.as_ref().unwrap().0,
                 "Sent web-card.pdf to your browser"
@@ -470,32 +471,6 @@ mod tests {
                 .collect();
             assert!(color.starts_with(b"%PDF-"));
             assert_ne!(color, mono);
-        });
-    }
-
-    #[test]
-    fn a_failing_browser_export_toasts_instead_of_crashing() {
-        struct Broken;
-        impl std::io::Write for Broken {
-            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-                Err(std::io::Error::other("pipe closed"))
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        with_temp_dir(|| {
-            let mut app = app_with_card("Card");
-            app.web_sink = Some(Box::new(Broken));
-            press(&mut app, KeyCode::Char('p'));
-            assert_eq!(app.mode, AppMode::Normal);
-            assert!(
-                app.status_message
-                    .as_ref()
-                    .unwrap()
-                    .0
-                    .starts_with("Export failed:")
-            );
         });
     }
 

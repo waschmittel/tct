@@ -56,7 +56,7 @@ src/
       emit.rs        # Ops -> krilla PDF
       tests/         # basics, pagination, tables, text, themes, alerts, footnotes, corner_cases (+ example PDFs)
     path.rs          # Default file name, typed-path resolution, directory suggestions
-    web.rs           # Browser sessions: PDF sent through the terminal stream (OSC 7733)
+    web.rs           # Browser sessions: `WebSink`, PDF sent through the terminal stream (OSC 7733, ADR-0035)
   cli/
     mod.rs           # CLI dispatch; commands return errors to main (the only exit)
     help.rs          # `tct --help [topic]`: overview, cli/examples/env, embedded README + user guide (`--toc`, `--section`)

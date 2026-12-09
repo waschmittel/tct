@@ -108,7 +108,7 @@ fn run_tui(args: &[String]) -> anyhow::Result<()> {
     // to full caps so tests and goldens stay deterministic.
     app.caps = term_caps::TermCaps::detect();
     if std::env::var_os("TCT_WEB").is_some() {
-        app.web_sink = Some(Box::new(std::io::stdout()));
+        app.web_sink = Some(export::web::WebSink::new(Box::new(std::io::stdout())));
     }
     if !args.iter().any(|a| a == "--no-watch") {
         app.watcher = watch::Watcher::start(&storage::paths::base_dir());

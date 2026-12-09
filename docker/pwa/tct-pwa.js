@@ -69,7 +69,7 @@
   }
 
   // Collects chunks; `accept` returns { name, bytes } once the last one arrives
-  // and the data is a PDF, otherwise null.
+  // and the data is a whole PDF, otherwise null.
   function createPdfReceiver() {
     let chunks = [];
     let size = 0;
@@ -120,8 +120,11 @@
         });
         chunks = [];
         size = 0;
-        const magic = String.fromCharCode.apply(null, Array.from(all.slice(0, 5)));
-        return magic === '%PDF-' ? { name: name, bytes: all } : null;
+        // A whole PDF runs from `%PDF-` to `%%EOF` (plus an optional end of
+        // line); a transfer cut inside its last chunk lacks the trailer.
+        const head = String.fromCharCode.apply(null, Array.from(all.subarray(0, 5)));
+        const tail = String.fromCharCode.apply(null, Array.from(all.subarray(-7)));
+        return head === '%PDF-' && /%%EOF\r?\n?$/.test(tail) ? { name: name, bytes: all } : null;
       },
     };
   }

@@ -17,6 +17,7 @@ mod actions;
 mod classify;
 mod dialogs;
 mod session;
+mod web_export;
 
 /// A board "Test" with the lists "To Do" (one card "Card") and "Done",
 /// open in the board view.
