@@ -1,6 +1,6 @@
 diff -ruN --exclude=.cargo-ok a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 01:00:01
-+++ b/Cargo.toml	2026-12-10 11:06:41
++++ b/Cargo.toml	2026-12-10 22:09:00
 @@ -169,6 +169,10 @@
  path = "tests/atomic.rs"
  
@@ -30,7 +30,7 @@ diff -ruN --exclude=.cargo-ok a/Cargo.toml.orig b/Cargo.toml.orig
 -homepage = "https://github.com/srothgan/tui-textarea#readme"
 -repository = "https://github.com/srothgan/tui-textarea"
 -documentation = "https://docs.rs/tui-textarea-2/latest/tui_textarea/"
--version = "0.14.0"
+-version = "0.14.1"
 -edition = "2024"
 -rust-version = "1.88.0" # for Ratatui 0.30 split crates
 -authors = ["Simon Peter Rothgang <simonrothgang@icloud.com>", "rhysd <lin90162@yahoo.co.jp>"]
@@ -140,7 +140,7 @@ diff -ruN --exclude=.cargo-ok a/Cargo.toml.orig b/Cargo.toml.orig
 -rustdoc-args = ["--cfg", "docsrs"]
 diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
 --- a/src/highlight.rs	2006-07-24 03:21:28
-+++ b/src/highlight.rs	2026-12-10 11:06:41
++++ b/src/highlight.rs	2026-12-10 22:09:00
 @@ -1,44 +1,24 @@
  use crate::ratatui::style::Style;
  use crate::ratatui::text::{Line, Span};
@@ -579,7 +579,7 @@ diff -ruN --exclude=.cargo-ok a/src/highlight.rs b/src/highlight.rs
  
 diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
 --- a/src/history.rs	2006-07-24 03:21:28
-+++ b/src/history.rs	2026-12-10 11:06:41
++++ b/src/history.rs	2026-12-10 22:09:00
 @@ -120,6 +120,8 @@
      kind: EditKind,
      before: Pos,
@@ -758,7 +758,7 @@ diff -ruN --exclude=.cargo-ok a/src/history.rs b/src/history.rs
      #[test]
 diff -ruN --exclude=.cargo-ok a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 03:21:28
-+++ b/src/lib.rs	2026-12-10 11:06:41
++++ b/src/lib.rs	2026-12-10 22:09:00
 @@ -47,4 +47,5 @@
      AtomicCursorBias, AtomicDeleteDirection, AtomicRange, AtomicRangeError,
      AtomicRangeRejectReason, CursorRenderMode, RejectedAtomicRange, TextArea, TextAreaMeasure,
@@ -768,7 +768,7 @@ diff -ruN --exclude=.cargo-ok a/src/lib.rs b/src/lib.rs
 +pub use wrap::{WrapMode, soft_wrap};
 diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
 --- a/src/screen_map.rs	2006-07-24 03:21:28
-+++ b/src/screen_map.rs	2026-12-10 11:06:41
++++ b/src/screen_map.rs	2026-12-10 22:09:00
 @@ -1,7 +1,8 @@
  use crate::cursor::{DataCursor, ScreenCursor};
  use crate::textarea::TextArea;
@@ -923,7 +923,7 @@ diff -ruN --exclude=.cargo-ok a/src/screen_map.rs b/src/screen_map.rs
              row: screen_idx,
 diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
 --- a/src/textarea.rs	2006-07-24 03:21:28
-+++ b/src/textarea.rs	2026-12-10 11:06:41
++++ b/src/textarea.rs	2026-12-10 22:09:00
 @@ -11,7 +11,7 @@
  use crate::scroll::Scrolling;
  #[cfg(feature = "search")]
@@ -1100,7 +1100,7 @@ diff -ruN --exclude=.cargo-ok a/src/textarea.rs b/src/textarea.rs
              false
 diff -ruN --exclude=.cargo-ok a/src/util.rs b/src/util.rs
 --- a/src/util.rs	2006-07-24 03:21:28
-+++ b/src/util.rs	2026-12-10 11:06:41
++++ b/src/util.rs	2026-12-10 22:09:00
 @@ -1,3 +1,5 @@
 +use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 +
@@ -1167,7 +1167,7 @@ diff -ruN --exclude=.cargo-ok a/src/util.rs b/src/util.rs
  }
 diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
 --- a/src/widget.rs	2006-07-24 03:21:28
-+++ b/src/widget.rs	2026-12-10 11:06:41
++++ b/src/widget.rs	2026-12-10 22:09:00
 @@ -4,10 +4,9 @@
  use crate::ratatui::text::{Span, Text};
  use crate::ratatui::widgets::{Paragraph, Widget};
@@ -1197,7 +1197,7 @@ diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
          }
          Text::from(lines)
      }
-@@ -156,7 +163,8 @@
+@@ -163,7 +170,8 @@
  
          let mut rendered_width = 0u16;
          for grapheme in rendered.styled_graphemes(Style::default()) {
@@ -1209,7 +1209,7 @@ diff -ruN --exclude=.cargo-ok a/src/widget.rs b/src/widget.rs
              }
 diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
 --- a/src/wrap.rs	2006-07-24 03:21:28
-+++ b/src/wrap.rs	2026-12-10 11:06:41
++++ b/src/wrap.rs	2026-12-10 22:09:00
 @@ -2,8 +2,8 @@
  use arbitrary::Arbitrary;
  #[cfg(feature = "serde")]
@@ -1515,7 +1515,7 @@ diff -ruN --exclude=.cargo-ok a/src/wrap.rs b/src/wrap.rs
  }
 diff -ruN --exclude=.cargo-ok a/tests/clusters.rs b/tests/clusters.rs
 --- a/tests/clusters.rs	1970-01-01 01:00:00
-+++ b/tests/clusters.rs	2026-12-10 11:06:41
++++ b/tests/clusters.rs	2026-12-10 22:09:00
 @@ -0,0 +1,170 @@
 +// TCT patch: grapheme clusters are measured as ratatui draws them, and the cursor never
 +// stops inside one.
@@ -1689,7 +1689,7 @@ diff -ruN --exclude=.cargo-ok a/tests/clusters.rs b/tests/clusters.rs
 +}
 diff -ruN --exclude=.cargo-ok a/tests/cursor.rs b/tests/cursor.rs
 --- a/tests/cursor.rs	2006-07-24 03:21:28
-+++ b/tests/cursor.rs	2026-12-10 11:06:41
++++ b/tests/cursor.rs	2026-12-10 22:09:00
 @@ -110,7 +110,9 @@
  
  #[test]
@@ -1736,7 +1736,7 @@ diff -ruN --exclude=.cargo-ok a/tests/cursor.rs b/tests/cursor.rs
          for row in 0..=2 {
 diff -ruN --exclude=.cargo-ok a/tests/search.rs b/tests/search.rs
 --- a/tests/search.rs	2006-07-24 03:21:28
-+++ b/tests/search.rs	2026-12-10 11:06:41
++++ b/tests/search.rs	2026-12-10 22:09:00
 @@ -31,7 +31,9 @@
          for include_cursor in [false, true] {
              textarea.move_cursor(CursorMove::End);
@@ -1750,7 +1750,7 @@ diff -ruN --exclude=.cargo-ok a/tests/search.rs b/tests/search.rs
  }
 diff -ruN --exclude=.cargo-ok a/tests/textarea.rs b/tests/textarea.rs
 --- a/tests/textarea.rs	2006-07-24 03:21:28
-+++ b/tests/textarea.rs	2026-12-10 11:06:41
++++ b/tests/textarea.rs	2026-12-10 22:09:00
 @@ -2227,15 +2227,14 @@
  
  #[test]
@@ -1773,7 +1773,7 @@ diff -ruN --exclude=.cargo-ok a/tests/textarea.rs b/tests/textarea.rs
              assert!(textarea.undo());
 diff -ruN --exclude=.cargo-ok a/tests/wrap.rs b/tests/wrap.rs
 --- a/tests/wrap.rs	2006-07-24 03:21:28
-+++ b/tests/wrap.rs	2026-12-10 11:06:41
++++ b/tests/wrap.rs	2026-12-10 22:09:00
 @@ -215,7 +215,8 @@
      textarea.set_wrap_mode(WrapMode::Glyph);
  

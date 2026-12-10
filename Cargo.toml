@@ -30,8 +30,8 @@ whichlang = "0.1.1"
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 skrifa = "0.50"
 kurbo = { version = "0.13.1", default-features = false, features = ["std"] }
-notify = "8.2.2"
-notify-debouncer-mini = "0.7.0"
+notify = "9.0.0"
+notify-debouncer-mini = "0.8.0"
 # Symlink-safe temp files for atomic writes
 tempfile = "3.27.0"
 

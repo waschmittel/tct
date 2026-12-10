@@ -31,6 +31,43 @@ fn missing_directory_fails_to_start() {
     assert!(Watcher::try_start(&dir.path().join("nope")).is_err());
 }
 
+/// A watcher whose next polls drain `batches`; the sender keeps it alive.
+fn fed(
+    dir: &Path,
+    batches: Vec<DebounceEventResult>,
+) -> (Watcher, std::sync::mpsc::Sender<DebounceEventResult>) {
+    let mut w = Watcher::try_start(dir).unwrap();
+    let (tx, rx) = channel();
+    for b in batches {
+        tx.send(b).unwrap();
+    }
+    w.rx = rx;
+    (w, tx)
+}
+
+#[test]
+fn rescan_reports_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, _tx) = fed(dir.path(), vec![Ok(DebouncedEventBatch::Rescan)]);
+    assert_eq!(w.poll(), Poll::Changed);
+    assert_eq!(w.poll(), Poll::Idle);
+}
+
+#[test]
+fn empty_batch_is_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, _tx) = fed(dir.path(), vec![Ok(DebouncedEventBatch::Events(vec![]))]);
+    assert_eq!(w.poll(), Poll::Idle);
+}
+
+#[test]
+fn error_batch_reports_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = notify::Error::generic("backend gone");
+    let (w, _tx) = fed(dir.path(), vec![Ok(DebouncedEventBatch::Rescan), Err(err)]);
+    assert_eq!(w.poll(), Poll::Failed);
+}
+
 #[test]
 fn dead_watcher_reports_failure() {
     let dir = tempfile::tempdir().unwrap();

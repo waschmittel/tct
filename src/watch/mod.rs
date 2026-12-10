@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use notify::RecommendedWatcher;
-use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 
 /// Collapses the burst of events one save causes (temp-file write + rename).
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -62,8 +62,9 @@ impl Watcher {
         let mut seen = Poll::Idle;
         loop {
             match self.rx.try_recv() {
-                Ok(Ok(events)) if !events.is_empty() => seen = Poll::Changed,
-                Ok(Ok(_)) => {}
+                Ok(Ok(DebouncedEventBatch::Events(events))) if events.is_empty() => {}
+                // Events, or `Rescan` (the backend missed some): reload either way.
+                Ok(Ok(_)) => seen = Poll::Changed,
                 Ok(Err(_)) | Err(TryRecvError::Disconnected) => return Poll::Failed,
                 Err(TryRecvError::Empty) => return seen,
             }

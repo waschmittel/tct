@@ -2,7 +2,7 @@
 
 # ── Stage 1: Build tct binary ─────────────────────────────────────────────────
 # Base images are pinned by digest (tag kept for readability); bump both together.
-FROM rust:1-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS builder
+FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS builder
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
@@ -16,7 +16,7 @@ COPY src ./src
 RUN cargo build --release --locked
 
 # ── Stage 2: Runtime (tct + ttyd + nginx PWA shell) ───────────────────────────
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ARG TTYD_VERSION=1.7.7
 
