@@ -3,6 +3,8 @@
 # Outputs: site/img/*.webp, site/export/showcase-*.pdf. Run from the repo root.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# Output depends on the renderer: vhs 2.x draws frames itself (no ttyd/Chrome).
+vhs --version | grep -q "version 2\." || { echo "needs vhs 2.x (brew upgrade vhs)" >&2; exit 1; }
 cargo build -q
 # Run from a neutral cwd so the PDF dialog's folder list shows no private paths.
 BIN=/tmp/tct-site-bin

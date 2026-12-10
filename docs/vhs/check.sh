@@ -7,6 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# Output depends on the renderer: vhs 2.x draws frames itself (no ttyd/Chrome).
+vhs --version | grep -q "version 2\." || { echo "needs vhs 2.x (brew upgrade vhs)" >&2; exit 1; }
 cargo build -q
 
 tmp=$(mktemp -d)
