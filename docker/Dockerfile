@@ -15,6 +15,11 @@ COPY src ./src
 
 RUN cargo build --release --locked
 
+# The binary alone. CI replaces this stage with release.yml's static musl build
+# (`--build-context tct-bin=<dir with tct>`), so the builder above never runs there.
+FROM scratch AS tct-bin
+COPY --from=builder /src/target/release/tct /tct
+
 # ── Stage 2: Runtime (tct + ttyd + nginx PWA shell) ───────────────────────────
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -44,7 +49,8 @@ RUN ARCH="$(uname -m)" && \
     echo "${SUM}  /usr/local/bin/ttyd" | sha256sum -c - && \
     chmod +x /usr/local/bin/ttyd
 
-COPY --from=builder /src/target/release/tct /usr/local/bin/tct
+# --chmod: CI artifacts lose the executable bit.
+COPY --from=tct-bin --chmod=755 /tct /usr/local/bin/tct
 
 # Copy PWA static files, nginx configuration, and startup/build scripts
 RUN mkdir -p /usr/share/tct-pwa /data
