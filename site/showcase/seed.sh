@@ -39,5 +39,9 @@ $TCT checklist "$B" "Fix flaky login test" --add "Add retry-free fix"
 $TCT checklist "$B" "Fix flaky login test" --toggle 1
 
 for b in Personal Ops; do $TCT boards --create "$b"; done
+# Long, with nested headings: the focus-mode shots read and edit it full screen.
+$TCT lists Ops --create Runbooks
+$TCT cards Ops --create Runbooks "On-call runbook"
+$TCT cards Ops --edit "On-call runbook" --description "$(cat "$DIR/runbook.md")"
 $TCT lists Personal --create Today
 $TCT cards Personal --create Today "Book dentist"

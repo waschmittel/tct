@@ -112,3 +112,29 @@ Sleep 500ms
 Ctrl+q
 Type "q"
 Sleep 500ms
+
+# Focus mode (last: pinning the outline is a board setting): the runbook full
+# screen, jumped to a heading, outline pinned (wait out its toast); then the
+# focus editor at that line, jumped further with PgDn
+Type "clear" Enter
+Type "tct --board Ops" Enter
+Sleep 1.5s
+Type "z"
+Sleep 1s
+Type "]]]"
+Type "t"
+Sleep 7s
+Screenshot "site/img/shot-focus.png"
+Sleep 500ms
+Type "e"
+Sleep 1s
+PageDown 4
+Down 2
+Sleep 1.5s
+Screenshot "site/img/shot-focus-editor.png"
+Sleep 500ms
+Ctrl+q
+Sleep 500ms
+Escape
+Type "q"
+Sleep 500ms

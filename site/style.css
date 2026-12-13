@@ -118,6 +118,11 @@ details p { margin: .4rem 0 0; color: var(--muted); font-size: .92rem; }
 .track figcaption { min-height: 2.8em; }
 .track figcaption b { color: var(--fg); margin-right: .4em; }
 
+/* screenshot with a seg toggle (focus mode) */
+.shots { max-width: 60rem; }
+.shots figure { margin: 0; }
+.shots .seg { margin: .4rem 0 .6rem; }
+
 /* terminal vs PDF */
 .seg { display: flex; flex-wrap: wrap; gap: .3rem; margin: .8rem 0; align-items: center; }
 .seg .spacer { flex: 1; }

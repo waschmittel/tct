@@ -42,12 +42,14 @@
       <button type="button" class="next" aria-label="Next screenshot">→</button>
     </div>
     <div class="track" tabindex="0">
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img class="gif" src="demo.gif" alt="Animated demo of tct: navigating a board, moving cards, editing a card with a markdown description" width="1200" height="700" loading="eager"></div><figcaption><b>Demo</b> Navigating a board, moving cards, editing a card with a markdown description.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img class="gif" src="demo.gif" alt="Animated demo of tct: navigating a board, moving cards, editing a card with a markdown description, reading a long description full screen" width="1200" height="700" loading="eager"></div><figcaption><b>Demo</b> Navigating a board, moving cards, editing a card with a markdown description, reading a runbook in focus mode.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-board.webp" width="1200" height="700" loading="lazy" alt="Board view with four lists: Backlog, Doing, Review and Done, cards with colored labels, due date and checklist progress"></div><figcaption><b>Board view</b> Lists as columns, labels, due dates and checklist progress at a glance. <kbd>Shift</kbd>+arrows move cards.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail.webp" width="1200" height="700" loading="lazy" alt="Card detail view showing a markdown description with a warning alert, goals list, checklist, labels and due date"></div><figcaption><b>Card detail</b> Description, checklist, labels and due date in one view. Alerts like <code>[!warning]</code> get their own color.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-scrolled.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a schedule table and a matrix table with row and column labels"></div><figcaption><b>Tables &amp; matrices</b> Pipe tables are aligned and drawn with box lines. An empty top-left cell makes a <em>matrix</em> with labels on both axes.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-end.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a code block, a tip alert and two footnote definitions"></div><figcaption><b>Code, alerts &amp; footnotes</b> Fenced code, multiline alerts and footnotes (<kbd>Ctrl</kbd>+<kbd>N</kbd> inserts one) in the read view.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-editor.webp" width="1200" height="700" loading="lazy" alt="Markdown description editor with tables, a code block and footnotes"></div><figcaption><b>Markdown editor</b> Tables reformat as you type, lists continue themselves, <kbd>Tab</kbd> walks cells, and every operation is one undo step.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus.webp" width="1200" height="700" loading="lazy" alt="Focus view: a runbook description full screen in a centered column, its outline of headings pinned on the left with the current heading highlighted"></div><figcaption><b>Focus mode</b> <kbd>z</kbd> reads a description full screen. <kbd>PgUp</kbd>/<kbd>PgDn</kbd> jump between headings; the outline shows where you are.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus-editor.webp" width="1200" height="700" loading="lazy" alt="Focus editor: the runbook's markdown source full screen with the cursor in it, the outline on the left and dimmed lines above the view"></div><figcaption><b>Full-screen editor</b> <kbd>e</kbd> edits right where you were reading, with the same keys. Lines just beyond the view stay visible, dimmed.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-search.webp" width="1200" height="700" loading="lazy" alt="Board filtered by the search term login, showing a single matching card"></div><figcaption><b>Search</b> <kbd>/</kbd> hides every card that does not match; navigation skips the rest.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-filter.webp" width="1200" height="700" loading="lazy" alt="Label filter dialog listing the labels feature, bug and docs"></div><figcaption><b>Label filters</b> <kbd>f</kbd> filters by one or more labels; <kbd>F</kbd> clears everything.</figcaption></figure>
       <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-pdf-dialog.webp" width="1200" height="700" loading="lazy" alt="PDF export dialog with a path input and a folder listing"></div><figcaption><b>PDF export</b> <kbd>p</kbd> (mono) or <kbd>P</kbd> (color) opens a save dialog; type a path or browse with <kbd>Tab</kbd>.</figcaption></figure>
@@ -105,8 +107,10 @@ cargo install --path .</pre></div>
   <div class="group" style="--h:280">
     <h3 class="gh">Write</h3>
     <p class="gd">Everything a task needs, nothing it doesn't.</p>
-    <div class="grid g4">
-      <div class="card" style="--h:280"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.3L16.2 4.7a2.1 2.1 0 0 1 3 3L8.3 18.8z"/><path d="M14.5 6.5l3 3"/></svg></span>Markdown descriptions</h3><p>Live highlighting, regex find &amp; replace, auto-continued lists, tables that realign as you type, footnotes, alerts and undo/redo. It remembers where you left off.</p></div>
+    <div class="grid g3">
+      <div class="card" style="--h:280"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.3L16.2 4.7a2.1 2.1 0 0 1 3 3L8.3 18.8z"/><path d="M14.5 6.5l3 3"/></svg></span>Markdown descriptions</h3><p>Live highlighting, regex find &amp; replace, auto-continued lists and undo/redo. It remembers where you left off.</p></div>
+      <div class="card" style="--h:120"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 10h7M8.5 14h4.5"/></svg></span>Focus mode</h3><p>Read and write long descriptions <a href="#focus">full screen</a>, with an outline of the headings and jumps between them.</p></div>
+      <div class="card" style="--h:55"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 4.5v15"/></svg></span>Tables &amp; footnotes</h3><p>Tables realign as you type, matrices label both axes, and footnotes and alerts work in the terminal and in the PDF.</p></div>
       <div class="card" style="--h:145"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l1.8 1.8L9 4.8M3.5 15l1.8 1.8L9 13.3M13 7h8M13 15.5h8"/></svg></span>Checklists</h3><p>Progress shows on the card, e.g. <code>[2/3]</code>. Copy a checklist as Markdown.</p></div>
       <div class="card" style="--h:0"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span>PDF export</h3><p>Turn a card into a PDF/A. Sections stay together across pages and footnotes sit at the bottom of the page.</p></div>
       <div class="card" style="--h:235"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg></span>Built-in help</h3><p>Shows exactly the keys that work on the current screen.</p></div>
@@ -129,6 +133,25 @@ cargo install --path .</pre></div>
       <div class="card" style="--h:320"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9 13.5v1.5M15 13.5v1.5"/></svg></span>Scripts &amp; AI agents</h3><p>A complete CLI and a user guide embedded in the binary: <code>tct --help user-guide</code>.</p></div>
     </div>
   </div>
+</div></section>
+
+<section id="focus" style="--h:120"><div class="wrap">
+  <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 10h7M8.5 14h4.5"/></svg></span><div><p class="eyebrow">Focus mode</p><h2>Long descriptions, full screen.</h2></div></div>
+  <p class="lead">Press <kbd>z</kbd> on a card and its description fills the terminal: no board, no frame, just the text in a centered column. Made for runbooks, specs and notes that outgrow the card popup.</p>
+  <div class="shots">
+    <div class="seg" role="tablist" aria-label="Focus view or focus editor"><button type="button" role="tab" aria-selected="true" data-shot="shot-focus" data-alt="Focus view: a runbook full screen with its outline pinned on the left">Reading</button>
+    <button type="button" role="tab" aria-selected="false" data-shot="shot-focus-editor" data-alt="Focus editor: the runbook's markdown source full screen, the outline on the left, dimmed lines above the view">Writing</button></div>
+    <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus.webp" width="1200" height="700" loading="lazy" alt="Focus view: a runbook full screen with its outline pinned on the left"></div></figure>
+  </div>
+  <div class="group">
+    <div class="grid g4">
+      <div class="card" style="--h:120"><h3>Outline</h3><p>The headings, indented by level, the current one highlighted. Pin it beside the text with <kbd>t</kbd>, or open it with <kbd>Ctrl</kbd>+<kbd>O</kbd> to navigate.</p></div>
+      <div class="card" style="--h:120"><h3>Heading jumps</h3><p><kbd>PgUp</kbd> / <kbd>PgDn</kbd> go from heading to heading, in the view and in the editor; <kbd>[</kbd> / <kbd>]</kbd> in the view, too.</p></div>
+      <div class="card" style="--h:120"><h3>Read, then write</h3><p><kbd>e</kbd> edits where you are reading, with the same editor and keys. <kbd>E</kbd> makes full screen the board's way to edit.</p></div>
+      <div class="card" style="--h:120"><h3>Never lose your place</h3><p>The lines just above and below the view stay visible, dimmed, and a scroll bar shows where you are.</p></div>
+    </div>
+  </div>
+  <p class="lead note">All keys in the <a href="guide/#focus-mode">user guide</a>.</p>
 </div></section>
 
 <section id="agents" style="--h:320"><div class="wrap">
@@ -250,6 +273,13 @@ if (car) {
   car.querySelector(".next").addEventListener("click", () => go(cur + 1));
   track.addEventListener("keydown", e => { if (e.key === "ArrowRight") { go(cur + 1); e.preventDefault(); } if (e.key === "ArrowLeft") { go(cur - 1); e.preventDefault(); } });
   mark();
+}
+for (const box of document.querySelectorAll(".shots")) {
+  const img = box.querySelector("img"), btns = [...box.querySelectorAll("[data-shot]")];
+  for (const b of btns) b.addEventListener("click", () => {
+    for (const o of btns) o.setAttribute("aria-selected", o === b);
+    img.src = `img/${b.dataset.shot}.webp`; img.alt = b.dataset.alt;
+  });
 }
 const cmp = document.getElementById("compare");
 if (cmp) {
