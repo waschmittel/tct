@@ -1,0 +1,34 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: screen
+---
+ Fix login flow
+
+
+
+          Preface before the first heading.                                                        ▌
+                                                                                                   ▌
+          # Release plan                                                                           ▌
+          The plan for this release, in a paragraph long enough to wrap once at the read           ▌
+          view's width.                                                                            ▌
+                                                                                                   ▌
+          ## Setup                                                                                 ▌
+          Install the toolchain.                                                                   ▌
+          - one                                                                                    ▌
+          - two                                                                                    ▌
+
+          ### Linux
+          Use the package manager of your **distribution**, then check the version.
+
+          ### macOS
+          Use Homebrew.
+
+          ## Release
+          Tag, build, publish.
+          1. tag
+          2. build
+          3. publish
+
+          ## Afterwards
+          Announce it.
+ ?:help

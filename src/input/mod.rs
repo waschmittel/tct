@@ -3,6 +3,7 @@ pub mod card_detail_input;
 mod command;
 mod dialog_input;
 mod failure;
+pub mod focus_input;
 mod insert;
 pub mod keymap;
 pub mod normal;
@@ -28,6 +29,7 @@ pub fn handle_input(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
         AppMode::Insert => insert::handle(app, key),
         AppMode::Command => command::handle(app, key),
         AppMode::Dialog => dialog_input::handle(app, key),
+        AppMode::Focus => focus_input::handle(app, key),
         AppMode::Help => {
             if dismisses_help(key) {
                 close_help(app);

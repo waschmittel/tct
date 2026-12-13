@@ -42,6 +42,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
                 handler.saved();
             }
         }
+        InsertOutcome::Apply(cmd) => report::apply(app, cmd)?,
         InsertOutcome::Confirm(cmd) => {
             // Selection-follow for Add* commands happens inside
             // BoardEditor::apply.

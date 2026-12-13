@@ -1,0 +1,34 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: screen
+---
+ Fix login flow
+          Close the milestone.
+          Plan the next one.
+
+          ## Notes
+          - note 1
+          - note 2
+          - note 3
+          - note 4
+          - note 5
+          - note 6
+          - note 7
+          - note 8
+          - note 9
+          - note 10
+          - note 11
+          - note 12                                                                                ▌
+          - note 13                                                                                ▌
+          - note 14                                                                                ▌
+          - note 15                                                                                ▌
+          - note 16                                                                                ▌
+          - note 17                                                                                ▌
+          - note 18                                                                                ▌
+          - note 19                                                                                ▌
+          - note 20                                                                                ▌
+          Done.                                                                                    ▌
+
+
+
+ ?:help

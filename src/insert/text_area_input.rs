@@ -22,6 +22,9 @@ const WRAP_MODE: WrapMode = WrapMode::WordOrGlyph;
 /// area is the wrap width plus this.
 pub const CARET_COLS: u16 = 1;
 
+/// The editor's text style, under its highlights.
+pub const TEXT_STYLE: Style = Style::new().fg(Color::White);
+
 /// Continuation rows hang behind a list marker or citation, in the editor and
 /// the read view alike.
 fn continuation_indent(line: &str) -> usize {
@@ -59,7 +62,7 @@ impl TextAreaInput {
         textarea.set_max_histories(MAX_UNDO_STEPS);
         textarea.set_wrap_continuation_indent(Some(continuation_indent));
         textarea.set_cursor_line_style(Style::default());
-        textarea.set_style(Style::default().fg(Color::White));
+        textarea.set_style(TEXT_STYLE);
         textarea.set_search_style(Style::default().bg(Color::Blue).fg(Color::White));
         Self {
             textarea,

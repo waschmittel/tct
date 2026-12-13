@@ -167,6 +167,8 @@ pub(super) fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::Commit => commit_to_git(app),
         Action::ToggleCreatedDate => shared_actions::toggle_created_date(app)?,
         Action::ToggleUpdatedDate => shared_actions::toggle_updated_date(app)?,
+        Action::ToggleFocusEditor => shared_actions::toggle_focus_editor(app)?,
+        Action::OpenFocusView => shared_actions::open_focus_view(app),
         Action::ClearDueDate => shared_actions::confirm_clear_due_date(app),
     }
     Ok(())

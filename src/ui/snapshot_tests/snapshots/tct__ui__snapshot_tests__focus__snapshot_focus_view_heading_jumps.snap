@@ -1,0 +1,34 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: buffer_to_string(&buffer)
+---
+ Fix login flow
+ Release plan     ┊
+   Setup          ┊
+     Linux        ┊
+     macOS        ┊
+   Release        ┊ackage manager of your **distribution**, then check the version.
+   Afterwards     ┊
+   Notes          ┊
+                  ┊rew.
+                  ┊                                                                                ▌
+                  ┊e                                                                               ▌
+                  ┊d, publish.                                                                     ▌
+                  ┊                                                                                ▌
+                  ┊                                                                                ▌
+                  ┊h                                                                               ▌
+                  ┊                                                                                ▌
+                  ┊ards                                                                            ▌
+                  ┊it.                                                                             ▌
+                  ┊ milestone.                                                                     ▌
+                  ┊next one.
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+                  ┊
+ ?:help

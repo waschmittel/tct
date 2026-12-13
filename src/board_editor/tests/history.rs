@@ -249,6 +249,18 @@ fn date_stamp_commands_set_independently_and_persist() {
 }
 
 #[test]
+fn focus_settings_set_independently_and_persist() {
+    with_temp_dir(|| {
+        let (mut ed, _, _) = editor_with_cards(&["t"]);
+        ed.apply(Command::SetFocusEditor { on: true }).unwrap();
+        ed.apply(Command::SetTocPinned { pinned: true }).unwrap();
+        ed.apply(Command::SetFocusEditor { on: false }).unwrap();
+        ed.reload().unwrap();
+        assert!(!ed.board().meta.focus_editor && ed.board().meta.toc_pinned);
+    });
+}
+
+#[test]
 fn delete_history_entry_unknown_card_errors() {
     with_temp_dir(|| {
         let (mut ed, _, _) = editor_with_cards(&["t"]);

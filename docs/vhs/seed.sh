@@ -44,7 +44,65 @@ card "To Do" "Migrate CI to GitHub Actions" chore "Port the pipeline; the releas
 card "To Do" "Fix typo in the onboarding email" bug
 card "To Do" "Rate-limit the public API" feature,urgent "100 requests per minute and key; return 429 with Retry-After." 2027-02-15
 card "To Do" "Upgrade PostgreSQL to 17" chore "" "" "Test the migration on staging|Schedule the maintenance window"
-card "To Do" "Write an on-call runbook" docs "" 2027-04-30
+# Long, with headings: demo.tape reads it in the focus view (z) and jumps between headings.
+IFS= read -r -d '' runbook <<'EOF' || true
+# On-call runbook
+
+What to do when the pager goes off. Keep it short, keep it current.
+
+## Before your shift
+
+- Check that the pager app is logged in and **not muted**.
+- Read the handover notes of the previous shift.
+- Make sure you can reach the VPN, the dashboards and the database replicas.
+
+## When an alert fires
+
+1. Acknowledge it within 5 minutes.
+2. Open the dashboard linked in the alert.
+3. Decide: is the customer impact real?
+4. If yes, open an incident; if not, tune the alert afterwards.
+
+### Severity
+
+| Level | Impact                       | Response        |
+|-------|------------------------------|-----------------|
+| SEV1  | Everyone is down             | Page the lead   |
+| SEV2  | A feature is down            | Fix in hours    |
+| SEV3  | Degraded, workaround exists  | Next work day   |
+
+### Talking to customers
+
+Post a status page update within 15 minutes of a SEV1 or SEV2, then every
+30 minutes until it is resolved. Say what is broken, not why.
+
+## Common fixes
+
+### Disk full
+
+Rotate the logs with `logrotate -f /etc/logrotate.conf`, then find what grew.
+
+### Slow queries
+
+Check the query plan, then look for a missing index:
+
+```sql
+EXPLAIN ANALYZE SELECT * FROM orders WHERE customer_id = 42;
+```
+
+### Expired certificates
+
+Renew with `certbot renew` and reload the proxy.
+
+## After the incident
+
+> [!important]
+> Write the postmortem within two working days. Blameless, with a timeline
+> and at most three follow-up actions, each with an owner.
+
+Hand over open issues to the next shift in the on-call channel.
+EOF
+card "To Do" "Write an on-call runbook" docs "$runbook" 2027-04-30
 card "To Do" "Cache product images on the CDN" feature "Cache for a week; purge on upload."
 card "To Do" "Add CSV export to reports"
 card "To Do" "Investigate slow search queries" bug "p95 went from 80 ms to 400 ms after the last release." "" \

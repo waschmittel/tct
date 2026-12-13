@@ -795,3 +795,75 @@ fn substituted_glyphs_keep_the_width_of_what_they_replace() {
     let widths: Vec<DisplayCol> = rows.iter().map(|r| DisplayCol::of(r)).collect();
     assert_eq!(widths, [widths[0]; 3], "{rows:?}");
 }
+
+/// The focus editor draws the rows outside the textarea's viewport itself
+/// (ADR-0039): `EditorRows` must lay out and color the buffer exactly as the
+/// textarea does, row for row, and place the cursor on the textarea's row.
+#[test]
+fn editor_rows_match_what_the_textarea_draws() {
+    use crate::insert::text_area_input::{CARET_COLS, TEXT_STYLE, TextAreaInput};
+    use crate::text_units::{CharCol, Cursor, Pos};
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::widgets::{Paragraph, Widget};
+
+    let mut texts = crate::test_support::markdown_corpus();
+    texts.push(crate::test_support::MARKDOWN_VARIANTS.to_string());
+    for text in &texts {
+        for width in [12_u16, 37, 80] {
+            let mut input = TextAreaInput::from_initial(text);
+            // Park the cursor at the start, out of the way of the comparison.
+            input.textarea.jump(Pos::new(0, CharCol::ZERO));
+            let buffer = input.textarea.lines().to_vec();
+            let rows = EditorRows::new(&buffer, DisplayCol::from(width), Color::Cyan);
+            let lines: Vec<&str> = buffer.iter().map(String::as_str).collect();
+            for (i, styled) in classify(&lines, Color::Cyan).iter().enumerate() {
+                for run in &styled.runs {
+                    if run.style != Style::default() && !run.range.is_empty() {
+                        input.textarea.highlight(i, run.range.clone(), run.style, 5);
+                    }
+                }
+            }
+            let height = u16::try_from(rows.lines.len()).unwrap();
+            let area = Rect::new(0, 0, width + CARET_COLS, height);
+            let mut drawn = Buffer::empty(area);
+            (&input.textarea).render(area, &mut drawn);
+            // As the focus editor draws a fringe row.
+            let mut expected = Buffer::empty(area);
+            for (y, line) in rows.lines.iter().enumerate() {
+                let row = Rect::new(0, y as u16, area.width, 1);
+                Paragraph::new(line.clone())
+                    .style(TEXT_STYLE)
+                    .render(row, &mut expected);
+            }
+            for y in 0..height {
+                for x in 0..area.width {
+                    let (got, want) = (&drawn[(x, y)], &expected[(x, y)]);
+                    if (x, y) == (0, 0) {
+                        continue; // The cursor cell.
+                    }
+                    assert_eq!(
+                        (got.symbol(), got.fg, got.modifier),
+                        (want.symbol(), want.fg, want.modifier),
+                        "width {width}, cell ({x},{y}) of:\n{text}"
+                    );
+                }
+            }
+            // The cursor's screen row: the start of every buffer line.
+            for (row, &start) in rows.starts.iter().enumerate() {
+                assert_eq!(rows.screen_row(row, 0), start);
+            }
+        }
+    }
+}
+
+#[test]
+fn row_starts_give_the_visual_line_of_every_source_line() {
+    let r = render(
+        "# a\nword word word\n| x |\n|---|\n| y |\nend",
+        Color::Cyan,
+        10,
+    );
+    assert_eq!(r.row_starts(), [0, 1, 3, 4, 5, 6]);
+    assert_eq!(r.lines().len(), 7);
+}

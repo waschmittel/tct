@@ -74,6 +74,12 @@ pub struct BoardMeta {
     /// Show each Card's last-change date in its frame (top right).
     #[serde(default)]
     pub show_updated_date: bool,
+    /// Edit descriptions full screen (focus editor) instead of in the popup.
+    #[serde(default)]
+    pub focus_editor: bool,
+    /// Keep the table of contents beside the text in focus mode, where it fits.
+    #[serde(default)]
+    pub toc_pinned: bool,
     pub created_at: chrono::DateTime<Utc>,
     pub updated_at: chrono::DateTime<Utc>,
 }
@@ -106,6 +112,8 @@ impl BoardMeta {
             archived: false,
             show_created_date: false,
             show_updated_date: false,
+            focus_editor: false,
+            toc_pinned: false,
             created_at: now,
             updated_at: now,
         }

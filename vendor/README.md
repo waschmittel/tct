@@ -37,6 +37,12 @@ exactly where the editor does (ADR-0015, `insert::text_area_input::soft_wrap`). 
 `no_break_spaces_do_not_break`, tct's `insert::text_area_input::tests::a_no_break_space_keeps_its_words_on_one_row`
 and `ui::snapshot_tests::line_breaks`.
 
+It also exposes the viewport's scroll position: `TextArea::viewport_top_row()` is the screen row
+(soft-wrapped rows count) at the top of the viewport as of the last render, and
+`set_viewport_top_row(row)` moves it for the next render, which clamps it as ever (cursor in view,
+last page full). Focus mode (ADR-0039) puts a heading jumped to at the top and draws its scroll bar
+and fringe rows from it. Test: `textarea.rs`'s `viewport_top_row_is_set_and_clamped_by_the_render`.
+
 The fork is **upstream + one patch**: `vendor/patches/tui-textarea-2.patch`
 (touches `wrap.rs`, `lib.rs`, `screen_map.rs`, `widget.rs`, `textarea.rs`, `history.rs`, `highlight.rs`, `util.rs`,
 `Cargo.toml` (`ratatui-core` ≥ 0.1.2 for `CellWidth`, the `clusters` test) and four upstream tests; all
@@ -53,6 +59,6 @@ The vendored crate is not a workspace member, so `cargo test` never runs its own
 the patch's); `check` runs them on a copy (`--features search`, as tct uses it). Run it after
 every edit under `vendor/`.
 
-If upstream ever ships hanging indent, undo grouping, the highlight fix, cluster widths, a public soft wrap and no-break spaces, drop the fork: delete `vendor/`, restore the registry
+If upstream ever ships hanging indent, undo grouping, the highlight fix, cluster widths, a public soft wrap, no-break spaces and the viewport accessors, drop the fork: delete `vendor/`, restore the registry
 dependency in `Cargo.toml`, and remove the `set_wrap_continuation_indent` call in
 `src/insert/text_area_input.rs`.

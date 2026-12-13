@@ -9,7 +9,8 @@
 //! tier explicitly.
 
 use ratatui::buffer::Buffer;
-use ratatui::style::Color;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
 use ratatui::widgets::BorderType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +140,73 @@ impl TermCaps {
             cell.bg = self.adapt_color(cell.bg);
         }
     }
+}
+
+/// How far [`TermCaps::dim`] fades text toward the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dim {
+    Light,
+    Medium,
+    Strong,
+}
+
+impl Dim {
+    /// The share of each color channel that stays.
+    fn keep(self) -> f32 {
+        match self {
+            Self::Light => 0.6,
+            Self::Medium => 0.4,
+            Self::Strong => 0.22,
+        }
+    }
+}
+
+/// The default foreground assumed for blending: light gray on a dark
+/// background (ADR-0039 assumes a dark terminal; nothing is queried).
+const DEFAULT_FG: (u8, u8, u8) = (208, 208, 208);
+
+impl TermCaps {
+    /// Fade the cells of `area` toward a black background, keeping their
+    /// hues (the focus mode's fringe rows). The 16-color console would
+    /// quantize faded colors back to their bright family, and it has two
+    /// levels only: `Light` and `Medium` are its half-bright attribute,
+    /// `Strong` dark gray.
+    pub fn dim(&self, buf: &mut Buffer, area: Rect, dim: Dim) {
+        let area = area.intersection(buf.area);
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                let cell = &mut buf[(x, y)];
+                if self.color == ColorSupport::Ansi16 {
+                    match dim {
+                        Dim::Light | Dim::Medium => cell.modifier.insert(Modifier::DIM),
+                        Dim::Strong => cell.fg = Color::DarkGray,
+                    }
+                } else {
+                    cell.fg = fade(rgb_of(cell.fg).unwrap_or(DEFAULT_FG), dim);
+                    if let Some(bg) = rgb_of(cell.bg) {
+                        cell.bg = fade(bg, dim);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `color` as RGB (named colors as the VGA palette, indexed ones as xterm's);
+/// `None` for the terminal's default.
+fn rgb_of(color: Color) -> Option<(u8, u8, u8)> {
+    match color {
+        Color::Reset => None,
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        Color::Indexed(i) => Some(indexed_to_rgb(i)),
+        named => Some(ansi16_rgb(named)),
+    }
+}
+
+fn fade((r, g, b): (u8, u8, u8), dim: Dim) -> Color {
+    let k = dim.keep();
+    let f = |v: u8| (f32::from(v) * k).round() as u8;
+    Color::Rgb(f(r), f(g), f(b))
 }
 
 /// The 16 ANSI colors with their conventional VGA palette values, used as
@@ -287,6 +355,55 @@ fn indexed_to_rgb(i: u8) -> (u8, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dimmed(caps: TermCaps, fg: Color, bg: Color, dim: Dim) -> ratatui::buffer::Cell {
+        let area = Rect::new(0, 0, 2, 1);
+        let mut buf = Buffer::empty(area);
+        buf[(0, 0)].set_fg(fg).set_bg(bg);
+        caps.dim(&mut buf, Rect::new(0, 0, 1, 1), dim);
+        assert_eq!(
+            buf[(1, 0)],
+            ratatui::buffer::Cell::default(),
+            "outside the area"
+        );
+        buf[(0, 0)].clone()
+    }
+
+    #[test]
+    fn dimming_fades_toward_black_in_three_steps_keeping_the_hue() {
+        let caps = TermCaps::full();
+        let fg = |dim| dimmed(caps, Color::Rgb(200, 100, 0), Color::Reset, dim).fg;
+        assert_eq!(fg(Dim::Light), Color::Rgb(120, 60, 0));
+        assert_eq!(fg(Dim::Medium), Color::Rgb(80, 40, 0));
+        assert_eq!(fg(Dim::Strong), Color::Rgb(44, 22, 0));
+        let light = dimmed(caps, Color::Rgb(200, 100, 0), Color::Reset, Dim::Light);
+        assert_eq!(
+            light.bg,
+            Color::Reset,
+            "the background stays the terminal's"
+        );
+        // The default foreground counts as light gray; named and indexed
+        // colors as their palette values; a set background fades too.
+        let cell = dimmed(caps, Color::Reset, Color::Indexed(236), Dim::Medium);
+        assert_eq!(cell.fg, Color::Rgb(83, 83, 83));
+        assert_eq!(cell.bg, Color::Rgb(19, 19, 19));
+        assert_eq!(
+            dimmed(caps, Color::Red, Color::Reset, Dim::Strong).fg,
+            Color::Rgb(37, 0, 0)
+        );
+    }
+
+    #[test]
+    fn the_console_dims_with_its_attribute_and_dark_gray() {
+        let caps = TermCaps::linux_tty();
+        for dim in [Dim::Light, Dim::Medium] {
+            let cell = dimmed(caps, Color::Cyan, Color::Reset, dim);
+            assert_eq!(cell.fg, Color::Cyan);
+            assert!(cell.modifier.contains(Modifier::DIM));
+        }
+        let strong = dimmed(caps, Color::Cyan, Color::Reset, Dim::Strong);
+        assert_eq!(strong.fg, Color::DarkGray);
+    }
 
     #[test]
     fn detect_linux_term_is_bottom_tier() {

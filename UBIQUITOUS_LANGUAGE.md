@@ -35,12 +35,17 @@
 
 | Term            | Definition                                                                                    | Aliases to avoid                |
 | --------------- | --------------------------------------------------------------------------------------------- | ------------------------------- |
-| **App Mode**    | Top-level modal state (`BoardSelector`, `Normal`, `CardDetail`, `Insert`, `Command`, `Dialog`, `Help`) | State, screen, view      |
+| **App Mode**    | Top-level modal state (`BoardSelector`, `Normal`, `CardDetail`, `Focus`, `Insert`, `Command`, `Dialog`, `Help`) | State, screen, view      |
 | **Insert Handler** | A struct implementing `InsertHandler` for one editable target (new card title, description, due date, …); the active one is `Box<dyn InsertHandler>` on `App` (ADR-0003) | Insert target, edit target, field |
 | **Dialog** | A struct implementing the `Dialog` trait for one modal kind (confirmations, label picker, archived lists, card history, …); active one is `Box<dyn Dialog>` (ADR-0003) | Dialog kind, popup, prompt, modal |
 | **Board Selector** | The screen listing all **Boards** for opening, renaming, archiving                         | Board picker, home screen       |
 | **Card Detail** | Focused view of one **Card** with its tabs (description, checklist, labels, history)          | Card view, detail panel         |
 | **Grab mode**   | Transient state where the selected **Card** moves with cursor keys                            | Drag, pickup, move mode         |
+| **Focus view**  | A **Card**'s description read full screen, styled like the read view (`AppMode::Focus`, key `z`; ADR-0039) | Zen mode, reader, distraction-free mode |
+| **Focus editor** | The description editor drawn full screen; chosen per **Board** by the `focus_editor` setting (`E`), always from the **Focus view** (ADR-0039) | Full-screen mode, zen editor |
+| **Focus mode**  | **Focus view** and **Focus editor** together                                                  | Distraction-free mode           |
+| **Outline**     | A description's table of contents: its document-level headings (`outline.rs`), pinned beside the **Focus mode** text (`toc_pinned`; `t`/`F2` in the **Focus view**, `F2`/`Ctrl+O, t` in the **Focus editor**) or popping up over the text (on `Ctrl+O`; after a heading jump only when pinned without room); `toc` in code | Contents, index, sidebar |
+| **Fringe**      | The three dimmed rows (fewer on short terminals) above and below the **Focus mode** viewport: the neighbouring text, never holding the cursor; empty at the text's start and end (the overscroll) | Margin, overscroll area, shadow rows |
 
 ## Storage
 

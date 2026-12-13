@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: top_rows(&buffer)
+---
+ Fix login flow
+    └ 0..16 fg:Rgb(170, 240, 240) BOLD
+          ### macOS
+    └ 10..14 fg:Rgb(19, 19, 19) | 14..19 fg:Rgb(37, 53, 53) BOLD | 19..91 fg:Rgb(56, 56, 56)
+          Use Homebrew.
+    └ 10..91 fg:Rgb(102, 102, 102)
+
+    └ 10..91 fg:Rgb(153, 153, 153)
+          ## Release
+    └ 10..13 fg:DarkGray | 13..14 fg:White REVERSED | 14..20 fg:Rgb(170, 240, 240) BOLD | 20..91 fg:White
+          Tag, build, publish.
+    └ 10..91 fg:White

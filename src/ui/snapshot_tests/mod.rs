@@ -24,6 +24,7 @@ mod detail;
 mod dialog_styles;
 mod dialogs;
 mod editor;
+mod focus;
 mod help;
 mod highlight;
 mod line_breaks;

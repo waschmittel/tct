@@ -383,12 +383,16 @@ mod tests {
             save_board(&meta).unwrap();
             let loaded = load_board(&meta.id).unwrap();
             assert!(!loaded.show_created_date && !loaded.show_updated_date);
+            assert!(!loaded.focus_editor && !loaded.toc_pinned);
 
             meta.show_created_date = true;
             meta.show_updated_date = true;
+            meta.focus_editor = true;
+            meta.toc_pinned = true;
             save_board(&meta).unwrap();
             let loaded = load_board(&meta.id).unwrap();
             assert!(loaded.show_created_date && loaded.show_updated_date);
+            assert!(loaded.focus_editor && loaded.toc_pinned);
         });
     }
 
@@ -403,9 +407,12 @@ mod tests {
             let obj = value.as_object_mut().unwrap();
             obj.remove("show_created_date");
             obj.remove("show_updated_date");
+            obj.remove("focus_editor");
+            obj.remove("toc_pinned");
             std::fs::write(&path, value.to_string()).unwrap();
             let loaded = load_board(&meta.id).unwrap();
             assert!(!loaded.show_created_date && !loaded.show_updated_date);
+            assert!(!loaded.focus_editor && !loaded.toc_pinned);
         });
     }
 

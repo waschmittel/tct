@@ -1,0 +1,26 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: "styled_region(&buffer, Rect::new(0, 4, 40, 12))"
+---
+     Step 10            ## Step 21
+    └ 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 11            Do step 21.
+     Step 12            ## Step 22
+    └ 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 13            Do step 22.
+     Step 14            ## Step 23
+    └ 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 15          ▌ Do step 23.
+    └ 22..23 fg:DarkGray
+     Step 16          ▌ ## Step 24
+    └ 22..23 fg:DarkGray | 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 17          ▌ Do step 24.
+    └ 22..23 fg:DarkGray
+     Step 18          ▌ ## Step 25
+    └ 22..23 fg:DarkGray | 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 19          ▌ Do step 25.
+    └ 22..23 fg:DarkGray
+     Step 20          ▌ ## Step 26
+    └ 22..23 fg:DarkGray | 24..27 fg:DarkGray | 27..34 fg:Rgb(170, 240, 240) BOLD
+     Step 21          ▌ Do step 26.
+    └ 5..12 fg:Rgb(170, 240, 240) BOLD | 22..23 fg:DarkGray

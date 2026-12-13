@@ -194,9 +194,8 @@ fn apply_side_effect(app: &mut App, effect: DialogSideEffect) -> anyhow::Result<
             new_card_position,
         } => configure_selected_board(app, color, new_card_position)?,
         DialogSideEffect::DiscardDescriptionEdit => {
-            app.insert = None;
             app.dialog = None;
-            app.mode = app.take_return_mode();
+            app.cancel_insert();
             None
         }
         DialogSideEffect::ResumeDescriptionEdit => {

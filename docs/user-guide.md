@@ -106,18 +106,23 @@ flowchart LR
     BV["Board View<br><i>Kanban columns</i>"]
     CD["Card Detail<br><i>Full card editing</i>"]
     DE["Description Editor<br><i>Markdown with highlighting</i>"]
+    FV["Focus View<br><i>Description full screen</i>"]
 
     BS -->|enter| BV
     BV -->|enter| CD
     CD -->|e| DE
     DE -->|ctrl+w / esc| CD
     CD -->|esc| BV
+    CD -->|z| FV
+    FV -->|e| DE
+    FV -->|esc| CD
     BV -->|b| BS
 
     style BS fill:#555,stroke:#fff,color:#fff
     style BV fill:#2d5a88,stroke:#fff,color:#fff
     style CD fill:#3a6b35,stroke:#fff,color:#fff
     style DE fill:#8b5e3c,stroke:#fff,color:#fff
+    style FV fill:#5e3c8b,stroke:#fff,color:#fff
 ```
 
 A one-line input popup widens as its text grows, like the card detail does for a wide table, up to the terminal width; longer text scrolls sideways.
@@ -162,6 +167,7 @@ The main working screen. Shows lists as columns with cards stacked vertically.
 | enter | Open card detail |
 | t | Quick-edit card title (inline) |
 | e | Edit card description |
+| z | Read description full screen ([focus view](#focus-mode)) |
 | y | Copy card title |
 | n | New card in current list |
 | a | Archive card |
@@ -207,6 +213,7 @@ The main working screen. Shows lists as columns with cards stacked vertically.
 | Key | Action |
 |-----|--------|
 | v | Archived cards |
+| E | Edit descriptions full screen on/off ([focus mode](#focus-mode)) |
 | b | Board selector |
 | ? | Help |
 | q | Quit |
@@ -219,6 +226,8 @@ A full overlay showing all card properties: title, description, checklist, label
 |-----|--------|
 | t | Edit title |
 | e | Edit description |
+| z | Read description full screen ([focus view](#focus-mode)) |
+| E | Edit descriptions full screen on/off ([focus mode](#focus-mode)) |
 | pgup / pgdn | Scroll description |
 | y | Copy description |
 | Y | Copy checklist as Markdown |
@@ -256,9 +265,9 @@ In the PDF, `...` becomes `…` and straight quotes become typographic ones (`�
 | ctrl+w | Save and close (write) |
 | ctrl+z | Undo |
 | ctrl+y | Redo |
-| ctrl+c | Copy selected text |
-| ctrl+x | Cut selected text |
-| ctrl+v | Paste from clipboard |
+| ctrl+c / ctrl+ins | Copy selected text |
+| ctrl+x / shift+del | Cut selected text |
+| ctrl+v / shift+ins | Paste from clipboard |
 | ctrl+f | Find in description (regex by default) |
 | ctrl+r | Find & replace in description |
 | f3 / shift+f3 | Next / previous match |
@@ -270,12 +279,19 @@ In the PDF, `...` becomes `…` and straight quotes become typographic ones (`�
 | ctrl+k | Toggle inline code (`` `text` ``) |
 | ctrl+l | Insert list item |
 | ↑ / ↓ | Move by visual (wrapped) line |
+| pgup / pgdn | Previous / next heading (without headings: a page) |
+| shift+pgup / pgdn | Select to the previous / next heading |
+| ctrl+pgup / pgdn | Scroll a page |
+| ctrl+o | Outline: `↑` / `↓` jump between headings, `enter` / `esc` close (full screen only) |
+| f2 / ctrl+o, t | Pin the outline on/off (full screen only, see [Focus Mode](#focus-mode)) |
 | enter | Continue bullet / numbered list |
 | tab | Nest list item (or selected lines) |
 | shift+tab | Un-nest list item (or selected lines) |
 | esc / ctrl+q | Cancel (confirms if changed) |
 
 Inside a fenced code block the text is code, as the read view and the PDF show it: `enter`, `tab` and `shift+tab` type plain text there, and pipe lines are no table.
+
+**Headings** are stops: `pgdn` puts the cursor on the next heading (after its `#` marks) and scrolls it to the top, past the last heading to the end of the text; `pgup` goes to the start of the current section, or from a heading to the previous one, before the first to the start. Every level counts. In the full-screen editor, `ctrl+o` shows the outline (the text's headings, the current one highlighted) over the left side and opens it as a navigator — handy where `pgup` / `pgdn` don't reach the app (macOS Terminal scrolls its own buffer; Mac laptops need `fn+↑` / `fn+↓`). A text without headings has no outline, and `pgup` / `pgdn` scroll a page as before.
 
 What looks like one character is one, here and in every text field: an emoji with a skin tone, a flag, a keycap, a family joined by zero-width joiners or a letter with a combining accent takes the columns the terminal draws it in, the cursor steps over it as a whole, and `backspace` / `delete` remove it whole.
 
@@ -312,6 +328,33 @@ A `|` line followed by a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align),
 ```
 
 `ctrl+t`, `t` *transposes* a matrix (other tables refuse it). Put text in the corner to get a normal table back. PDF details: [ADR-0013](adr/0013-matrix-tables.md).
+
+### Focus Mode
+
+Long descriptions read and write better full screen: no board, no frame, just the card title on top, the text in a centered column as wide as in the card detail (on narrow terminals a little wider), and the help hint at the bottom.
+
+**Focus view.** `z` in the board view or card detail shows the selected card's description full screen, styled like the card detail's read view; `esc` returns to where you were.
+
+| Key | Action |
+|-----|--------|
+| ↑ / ↓, k / j | Scroll a line |
+| space / b | Page down / up |
+| home / end, g / G | Start / end |
+| pgup / pgdn, [ / ] | Previous / next heading |
+| o / ctrl+o | Outline: `↑` / `↓` (or `k` / `j`) jump between headings, `enter` / `esc` close |
+| e | Edit here, full screen |
+| t / f2 | Pin the outline on/off |
+| ? | Help |
+| esc | Close |
+| q | Quit |
+
+**Focus editor.** `e` in the focus view opens the description editor full screen, with the cursor on the line you were reading; leaving it returns to the view at the cursor's line. To always edit full screen — `e` in the board view and card detail too — turn on the board setting with `E`. It is the same editor with the same keys (see [Description Editor](#description-editor)); `F1` / `ctrl+h` shows them.
+
+**Overscroll.** The three rows above and below the text show the lines just outside the view, dimmed (fainter further out); the cursor never goes there. Where they are empty, the text starts or ends. On short terminals there are fewer of them, so the text keeps at least three rows. Dimming assumes a dark terminal background. A scroll bar at the right edge of the terminal shows where you are whenever the text is longer than the screen.
+
+**Outline.** A card whose description has headings gets an outline: its headings (not those inside quotes, footnotes or code), indented by level, the current one in the board's accent color and its parent headings in bold. `ctrl+o` shows it over the left side as a navigator. Pinned, it stays beside the text; where the terminal is too narrow for that, it pops up over the left side while you jump between headings instead, for two seconds after the last jump. Not pinned, it shows only when you ask for it with `ctrl+o`. Pin it with `t` or `f2` in the focus view, or `f2` (or `t` while `ctrl+o` has it open) in the full-screen editor, and it stays beside the text whenever the terminal is wide enough: the text stays centered when the outline fits left of it (about 120 columns), otherwise both move together (from about 102 columns); narrower, it shows only while you navigate. A scroll bar beside it appears when it is taller than the screen.
+
+`E` and the pinned outline are board settings, stored in `board.json` and shared with everyone who uses the board, like the date stamps (`c` / `d`).
 
 ### PDF export
 

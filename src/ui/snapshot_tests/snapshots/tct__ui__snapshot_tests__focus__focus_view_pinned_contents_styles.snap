@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: top_rows(&buffer)
+---
+ Fix login flow
+    └ 0..16 fg:Rgb(170, 240, 240) BOLD
+                                        ### Linux
+    └ 40..44 fg:Rgb(19, 19, 19) | 44..49 fg:Rgb(37, 53, 53) BOLD | 49..120 fg:Rgb(46, 46, 46)
+                                        Use the package manager of your **distribution**, then check the version.
+    └ 40..72 fg:Rgb(83, 83, 83) | 72..74 fg:Rgb(34, 34, 34) | 74..86 fg:Rgb(83, 83, 83) BOLD | 86..88 fg:Rgb(34, 34, 34) | 88..120 fg:Rgb(83, 83, 83)
+
+    └ 40..120 fg:Rgb(125, 125, 125)
+                     Release plan       ### macOS
+    └ 21..33 BOLD | 40..44 fg:DarkGray | 44..49 fg:Rgb(170, 240, 240) BOLD
+                       Setup            Use Homebrew.
+    └ 23..28 BOLD

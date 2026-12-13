@@ -32,6 +32,8 @@ pub enum Action {
     ClearDueDate,
     ToggleCreatedDate,
     ToggleUpdatedDate,
+    ToggleFocusEditor,
+    OpenFocusView,
     HistoryDialog,
     ExportPdf,
     ExportPdfColor,
@@ -57,6 +59,14 @@ pub static KEYMAP: &[Binding<Action>] = &[
         action: Action::EditDescription,
         keys: "e",
         help: "edit description",
+        section: "Card",
+    },
+    Binding {
+        code: KeyCode::Char('z'),
+        shift: None,
+        action: Action::OpenFocusView,
+        keys: "z",
+        help: "read description full screen",
         section: "Card",
     },
     Binding {
@@ -246,6 +256,14 @@ pub static KEYMAP: &[Binding<Action>] = &[
         help: "show/hide updated date",
         section: "View",
     },
+    Binding {
+        code: KeyCode::Char('E'),
+        shift: None,
+        action: Action::ToggleFocusEditor,
+        keys: "E",
+        help: "full-screen editor on/off",
+        section: "View",
+    },
     // App
     Binding {
         code: KeyCode::Esc,
@@ -402,6 +420,8 @@ fn run(app: &mut App, action: Action) -> anyhow::Result<()> {
         Action::ClearDueDate => shared_actions::confirm_clear_due_date(app),
         Action::ToggleCreatedDate => shared_actions::toggle_created_date(app)?,
         Action::ToggleUpdatedDate => shared_actions::toggle_updated_date(app)?,
+        Action::ToggleFocusEditor => shared_actions::toggle_focus_editor(app)?,
+        Action::OpenFocusView => shared_actions::open_focus_view(app),
         Action::HistoryDialog => shared_actions::open_card_history(app),
         Action::ExportPdf => app.open_export_dialog(Theme::Mono)?,
         Action::ExportPdfColor => app.open_export_dialog(Theme::Color)?,
@@ -724,7 +744,7 @@ mod tests {
             let mut app = setup_card_detail();
             let before_mode = app.mode.clone();
             // Use a key not bound in this mode.
-            press(&mut app, KeyCode::Char('z'));
+            press(&mut app, KeyCode::Char('Z'));
             assert!(matches!(app.mode, AppMode::CardDetail));
             assert_eq!(
                 std::mem::discriminant(&app.mode),

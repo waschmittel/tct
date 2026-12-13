@@ -22,12 +22,15 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         AppMode::Command => "SEARCH",
         AppMode::Dialog => "DIALOG",
         AppMode::Help => "HELP",
+        AppMode::Focus => "FOCUS",
     };
 
     let hints = match app.mode {
-        AppMode::BoardSelector | AppMode::Normal | AppMode::CardDetail | AppMode::Dialog => {
-            "?:help".to_string()
-        }
+        AppMode::BoardSelector
+        | AppMode::Normal
+        | AppMode::CardDetail
+        | AppMode::Dialog
+        | AppMode::Focus => "?:help".to_string(),
         AppMode::Insert => app.insert.as_deref().map(insert_hint).unwrap_or_default(),
         AppMode::Command | AppMode::Help => String::new(),
     };

@@ -4,31 +4,31 @@ expression: render_to_string(&app)
 ---
  Demo (2 lists)
 ┌ To Do (2) ─────────────────────────────────────┐┌ Done (1) ──────────────────────────────────────┐
-│┏━━━━━━━━━━┌ Help — Board View ──────────────────────────────────────────────────────┐───────────┐│
-│┃Fix login │              Navigation                              Lists              │           ││
-│┃[bug]     │       ← / →  switch list                    N  new list                 │───────────┘│
-│┃[1/3] ≡   │       ↑ / ↓  select card                    r  rename list              │            │
-│┗━━━━━━━━━━│       g / G  first/last card                A  archive list             │            │
-│┌──────────│  j/k or ,/.  prev/next board                V  view archived lists      │            │
-││Redesign d│       enter  open card detail           < / >  reorder list             │            │
-│└──────────│                                                                         │            │
-│           │                 Card                            Search & Filter         │            │
-│           │           t  edit title                     /  search                   │            │
-│           │           e  edit description               f  filter by label          │            │
-│           │           y  copy title                     F  clear filters            │            │
-│           │           n  new card                                                   │            │
-│           │           a  archive card                        Labels & Due           │            │
-│           │           v  view archived cards            l  edit card labels         │            │
-│           │           h  view change history            L  manage available labels  │            │
-│           │           p  export as PDF                  u  set due date             │            │
-│           │           P  export as color PDF            U  clear due date           │            │
-│           │                                                                         │            │
-│           │                 Move                                 View               │            │
-│           │   shift+←/→  move to adjacent list          c  show/hide created date   │            │
-│           │   shift+↑/↓  move within list               d  show/hide updated date   │            │
-│           │           m  grab/drop card (arrows)                                    │            │
-│           │                                                       App               │            │
-│           │                                             b  back to board selector   │            │
-│           └ Esc:close ─────────────────────────────────────────────────────── vTEST ┘            │
+│┏━━━━━━━┌ Help — Board View ─────────────────────────────────────────────────────────────┐───────┐│
+│┃Fix log│                 Navigation                                 Lists               │       ││
+│┃[bug]  │       ← / →  switch list                         N  new list                   │───────┘│
+│┃[1/3] ≡│       ↑ / ↓  select card                         r  rename list                │        │
+│┗━━━━━━━│       g / G  first/last card                     A  archive list               │        │
+│┌───────│  j/k or ,/.  prev/next board                     V  view archived lists        │        │
+││Redesig│       enter  open card detail                < / >  reorder list               │        │
+│└───────│                                                       Search & Filter          │        │
+│        │                    Card                          /  search                     │        │
+│        │           t  edit title                          f  filter by label            │        │
+│        │           e  edit description                    F  clear filters              │        │
+│        │           z  read description full screen              Labels & Due            │        │
+│        │           y  copy title                          l  edit card labels           │        │
+│        │           n  new card                            L  manage available labels    │        │
+│        │           a  archive card                        u  set due date               │        │
+│        │           v  view archived cards                 U  clear due date             │        │
+│        │           h  view change history                           View                │        │
+│        │           p  export as PDF                       c  show/hide created date     │        │
+│        │           P  export as color PDF                 d  show/hide updated date     │        │
+│        │                                                  E  full-screen editor on/off  │        │
+│        │                    Move                                     App                │        │
+│        │   shift+←/→  move to adjacent list               b  back to board selector     │        │
+│        │   shift+↑/↓  move within list                    C  commit data to git         │        │
+│        │           m  grab/drop card (arrows)             q  quit                       │        │
+│        └ Esc:close ────────────────────────────────────────────────────────────── vTEST ┘        │
+│                                                ││                                                │
 └────────────────────────────────────────────────┘└────────────────────────────────────────────────┘
  HELP                                                                                        ~/.tct

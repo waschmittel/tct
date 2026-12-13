@@ -403,6 +403,34 @@ Sleep 1.5s
 Type "F"
 Sleep 800ms
 
+# Focus view (z): the runbook's description full screen; PgDn/PgUp jump between
+# headings while the outline shows on the left, e edits it full screen at the
+# reading line, Esc leaves the editor (unchanged: no prompt), Esc again the view
+Type "/"
+Sleep 400ms
+Type "runbook"
+Sleep 500ms
+Enter
+Sleep 800ms
+Type "z"
+Sleep 1.5s
+PageDown
+Sleep 1s
+PageDown
+Sleep 1s
+PageDown
+Sleep 1s
+PageUp
+Sleep 1.2s
+Type "e"
+Sleep 1.5s
+Escape
+Sleep 1s
+Escape
+Sleep 800ms
+Type "F"
+Sleep 800ms
+
 # Search, jump to the match, clear filters
 Type "/"
 Sleep 400ms

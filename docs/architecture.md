@@ -16,6 +16,8 @@ src/
     line.rs          # Line recognizers: fences, quote fences, citations, alerts, list markers, headings, footnotes
     table.rs         # Table line syntax: cells, delimiter rows, pipes, matrix headers
     tests.rs         # Lossless/nesting invariants over a random corpus, outline golden, structure cases
+  outline.rs         # A description's headings: heading navigation stops (PgUp/PgDn), outline state `TocPeek` (ADR-0039)
+  focus.rs           # Focus view state (`App.focus`): reading line, return mode, last layout (ADR-0039)
   inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
   app.rs             # App state, AppMode, LoadedBoard, on_tick reload
@@ -33,7 +35,7 @@ src/
   board_directory.rs # Board collection: create/archive/rename/order (ADR-0004)
   command.rs         # Command enum — sole chokepoint for domain mutations (ADR-0002)
   event.rs           # Crossterm event polling (key, paste, tick)
-  term_caps.rs       # Terminal capability detection + color/glyph degradation
+  term_caps.rs       # Terminal capability detection + color/glyph degradation; `dim` for the focus fringes (ADR-0039)
   term_out.rs        # outln!/errln! — control-char-safe output for the CLI surfaces
   terminal_guard.rs  # TUI terminal, restored on every exit from the session
   plural.rs          # Counted nouns ("1 card", "2 cards") for TUI and CLI text
@@ -91,6 +93,7 @@ src/
     shared_actions.rs# Actions several keymaps share (help, title/description, labels, due date, date toggles)
     normal/          # Board view: `bindings.rs` (Action + KEYMAP), `actions.rs` (`run`), `mod.rs` (`handle`)
     card_detail_input.rs   # Card detail keybindings
+    focus_input.rs   # Focus view keybindings (ADR-0039)
     board_selector_input.rs# Board selector keybindings
     insert.rs        # Insert-mode dispatch over the active InsertHandler, Help outcome
     dialog_input.rs  # Dialog-mode dispatch + side effects; listings read after the effect (ADR-0033)
@@ -111,7 +114,8 @@ src/
       footnotes.rs     # Footnote insert/jump/renumber (ADR-0017)
       normalize.rs     # Normalization (every save, paste-mode exit)
       highlight.rs     # Syntax highlighting: read-view classifier -> textarea highlights (ADR-0028)
-      tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes, highlight
+      headings.rs      # PgUp/PgDn heading jumps, Ctrl+O outline navigator, F2 pins it full screen (ADR-0039)
+      tests/           # basics, enter, find, numbered, nesting, renumber, quotes, session, footnotes, highlight, headings, help (every handled key is on the help page)
     date_picker.rs   # Due-date picker
     line_input.rs    # Shared single-line buffer/cursor base
     text_area_input.rs # Shared multi-line buffer base; `soft_wrap`: the editor's rows of a line, which the read view breaks with (ADR-0015)
@@ -133,9 +137,12 @@ src/
     dialog.rs        # Dialog frame helpers
     search_bar.rs    # Search input bar
     status_bar.rs    # Mode + hints + status messages
+    focus/           # Focus mode: description full screen, read or edited (ADR-0039)
+      mod.rs         # Layout: title row, text column (centered, or beside a pinned outline), three dimmed fringe rows, scroll bar at the right edge, hint row
+      toc.rs         # The outline: pinned beside the text or a panel over the left side, with its scroll bar
     fit.rs           # Popup width rule: base, grown to the content up to the screen (detail tables, line inputs; ADR-0038)
     markdown/        # Markdown read view; never moves characters (ADR-0015)
-      mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution)
+      mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution); `EditorRows`: the editor's rows as the textarea draws them (focus fringes)
       classify.rs    # Syntax tree line -> styled byte ranges (`Run`, `Glyph`, `Layout`); also drives editor highlighting
       table.rs       # Pipe tables, matrix tables
       wrap.rs        # Span wrapping with hanging indent (checklist items, card titles)
@@ -151,7 +158,8 @@ src/
 Modal input dispatch: the `AppMode` enum (`app.rs`) selects the active input
 handler. `Insert` and `Dialog` are parameterless — the live handler is a
 `Box<dyn InsertHandler>` / `Box<dyn Dialog>` on `App` (ADR-0003). Other modes
-dispatch through per-mode keymap tables (ADR-0005). Description editing supports
+dispatch through per-mode keymap tables (ADR-0005); `Focus` (the focus view)
+keeps its state on `App.focus` (ADR-0039). Description editing supports
 intra-app clipboard fallback, bracketed paste, and non-destructive shortcut
 help (ADR-0011). Line inputs take a bracketed paste as one line, never as a
 confirm (ADR-0036).

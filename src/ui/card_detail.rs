@@ -79,7 +79,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
             editor,
             matches!(app.mode, AppMode::Insert),
             accent,
-            app.caps.scrollbar_thumb(),
+            &app.caps,
         );
         return;
     }
@@ -528,8 +528,9 @@ fn render_description_editor(
     editor: &MarkdownEditor,
     show_find_cursor: bool,
     accent: Color,
-    thumb_symbol: &str,
+    caps: &crate::term_caps::TermCaps,
 ) {
+    let thumb_symbol = caps.scrollbar_thumb();
     // Highlights are rebuilt after every key/paste; a missed path shows stale colors.
     debug_assert!(
         editor.highlights_are_current(),
@@ -554,6 +555,14 @@ fn render_description_editor(
     // sits one space off the left border.
     let width = inner.width.saturating_sub(PAD * 2) + CARET_COLS;
     let editor_area = Rect::new(inner.x + LEFT_PAD, inner.y, width, editor_h);
+    // A heading jumped to goes to the top (ADR-0039).
+    if editor.take_scroll_to_cursor() {
+        let text_w = DisplayCol::from(width - CARET_COLS);
+        let rows = markdown::EditorRows::new(textarea.lines(), text_w, accent);
+        let pos = crate::text_units::Cursor::pos(textarea);
+        let row = rows.screen_row(pos.row, pos.col.byte_in(&textarea.lines()[pos.row]));
+        textarea.set_viewport_top_row(u16::try_from(row).unwrap_or(u16::MAX));
+    }
     frame.render_widget(textarea, editor_area);
 
     // Scrollbar tracks the cursor's data line — the textarea keeps the
@@ -596,7 +605,7 @@ fn chip(
     Span::styled(text, style)
 }
 
-fn render_find_bar(
+pub(super) fn render_find_bar(
     frame: &mut Frame,
     area: Rect,
     find: &FindState,
@@ -743,7 +752,7 @@ fn render_bar_row(
 
 /// `positions` is the number of thumb positions: the thumb sits at the track
 /// bottom when `position == positions - 1`.
-fn render_scrollbar(
+pub(super) fn render_scrollbar(
     frame: &mut Frame,
     area: Rect,
     positions: usize,

@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: top_rows(&buffer)
+---
+ Fix login flow
+    └ 0..16 fg:Rgb(170, 240, 240) BOLD
+          Close the milestone.
+    └ 10..91 fg:Rgb(56, 56, 56)
+          Plan the next one.
+    └ 10..91 fg:Rgb(102, 102, 102)
+
+    └ 10..91 fg:Rgb(153, 153, 153)
+          ## Notes
+    └ 10..13 fg:DarkGray | 13..18 fg:Rgb(170, 240, 240) BOLD | 18..91 fg:White
+          - note 1
+    └ 10..12 fg:Rgb(170, 240, 240) | 12..91 fg:White

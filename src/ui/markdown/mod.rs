@@ -37,6 +37,8 @@ pub struct MarkdownRenderer<'a> {
 /// Result of rendering markdown: the styled, word-wrapped visual lines.
 pub struct Rendered {
     lines: Vec<Line<'static>>,
+    /// The visual line each source line starts at.
+    starts: Vec<usize>,
 }
 
 impl<'a> MarkdownRenderer<'a> {
@@ -55,19 +57,25 @@ impl<'a> MarkdownRenderer<'a> {
         let text = crate::tabs::expand(self.text);
         let tree = crate::syntax::Tree::parse(&text);
         let mut lines: Vec<Line<'static>> = Vec::new();
+        let mut starts = Vec::with_capacity(tree.row_count());
         let mut row = 0;
         while row < tree.row_count() {
             let table = tree.enclosing(row, |k| matches!(k, crate::syntax::Kind::Table { .. }));
             if let Some(table) = table {
+                // One visual line per table line.
+                let first = lines.len();
                 lines.extend(render_table(&tree, table, self.accent));
-                row = tree.rows_of(table).end;
+                let rows = tree.rows_of(table);
+                starts.extend((0..rows.len()).map(|i| first + i));
+                row = rows.end;
                 continue;
             }
+            starts.push(lines.len());
             let styled = styled_line(&tree, row, self.accent);
             lines.extend(layout(tree.row_str(row), &styled, self.width));
             row += 1;
         }
-        Rendered { lines }
+        Rendered { lines, starts }
     }
 }
 
@@ -135,8 +143,71 @@ fn substitute(text: &str, glyph: Glyph) -> String {
     }
 }
 
+/// The editor's screen rows: its buffer with the editor's highlighting (the
+/// source text, no glyph substitution), wrapped as the textarea wraps it at
+/// text width `width` — for what lies outside the textarea's viewport (the
+/// focus editor's dimmed fringe rows, ADR-0039).
+pub(crate) struct EditorRows {
+    pub lines: Vec<Line<'static>>,
+    /// The screen row each buffer line starts at.
+    pub starts: Vec<usize>,
+    /// The byte each screen row starts at, in its buffer line.
+    row_bytes: Vec<usize>,
+}
+
+impl EditorRows {
+    pub fn new(buffer: &[String], width: DisplayCol, accent: Color) -> Self {
+        let lines: Vec<&str> = buffer.iter().map(String::as_str).collect();
+        let styled = classify(&lines, accent);
+        let mut out = Self {
+            lines: Vec::new(),
+            starts: Vec::with_capacity(lines.len()),
+            row_bytes: Vec::new(),
+        };
+        for (line, styled) in lines.iter().zip(&styled) {
+            out.starts.push(out.lines.len());
+            for (bytes, indent) in crate::insert::text_area_input::soft_wrap(line, width) {
+                out.row_bytes.push(bytes.start);
+                let mut row: Vec<Span<'static>> = styled
+                    .runs
+                    .iter()
+                    .filter_map(|run| {
+                        let start = run.range.start.max(bytes.start);
+                        let end = run.range.end.min(bytes.end);
+                        (start < end).then(|| Span::styled(line[start..end].to_string(), run.style))
+                    })
+                    .collect();
+                if indent > DisplayCol::ZERO {
+                    row.insert(0, Span::raw(" ".repeat(indent.get())));
+                }
+                out.lines.push(Line::from(row));
+            }
+        }
+        out
+    }
+
+    /// The screen row of byte `byte` in buffer line `row`.
+    pub fn screen_row(&self, row: usize, byte: usize) -> usize {
+        let Some(&start) = self.starts.get(row) else {
+            return self.lines.len().saturating_sub(1);
+        };
+        let end = self
+            .starts
+            .get(row + 1)
+            .copied()
+            .unwrap_or(self.lines.len());
+        let within = self.row_bytes[start..end].partition_point(|&b| b <= byte);
+        start + within.saturating_sub(1)
+    }
+}
+
 impl Rendered {
     pub fn lines(&self) -> &[Line<'static>] {
         &self.lines
+    }
+
+    /// The visual line each source line starts at.
+    pub fn row_starts(&self) -> &[usize] {
+        &self.starts
     }
 }

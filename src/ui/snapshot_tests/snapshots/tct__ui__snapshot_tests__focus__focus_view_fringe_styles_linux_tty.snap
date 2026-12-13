@@ -1,0 +1,15 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: top_rows(&buffer)
+---
+ Fix login flow
+    └ 0..16 fg:LightCyan BOLD
+          The plan for this release, in a paragraph long enough to wrap once at the read
+    └ 10..90 fg:DarkGray
+          view's width.
+    └ 10..90 DIM
+
+    └ 10..90 DIM
+          ## Setup
+    └ 10..13 fg:DarkGray | 13..18 fg:LightCyan BOLD
+          Install the toolchain.

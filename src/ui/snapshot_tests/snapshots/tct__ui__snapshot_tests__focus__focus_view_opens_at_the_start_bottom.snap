@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: bottom_rows(&buffer)
+---
+          2. build
+    └ 10..13 fg:Rgb(170, 240, 240)
+          3. publish
+    └ 10..13 fg:Rgb(170, 240, 240)
+
+    └ 10..90 fg:Rgb(125, 125, 125)
+          ## Afterwards
+    └ 10..13 fg:Rgb(34, 34, 34) | 13..23 fg:Rgb(68, 96, 96) BOLD | 23..90 fg:Rgb(83, 83, 83)
+          Announce it.
+    └ 10..90 fg:Rgb(46, 46, 46)
+ ?:help
+    └ 1..100 fg:DarkGray

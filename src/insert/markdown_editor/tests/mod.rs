@@ -5,6 +5,8 @@ mod basics;
 mod enter;
 mod find;
 mod footnotes;
+mod headings;
+mod help;
 mod highlight;
 mod nesting;
 mod numbered;

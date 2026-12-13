@@ -2059,6 +2059,18 @@ impl<'a> TextArea<'a> {
         self.history.break_run();
     }
 
+    /// TCT patch: the screen row (soft-wrapped rows count) at the top of the viewport, as of
+    /// the last render.
+    pub fn viewport_top_row(&self) -> u16 {
+        self.viewport.scroll_top().0
+    }
+
+    /// TCT patch: put screen row `row` at the top of the viewport from the next render on. The
+    /// render clamps it as ever: the cursor stays in view and the last page stays full.
+    pub fn set_viewport_top_row(&self, row: u16) {
+        self.viewport.set_top_row(row);
+    }
+
     /// Redo the last undo change. This method returns if the redo modified text contents or not in the textarea.
     /// ```
     /// use tui_textarea::{TextArea, CursorMove};
@@ -3331,6 +3343,35 @@ mod tests {
         assert_eq!(textarea.cursor(), (15, 0));
         textarea.scroll((-5, 0));
         assert_eq!(textarea.cursor(), (12, 0));
+    }
+
+    #[test]
+    fn viewport_top_row_is_set_and_clamped_by_the_render() {
+        // TCT patch.
+        use crate::ratatui::buffer::Buffer;
+        use crate::ratatui::layout::Rect;
+        use crate::ratatui::widgets::Widget as _;
+
+        let mut textarea: TextArea = (0..20).map(|i| i.to_string()).collect();
+        let r = Rect::new(0, 0, 24, 8);
+        let render = |t: &TextArea| t.render(r, &mut Buffer::empty(r));
+        render(&textarea);
+        assert_eq!(textarea.viewport_top_row(), 0);
+
+        textarea.move_cursor(CursorMove::Jump(10, 0));
+        textarea.set_viewport_top_row(10);
+        render(&textarea);
+        assert_eq!(textarea.viewport_top_row(), 10, "cursor on the top row");
+
+        textarea.set_viewport_top_row(18);
+        textarea.move_cursor(CursorMove::Jump(19, 0));
+        render(&textarea);
+        assert_eq!(textarea.viewport_top_row(), 12, "last page stays full");
+
+        textarea.move_cursor(CursorMove::Jump(0, 0));
+        textarea.set_viewport_top_row(5);
+        render(&textarea);
+        assert_eq!(textarea.viewport_top_row(), 0, "cursor stays in view");
     }
 
     #[test]

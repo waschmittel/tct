@@ -28,9 +28,19 @@ pub(super) fn edit_title(app: &mut App, surface: InsertSurface) {
     app.start_insert(Box::new(handler));
 }
 
+/// `e`: the description editor, full screen when the board says so.
 pub(super) fn edit_description(app: &mut App) {
-    if let Some(card) = app.board().and_then(|b| b.current_card()).cloned() {
-        app.edit_description(&card);
+    let Some(board) = app.board() else { return };
+    let focus = board.meta.focus_editor;
+    if let Some(card) = board.current_card().cloned() {
+        app.edit_description(&card, focus);
+    }
+}
+
+/// `z`: the selected card's description, full screen.
+pub(super) fn open_focus_view(app: &mut App) {
+    if has_selected_card(app) {
+        app.open_focus_view();
     }
 }
 
@@ -90,6 +100,22 @@ pub(super) fn toggle_updated_date(app: &mut App) -> anyhow::Result<()> {
     };
     let show = !board.meta.show_updated_date;
     report::apply(app, Command::SetShowUpdatedDate { show })
+}
+
+pub(super) fn toggle_focus_editor(app: &mut App) -> anyhow::Result<()> {
+    let Some(board) = app.board() else {
+        return Ok(());
+    };
+    let on = !board.meta.focus_editor;
+    report::apply(app, Command::SetFocusEditor { on })
+}
+
+pub(super) fn toggle_toc_pinned(app: &mut App) -> anyhow::Result<()> {
+    let Some(board) = app.board() else {
+        return Ok(());
+    };
+    let pinned = !board.meta.toc_pinned;
+    report::apply(app, Command::SetTocPinned { pinned })
 }
 
 pub(super) fn has_selected_card(app: &App) -> bool {

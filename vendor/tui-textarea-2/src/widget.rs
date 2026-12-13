@@ -54,6 +54,12 @@ impl Viewport {
         )
     }
 
+    /// TCT patch: move the top row, keeping the rest.
+    pub(crate) fn set_top_row(&self, row: u16) {
+        let (_, col, width, height) = self.rect();
+        self.store(row, col, width, height);
+    }
+
     fn store(&self, row: u16, col: u16, width: u16, height: u16) {
         // Pack four u16 values into one u64 value
         let u =

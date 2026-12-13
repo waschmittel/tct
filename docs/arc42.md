@@ -28,6 +28,7 @@ tct is a keyboard-driven terminal user interface (TUI) Kanban board application 
 | FR-10 | Periodic filesystem reload for background sync | Could |
 | FR-11 | Per-board accent colors with auto-generated pastels | Could |
 | FR-12 | Label management with color auto-differentiation | Should |
+| FR-13 | Descriptions read and edited full screen (focus mode) with heading navigation | Could |
 
 ### 1.2 Quality Goals
 
@@ -201,6 +202,7 @@ graph TB
             KEYMAP_I["keymap.rs<br>Binding table + lookup + help_rows (ADR-0005)"]
             NORMAL_I["normal/<br>Board view keys"]
             DETAIL_I["card_detail_input.rs<br>Card detail keys"]
+            FOCUS_I["focus_input.rs<br>Focus view keys (ADR-0039)"]
             INSERT_I["insert.rs<br>Insert dispatch to active InsertHandler + paste"]
             DIALOG_I["dialog_input.rs<br>Dialog dispatch + side effects"]
             REPORT_I["report.rs<br>Applies a Command, toasts its one text (ADR-0033)"]
@@ -229,6 +231,7 @@ graph TB
             SEARCH_UI["search_bar.rs<br>Search input"]
             STATUS_UI["status_bar.rs<br>Mode hints + status"]
             MD_UI["markdown/<br>Markdown highlighting"]
+            FOCUS_UI["focus/<br>Description full screen + outline (ADR-0039)"]
             subgraph "widgets/"
                 CARD_W["card_widget.rs<br>Card rendering"]
                 LIST_W["list_widget.rs<br>List column rendering"]
@@ -238,10 +241,16 @@ graph TB
 
         EVENT["event.rs<br>EventHandler (key, paste, tick polling)"]
         SYNTAX["syntax/<br>Markdown syntax tree, read by every consumer (ADR-0032)"]
+        OUTLINE["outline.rs<br>Headings, heading stops, outline state (ADR-0039)"]
+        FOCUS_S["focus.rs<br>Focus view state (App.focus)"]
     end
 
     MD_UI --> SYNTAX
     INS_MD --> SYNTAX
+    INS_MD --> OUTLINE
+    FOCUS_UI --> OUTLINE
+    FOCUS_S --> OUTLINE
+    OUTLINE --> SYNTAX
     ENTRY --> CLI_MOD
     ENTRY --> APP_MOD
     ENTRY --> EVENT
@@ -292,7 +301,8 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `board_selector_input.rs` | `BoardSelector` |
 | `normal/` | `Normal` (board view) |
 | `card_detail_input.rs` | `CardDetail` |
-| `keymap.rs` | Generic `Binding` table + `lookup`/`help_rows`, shared by the three table-driven modes (ADR-0005) |
+| `focus_input.rs` | `Focus` (focus view; state in `focus.rs` as `App.focus`, ADR-0039) |
+| `keymap.rs` | Generic `Binding` table + `lookup`/`help_rows`, shared by the four table-driven modes (ADR-0005) |
 | `insert.rs` | `Insert` — dispatches keys and bracketed paste to the active `Box<dyn InsertHandler>` (handlers live in `src/insert/`) |
 | `dialog_input.rs` | `Dialog` — dispatches to the active `Box<dyn Dialog>`, applies side effects, toasts their reports and re-reads the listing it returns to (dialogs live in `src/dialog/`, ADR-0033) |
 | `report.rs` | — `apply`: the TUI's only way to run a `Command`; toasts the command's one text once it landed, for keys, inserts and dialogs alike (ADR-0033) |
@@ -308,7 +318,8 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `dialog.rs` | Confirmation, label picker, label manager, archive dialogs |
 | `search_bar.rs` | Search input bar |
 | `status_bar.rs` | Mode indicators + keyboard hints |
-| `markdown/` | Markdown classifier (the syntax tree as styled byte ranges per source line, shared with the editor highlighting, ADR-0028) + read-view layout |
+| `markdown/` | Markdown classifier (the syntax tree as styled byte ranges per source line, shared with the editor highlighting, ADR-0028) + read-view layout; `EditorRows`, the editor's rows as the textarea draws them |
+| `focus/` | Focus mode (ADR-0039): the focus view and focus editor full screen — title row, centered text column, dimmed fringe rows, scroll bar, hint row; `toc.rs` the table of contents (pinned or a temporary panel) |
 | `widgets/card_widget.rs` | Individual card rendering (title, labels, due, checklist progress) |
 | `widgets/list_widget.rs` | List column with card stack |
 | `widgets/date_picker.rs` | Calendar grid for the due-date picker |
@@ -429,12 +440,21 @@ stateDiagram-v2
     CardDetail --> Dialog_LabelPicker: l (label picker)
     CardDetail --> Dialog_LabelManager: L (label manager)
     CardDetail --> Help: ? (help)
+    CardDetail --> Focus: z (focus view)
+    Normal --> Focus: z (focus view)
+
+    Focus --> CardDetail: Esc (back where opened)
+    Focus --> Normal: Esc (back where opened)
+    Focus --> Insert_EditCardDescription: e (focus editor)
+    Focus --> Help: ? (help)
+    Insert_EditCardDescription --> Focus: Ctrl+W/Ctrl+Q/Esc (opened from Focus)
 
     Command --> Normal: Enter/Esc
 
     Help --> Normal: Esc/q/?
     Help --> CardDetail: Esc/q/?
     Help --> BoardSelector: Esc/q/?
+    Help --> Focus: Esc/q/?
     Help --> Insert_EditCardDescription: Esc/q/?/F1/Ctrl+H
     Insert_EditCardDescription --> Help: F1 / Ctrl+H (help)
 
@@ -552,6 +572,7 @@ graph LR
     AppMode -->|BoardSelector| BSI[board_selector_input]
     AppMode -->|Normal| NI[normal]
     AppMode -->|CardDetail| CDI[card_detail_input]
+    AppMode -->|Focus| FI[focus_input]
     AppMode -->|Insert| II[insert → Box dyn InsertHandler]
     AppMode -->|Dialog| DI[dialog_input → Box dyn Dialog]
     AppMode -->|Command| CI[command]
@@ -691,6 +712,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0036](adr/0036-paste-into-a-line-input-is-one-line.md) | A bracketed paste into a line input (title, name, checklist item, export path, search) is inserted as one line and never confirms; line editors take it by default via `line_input_mut` |
 | [0037](adr/0037-editor-close-keys.md) | Description editor: `Ctrl+Q` leaves like `Esc` (asks before discarding, never saves), `Ctrl+W` saves and closes |
 | [0038](adr/0038-line-inputs-grow-like-wide-tables.md) | Line inputs grow to their text like the detail popup to a wide table (`ui::fit`): base width while it fits, up to the terminal width, scrolling beyond |
+| [0039](adr/0039-focus-mode.md) | Focus mode: a description read (`z`) or edited (board setting) full screen; three dimmed fringe rows the cursor never enters (dark background assumed), PgUp/PgDn jump between headings (popup editor too, `Ctrl+O` navigator as fallback), outline pinned (focus mode only), popping up on jumps only when pinned without room, else on `Ctrl+O` |
 
 Foundational decisions not captured as ADRs:
 
@@ -769,6 +791,9 @@ mindmap
 | **Label** | A board-level named tag with a color, assignable to cards via `label_ids`. |
 | **BoardId / CardId** | Identifier that *is* a location: the board's directory name, the card's file name (ADR-0007). |
 | **ListId / LabelId** | Identifier that is a reference into `board.json`, where Lists and Labels live inline. |
+| **Focus view / focus editor** | A card's description full screen: read (`AppMode::Focus`, `z`) or edited (`MarkdownEditor` drawn full screen, board setting `focus_editor`) (ADR-0039). |
+| **Fringe** | The three dimmed rows above and below the focus mode's viewport (fewer on short terminals): neighbouring text the cursor never enters; empty at the text's start and end (ADR-0039). |
+| **Outline** | A description's document-level headings, pinned beside the focus mode's text (board setting `toc_pinned`) or popping up over it (`Ctrl+O`; after jumps only when pinned without room); `toc` in code (ADR-0039). |
 | **Matrix** | A pipe table whose top-left cell is empty: labels on the left as well as on top (ADR-0013). |
 | **Theme** | PDF export look: `Mono` (black and gray, for monochrome printers; default) or `Color` (ADR-0014). |
 | **AppMode** | Enum controlling which input handler and renderer are active. |

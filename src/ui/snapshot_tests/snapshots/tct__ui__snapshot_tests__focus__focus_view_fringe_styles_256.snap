@@ -1,0 +1,15 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: top_rows(&buffer)
+---
+ Fix login flow
+    └ 0..16 fg:Indexed(159) BOLD
+          The plan for this release, in a paragraph long enough to wrap once at the read
+    └ 10..90 fg:Indexed(236)
+          view's width.
+    └ 10..90 fg:Indexed(240)
+
+    └ 10..90 fg:Indexed(244)
+          ## Setup
+    └ 10..13 fg:DarkGray | 13..18 fg:Indexed(159) BOLD
+          Install the toolchain.

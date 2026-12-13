@@ -183,6 +183,8 @@ fn board_level_changes(old: &BoardMeta, new: &BoardMeta) -> Vec<String> {
         || old.new_card_position != new.new_card_position
         || old.show_created_date != new.show_created_date
         || old.show_updated_date != new.show_updated_date
+        || old.focus_editor != new.focus_editor
+        || old.toc_pinned != new.toc_pinned
     {
         out.push("settings changed".to_string());
     }
@@ -497,6 +499,20 @@ mod tests {
             "- lists reordered",
         ] {
             assert!(body.contains(expected), "missing {expected} in {body}");
+        }
+    }
+
+    #[test]
+    fn focus_settings_are_settings() {
+        let old = board("B", &[("l1", "A")]);
+        for set in [
+            |b: &mut BoardMeta| b.focus_editor = true,
+            |b: &mut BoardMeta| b.toc_pinned = true,
+        ] {
+            let mut new = old.clone();
+            set(&mut new);
+            let (s, _) = message(&[change(Some(old.clone()), Some(new), vec![])]);
+            assert_eq!(s, "TCT: Board \"B\": settings changed");
         }
     }
 

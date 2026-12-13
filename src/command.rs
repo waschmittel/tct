@@ -120,6 +120,12 @@ pub enum Command {
     SetShowUpdatedDate {
         show: bool,
     },
+    SetFocusEditor {
+        on: bool,
+    },
+    SetTocPinned {
+        pinned: bool,
+    },
 
     // Label commands
     DefineLabel {

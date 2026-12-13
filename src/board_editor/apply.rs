@@ -291,6 +291,14 @@ impl BoardEditor {
                 self.board.meta.show_updated_date = show;
                 pending.push(PendingWrite::Board);
             }
+            Command::SetFocusEditor { on } => {
+                self.board.meta.focus_editor = on;
+                pending.push(PendingWrite::Board);
+            }
+            Command::SetTocPinned { pinned } => {
+                self.board.meta.toc_pinned = pinned;
+                pending.push(PendingWrite::Board);
+            }
 
             // ── Labels ─────────────────────────────────────────────────────
             Command::DefineLabel { name, color } => {

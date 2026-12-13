@@ -1,0 +1,34 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: buffer_to_string(&buffer)
+---
+ Fix login flow
+
+
+
+                Release plan       Preface before the first heading.                                                                                 ▌
+                  Setup                                                                                                                              ▌
+                    Linux          # Release plan                                                                                                    ▌
+                    macOS          The plan for this release, in a paragraph long enough to wrap once at the read                                    ▌
+                  Release          view's width.                                                                                                     ▌
+                  Afterwards                                                                                                                         ▌
+                  Notes            ## Setup                                                                                                          ▌
+                                   Install the toolchain.                                                                                            ▌
+                                   - one
+                                   - two
+
+                                   ### Linux
+                                   Use the package manager of your **distribution**, then check the version.
+
+                                   ### macOS
+                                   Use Homebrew.
+
+                                   ## Release
+                                   Tag, build, publish.
+                                   1. tag
+                                   2. build
+                                   3. publish
+
+                                   ─────────────────────────────────────────────────────────────────────────────────
+                                    Find: plan                                                       1/3  [Aa] [.*]
+ F1 / Ctrl+H:help

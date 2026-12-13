@@ -51,6 +51,9 @@ pub enum InsertOutcome {
     /// Apply this command and keep insert active; once it landed, the
     /// dispatcher calls [`InsertHandler::saved`].
     Save(Command),
+    /// Apply this command and keep insert active — a setting, not the
+    /// handler's own work (nothing is marked saved).
+    Apply(Command),
     /// Apply this command and close insert.
     Confirm(Command),
     /// Apply this command, close insert, then open a follow-up dialog.
@@ -108,6 +111,9 @@ pub trait InsertHandler {
     /// handler tracking unsaved changes moves its baseline only here, so a
     /// failed save leaves them unsaved (ADR-0031).
     fn saved(&mut self) {}
+
+    /// Called on every UI tick, for state that expires (default: none).
+    fn tick(&mut self, _now: std::time::Instant) {}
 
     /// What background surface this handler overlays.
     fn surface(&self) -> InsertSurface;

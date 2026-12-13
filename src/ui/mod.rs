@@ -3,6 +3,7 @@ pub mod board_view;
 pub mod card_detail;
 pub mod dialog;
 mod fit;
+mod focus;
 pub mod markdown;
 pub mod search_bar;
 #[cfg(test)]
@@ -46,6 +47,32 @@ fn insert_is<T: 'static>(app: &App) -> bool {
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
+    if focus::active(app) {
+        // Focus mode is the whole screen; a dialog or help pops over it.
+        focus::render(frame, area, app);
+        if app.dialog.is_some() && matches!(app.mode, AppMode::Dialog | AppMode::Help) {
+            dialog::render(frame, area, app);
+        }
+        if matches!(app.mode, AppMode::Help) {
+            render_help(frame, area, app);
+        }
+    } else {
+        render_views(frame, area, app);
+    }
+
+    // 3. Transient status toast, top-right, above everything. The top row
+    // is free on both surfaces (popups start at y >= 1); in focus mode it
+    // covers the title's end for a while.
+    render_status_toast(frame, area, app);
+
+    // 4. Degrade the finished frame to the terminal's color support. Style
+    // sites stay tier-unaware; only styles whose quantized form would be
+    // unusable consult `app.caps` directly (e.g. the selection background).
+    app.caps.adapt_buffer(frame.buffer_mut());
+}
+
+/// The board selector or board view with the overlays over it.
+fn render_views(frame: &mut Frame, area: Rect, app: &App) {
     // 1. The base layer: the board selector or the board view.
     let effective_mode = if let AppMode::Help = app.mode {
         app.previous_mode.as_ref().unwrap_or(&app.mode)
@@ -101,17 +128,9 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
             dialog::render(frame, area, app);
         }
-        AppMode::BoardSelector | AppMode::Normal => {}
+        // Drawn by `focus` whenever it is open.
+        AppMode::BoardSelector | AppMode::Normal | AppMode::Focus => {}
     }
-
-    // 3. Transient status toast, top-right, above everything. The top row
-    // is free on both surfaces (popups start at y >= 1).
-    render_status_toast(frame, area, app);
-
-    // 4. Degrade the finished frame to the terminal's color support. Style
-    // sites stay tier-unaware; only styles whose quantized form would be
-    // unusable consult `app.caps` directly (e.g. the selection background).
-    app.caps.adapt_buffer(frame.buffer_mut());
 }
 
 /// The popup of an insert handler drawn over a view: the date picker,
@@ -175,9 +194,9 @@ type HelpRows = Vec<(&'static str, &'static str)>;
 type HelpSection = (&'static str, HelpRows);
 /// A help section written out here: the keys of an insert handler, which
 /// has no keymap table.
-type FixedSection = (&'static str, &'static [(&'static str, &'static str)]);
+pub(crate) type FixedSection = (&'static str, &'static [(&'static str, &'static str)]);
 
-const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
+pub(crate) const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
     (
         "Edit",
         &[
@@ -185,14 +204,17 @@ const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
             ("esc / ctrl+q", "cancel"),
             ("ctrl+z / ctrl+y", "undo / redo"),
             ("ctrl+c / x / v", "copy / cut / paste"),
+            ("ctrl+ins", "copy"),
+            ("shift+del / ins", "cut / paste"),
             ("shift+←↑↓→", "select text"),
+            ("enter (in a list)", "auto-continue list"),
+            ("tab / shift+tab", "nest / un-nest list"),
         ],
     ),
     (
         "Format",
         &[
-            ("ctrl+b", "toggle bold (**text**)"),
-            ("ctrl+e", "toggle italic (*text*)"),
+            ("ctrl+b / ctrl+e", "toggle bold / italic"),
             ("ctrl+k", "inline code (`text`)"),
             ("ctrl+l", "insert list item (- )"),
             ("ctrl+n", "footnote / jump back"),
@@ -213,7 +235,7 @@ const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
     ),
 ];
 
-const DESCRIPTION_EDITOR_RIGHT: &[FixedSection] = &[
+pub(crate) const DESCRIPTION_EDITOR_RIGHT: &[FixedSection] = &[
     (
         "Tables",
         &[
@@ -222,22 +244,22 @@ const DESCRIPTION_EDITOR_RIGHT: &[FixedSection] = &[
             ("alt+←↑↓→", "swap column / row"),
             ("alt+shift+→ / ↓", "add column / row"),
             ("alt+shift+← / ↑", "delete column / row"),
-            ("alt+a", "cycle alignment"),
+            ("alt+a / ctrl+t, a", "cycle alignment"),
             ("ctrl+t", "insert table"),
-            ("ctrl+t, r / c", "add row / column"),
-            ("ctrl+t, R / C", "add before"),
-            ("ctrl+t, x / X", "delete row / column"),
-            ("ctrl+t, T", "delete table"),
+            ("ctrl+t, r c / R C", "add row / col (before)"),
+            ("ctrl+t, x X / T", "del row / col / table"),
             ("ctrl+t, ←↑↓→", "swap row / column"),
-            ("ctrl+t, a", "cycle alignment"),
             ("ctrl+t, t", "transpose matrix"),
         ],
     ),
     (
-        "Lists",
+        "Headings",
         &[
-            ("enter", "auto-continue list"),
-            ("tab / shift+tab", "nest / un-nest line(s)"),
+            ("pgup / pgdn", "prev / next heading"),
+            ("shift+pgup / pgdn", "select to heading"),
+            ("ctrl+pgup / pgdn", "scroll a page"),
+            ("ctrl+o", "outline (full screen)"),
+            ("f2 / ctrl+o, t", "pin outline"),
         ],
     ),
     (
@@ -283,6 +305,7 @@ enum HelpPage {
     CardDetail,
     BoardSelector,
     BoardView,
+    FocusView,
 }
 
 impl HelpPage {
@@ -301,6 +324,7 @@ impl HelpPage {
         // Help records the base mode it was opened from as its return target.
         match app.previous_mode.as_ref().unwrap_or(&app.mode) {
             AppMode::CardDetail => Self::CardDetail,
+            AppMode::Focus => Self::FocusView,
             _ if app.editor.is_none() => Self::BoardSelector,
             AppMode::BoardSelector => Self::BoardSelector,
             _ => Self::BoardView,
@@ -315,6 +339,7 @@ impl HelpPage {
             Self::CardDetail => " Help — Card Detail ",
             Self::BoardSelector => " Help — Board Selector ",
             Self::BoardView => " Help — Board View ",
+            Self::FocusView => " Help — Focus View ",
         }
     }
 
@@ -340,6 +365,13 @@ impl HelpPage {
                 (
                     keymap_sections(map, &["Navigation"]),
                     keymap_sections(map, &["Actions", "App"]),
+                )
+            }
+            Self::FocusView => {
+                let map = crate::input::focus_input::KEYMAP;
+                (
+                    keymap_sections(map, &["Read"]),
+                    keymap_sections(map, &["Headings", "App"]),
                 )
             }
             Self::BoardView => {
@@ -413,6 +445,17 @@ fn column_lines(sections: &[HelpSection], key_w: usize, accent: Color) -> Vec<Li
     lines
 }
 
+/// `lines` without their blank separator lines when they exceed `room`.
+fn compact(lines: Vec<Line<'static>>, room: usize) -> Vec<Line<'static>> {
+    if lines.len() <= room {
+        return lines;
+    }
+    lines
+        .into_iter()
+        .filter(|l| l.spans.iter().any(|s| !s.content.is_empty()))
+        .collect()
+}
+
 fn render_help(frame: &mut Frame, area: Rect, app: &App) {
     let accent = app.accent_color();
     let page = HelpPage::of(app);
@@ -422,8 +465,11 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
 
     let (left_key_w, left_w) = column_metrics(&left_sections);
     let (right_key_w, right_w) = column_metrics(&right_sections);
-    let left = column_lines(&left_sections, left_key_w, accent);
-    let right = column_lines(&right_sections, right_key_w, accent);
+    // A column taller than the screen allows drops its blank lines between
+    // sections first (the popup keeps two rows to the screen's edges).
+    let room = usize::from(area.height.saturating_sub(6));
+    let left = compact(column_lines(&left_sections, left_key_w, accent), room);
+    let right = compact(column_lines(&right_sections, right_key_w, accent), room);
 
     // The popup hugs its content, widened if needed for the title or the
     // bottom border text.
@@ -513,6 +559,10 @@ mod tests {
             (
                 &["Navigation", "Actions", "App"],
                 sections(crate::input::board_selector_input::KEYMAP),
+            ),
+            (
+                &["Read", "Headings", "App"],
+                sections(crate::input::focus_input::KEYMAP),
             ),
         ];
         for (layout, used) in layouts {

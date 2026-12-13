@@ -3,6 +3,9 @@
 //! The textarea widget renders itself (soft wrap, scroll, selection);
 //! the text is highlighted like the markdown preview (`highlight.rs`).
 
+use std::cell::Cell;
+use std::time::Instant;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::Color;
 use tui_textarea::{CursorMove, TextArea};
@@ -18,6 +21,7 @@ use crate::command::Command;
 use crate::dialog::confirm_cancel_edit::ConfirmCancelEdit;
 use crate::footnote;
 use crate::model::id::CardId;
+use crate::outline::TocPeek;
 use crate::tabs;
 use crate::text_units::{CharCol, Cursor, Pos};
 pub use find::{FindFocus, FindState};
@@ -30,6 +34,7 @@ use normalize::normalize;
 
 pub mod find;
 mod footnotes;
+mod headings;
 mod highlight;
 mod lists;
 mod normalize;
@@ -57,6 +62,13 @@ pub struct MarkdownEditor {
     accent: Color,
     /// Hash of the text the syntax highlights were built for.
     highlighted: Option<u64>,
+    /// Full screen (the focus editor) instead of the detail popup.
+    focus: bool,
+    /// The table of contents shown while navigating by heading.
+    toc: TocPeek,
+    /// The next render puts the cursor's row at the top of the view (a
+    /// heading jumped to). A flag, as only the render knows the wrap width.
+    scroll_to_cursor: Cell<bool>,
 }
 
 impl MarkdownEditor {
@@ -74,6 +86,9 @@ impl MarkdownEditor {
             find_history: FindHistory::default(),
             accent,
             highlighted: None,
+            focus: false,
+            toc: TocPeek::default(),
+            scroll_to_cursor: Cell::new(false),
         };
         editor.refresh_highlights();
         editor
@@ -90,6 +105,34 @@ impl MarkdownEditor {
 
     pub fn paste_mode(&self) -> bool {
         self.paste_mode
+    }
+
+    pub fn focus(&self) -> bool {
+        self.focus
+    }
+
+    pub fn set_focus(&mut self, focus: bool) {
+        self.focus = focus;
+    }
+
+    /// Start at the beginning of `row` (clamped), shown at the top.
+    pub fn open_at(&mut self, row: usize) {
+        self.input.textarea.jump(Pos::new(row, CharCol::ZERO));
+        self.scroll_to_cursor.set(true);
+    }
+
+    pub fn cursor_row(&self) -> usize {
+        self.input.textarea.pos().row
+    }
+
+    pub fn toc(&self) -> &TocPeek {
+        &self.toc
+    }
+
+    /// Whether the render should put the cursor's row at the top; asking
+    /// clears it.
+    pub fn take_scroll_to_cursor(&self) -> bool {
+        self.scroll_to_cursor.replace(false)
     }
 
     /// Normalize before a save and say whether there is anything to save.
@@ -141,13 +184,15 @@ impl MarkdownEditor {
 }
 
 impl InsertHandler for MarkdownEditor {
-    fn handle_key(&mut self, key: KeyEvent, _b: Option<&LoadedBoard>) -> InsertOutcome {
-        let outcome = self.dispatch_key(key);
+    fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome {
+        let pinned = board.map(|b| b.meta.toc_pinned);
+        let outcome = self.dispatch_key(key, pinned);
         self.refresh_highlights();
         outcome
     }
 
     fn handle_paste(&mut self, text: &str) {
+        self.toc.hide();
         if self.find.is_some() {
             self.paste_into_find(text);
         } else {
@@ -159,6 +204,10 @@ impl InsertHandler for MarkdownEditor {
     /// Called right after the `Save` key, so the text is the one saved.
     fn saved(&mut self) {
         self.input.original = self.input.current_text();
+    }
+
+    fn tick(&mut self, now: Instant) {
+        self.toc.tick(now);
     }
 
     fn surface(&self) -> InsertSurface {
@@ -234,7 +283,8 @@ impl MarkdownEditor {
 // ── Key dispatch ─────────────────────────────────────────────────────
 
 impl MarkdownEditor {
-    fn dispatch_key(&mut self, key: KeyEvent) -> InsertOutcome {
+    /// `pinned`: whether the board pins the outline (`None`: no board).
+    fn dispatch_key(&mut self, key: KeyEvent, pinned: Option<bool>) -> InsertOutcome {
         if self.find.is_some() {
             return self.handle_find_key(key);
         }
@@ -243,6 +293,9 @@ impl MarkdownEditor {
         }
         if std::mem::take(&mut self.alert_chord) {
             return self.alert_chord_key(key);
+        }
+        if let Some(outcome) = self.heading_key(key, pinned) {
+            return outcome;
         }
         if let Some(op) = table_edit::alt_op(key)
             && !self.paste_mode

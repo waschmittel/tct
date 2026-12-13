@@ -74,6 +74,10 @@ fn of(board: &LoadedBoard, cmd: &Command) -> Option<String> {
         // Stamps toggled off leave nothing on screen that shows the toggle.
         Command::SetShowCreatedDate { show } => format!("Created dates {}", shown_or_hidden(*show)),
         Command::SetShowUpdatedDate { show } => format!("Updated dates {}", shown_or_hidden(*show)),
+        Command::SetFocusEditor { on: true } => "Descriptions open full screen".to_string(),
+        Command::SetFocusEditor { on: false } => "Descriptions open in the popup".to_string(),
+        Command::SetTocPinned { pinned: true } => "Outline pinned".to_string(),
+        Command::SetTocPinned { pinned: false } => "Outline shown while navigating".to_string(),
         Command::ToggleChecklistItem { .. }
         | Command::RemoveChecklistItem { .. }
         | Command::ReorderChecklistItem { .. }

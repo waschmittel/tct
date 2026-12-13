@@ -10,6 +10,7 @@ use crate::board_editor::BoardEditor;
 use crate::command::Command;
 use crate::dialog::Dialog;
 use crate::export::Theme;
+use crate::focus::FocusView;
 use crate::insert::InsertHandler;
 use crate::insert::markdown_editor::MarkdownEditor;
 use crate::model::board::BoardMeta;
@@ -35,6 +36,9 @@ pub enum AppMode {
     /// Modal dialog mode. The active dialog itself lives on `App.dialog`.
     Dialog,
     Help,
+    /// A card's description read full screen. Its state lives on
+    /// `App.focus`.
+    Focus,
 }
 
 impl AppMode {
@@ -46,7 +50,7 @@ impl AppMode {
     pub fn is_base(&self) -> bool {
         matches!(
             self,
-            AppMode::BoardSelector | AppMode::Normal | AppMode::CardDetail
+            AppMode::BoardSelector | AppMode::Normal | AppMode::CardDetail | AppMode::Focus
         )
     }
 }
@@ -194,6 +198,9 @@ pub struct App {
     pub dialog: Option<Box<dyn Dialog>>,
     /// Active **Insert Handler** — present iff `mode == AppMode::Insert`.
     pub insert: Option<Box<dyn InsertHandler>>,
+    /// The focus view, while it is open (`AppMode::Focus` or an overlay
+    /// returning to it).
+    pub focus: Option<FocusView>,
     /// Build-stamped version string, shown in the help overlay. Defaults to
     /// the compile-time [`crate::VERSION`]; tests pin it for stable goldens.
     pub version: &'static str,
@@ -260,6 +267,7 @@ impl App {
             reload_pending: false,
             dialog: None,
             insert: None,
+            focus: None,
             version: crate::VERSION,
             data_dir_display: data_dir_display(),
             caps: TermCaps::full(),
@@ -327,6 +335,13 @@ impl App {
         {
             self.status_message = None;
         }
+        let now = Instant::now();
+        if let Some(handler) = &mut self.insert {
+            handler.tick(now);
+        }
+        if let Some(view) = &mut self.focus {
+            view.toc.tick(now);
+        }
 
         self.poll_watcher();
         let interval = if self.watcher.is_some() {
@@ -362,7 +377,7 @@ impl App {
         self.editor.is_some()
             && matches!(
                 self.mode,
-                AppMode::Normal | AppMode::Help | AppMode::CardDetail
+                AppMode::Normal | AppMode::Help | AppMode::CardDetail | AppMode::Focus
             )
             && self.insert.is_none()
             && !self.grab_active
@@ -378,6 +393,41 @@ impl App {
             let _ = self.reload_boards();
             self.mode = AppMode::BoardSelector;
         }
+        self.settle_focus();
+    }
+
+    /// The focus view reads one card: after a reload that card stays
+    /// selected (the selection is kept by position), and the view closes
+    /// when the card is gone or archived, or its board is.
+    fn settle_focus(&mut self) {
+        let Some(view) = &self.focus else { return };
+        let id = view.card().clone();
+        let back = view.back();
+        let search = self.search().map(str::to_owned);
+        if let Some(editor) = self.editor.as_mut()
+            && editor.board().cards.get(&id).is_some_and(|c| !c.archived)
+        {
+            editor.focus_card(&id, search.as_deref());
+            return;
+        }
+        self.focus = None;
+        let back = if self.editor.is_some() {
+            back
+        } else {
+            AppMode::BoardSelector
+        };
+        if self.mode == AppMode::Focus {
+            self.mode = back.clone();
+        }
+        if self.previous_mode == Some(AppMode::Focus) {
+            self.previous_mode = Some(back);
+        }
+    }
+
+    /// The card the focus view reads, if it is open and the card exists.
+    pub fn focus_card(&self) -> Option<&Card> {
+        let id = self.focus.as_ref()?.card();
+        self.board()?.cards.get(id)
     }
 
     fn remember_current_board_focus(&mut self) {
@@ -421,6 +471,7 @@ impl App {
         self.remember_current_board_focus();
         self.editor = None;
         self.mode = AppMode::BoardSelector;
+        self.settle_focus();
         self.reload_boards().context("Could not list boards")
     }
 
@@ -466,9 +517,17 @@ impl App {
             );
             self.previous_mode = None;
         }
+        let stale_focus = self.focus.is_some()
+            && self.mode != AppMode::Focus
+            && self.previous_mode != Some(AppMode::Focus);
+        if stale_focus {
+            debug_assert!(false, "focus view kept in mode {:?}", self.mode);
+            self.focus = None;
+        }
         let orphaned = match self.mode {
             AppMode::Insert => self.insert.is_none(),
             AppMode::Dialog => self.dialog.is_none(),
+            AppMode::Focus => self.focus.is_none(),
             _ => false,
         };
         if orphaned {
@@ -552,14 +611,47 @@ impl App {
         self.mode = target;
     }
 
-    /// Open the description editor on `card`, where its last save left the cursor.
-    pub fn edit_description(&mut self, card: &Card) {
+    /// Open the description editor on `card` — full screen when `focus` —
+    /// where its last save left the cursor. From the focus view it opens full
+    /// screen at the reading line instead.
+    pub fn edit_description(&mut self, card: &Card, focus: bool) {
         let mut editor =
             MarkdownEditor::new(card.id.clone(), &card.description, self.accent_color());
-        if let Some(cursor) = card.description_cursor {
-            editor.restore(cursor);
+        match &self.focus {
+            Some(view) if self.mode == AppMode::Focus => {
+                let row = view.outline(&card.description).source_row(view.reading());
+                editor.open_at(row);
+                editor.set_focus(true);
+            }
+            _ => {
+                if let Some(cursor) = card.description_cursor {
+                    editor.restore(cursor);
+                }
+                editor.set_focus(focus);
+            }
         }
         self.start_insert(Box::new(editor));
+    }
+
+    /// `z`: read the selected card's description full screen; `Esc` returns
+    /// to the current (base) mode.
+    pub fn open_focus_view(&mut self) {
+        let Some(card) = self.board().and_then(|b| b.current_card_id()).cloned() else {
+            return;
+        };
+        let back = if self.mode.is_base() && self.mode != AppMode::Focus {
+            self.mode.clone()
+        } else {
+            AppMode::Normal
+        };
+        self.focus = Some(FocusView::new(back, card));
+        self.mode = AppMode::Focus;
+    }
+
+    pub fn close_focus_view(&mut self) {
+        if let Some(view) = self.focus.take() {
+            self.mode = view.back();
+        }
     }
 
     /// Enter **Insert** mode with the given handler, remembering the
@@ -570,10 +662,22 @@ impl App {
         self.mode = AppMode::Insert;
     }
 
-    /// Cancel insert and restore the return mode.
+    /// Cancel insert and restore the return mode. The focus view, if the
+    /// editor was opened from it, reads on where the editor's cursor was.
     pub fn cancel_insert(&mut self) {
-        self.insert = None;
+        let cursor_row = self.insert.take().and_then(|h| {
+            h.as_any()
+                .downcast_ref::<MarkdownEditor>()
+                .map(|e| e.cursor_row())
+        });
         self.mode = self.take_return_mode();
+        if self.mode == AppMode::Focus
+            && let Some(row) = cursor_row
+            && let Some(description) = self.focus_card().map(|c| c.description.clone())
+            && let Some(view) = &mut self.focus
+        {
+            view.follow(&description, row);
+        }
     }
 }
 

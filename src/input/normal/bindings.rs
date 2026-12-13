@@ -46,6 +46,8 @@ pub enum Action {
     ClearDueDate,
     ToggleCreatedDate,
     ToggleUpdatedDate,
+    ToggleFocusEditor,
+    OpenFocusView,
 }
 
 /// Board-view keymap. Single definition of key → action → help text; the
@@ -155,6 +157,14 @@ pub static KEYMAP: &[Binding<Action>] = &[
         action: Action::EditDescription,
         keys: "e",
         help: "edit description",
+        section: "Card",
+    },
+    Binding {
+        code: KeyCode::Char('z'),
+        shift: None,
+        action: Action::OpenFocusView,
+        keys: "z",
+        help: "read description full screen",
         section: "Card",
     },
     Binding {
@@ -378,6 +388,14 @@ pub static KEYMAP: &[Binding<Action>] = &[
         action: Action::ToggleUpdatedDate,
         keys: "d",
         help: "show/hide updated date",
+        section: "View",
+    },
+    Binding {
+        code: KeyCode::Char('E'),
+        shift: None,
+        action: Action::ToggleFocusEditor,
+        keys: "E",
+        help: "full-screen editor on/off",
         section: "View",
     },
     // App
