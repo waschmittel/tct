@@ -30,7 +30,7 @@ HELP TOPICS:
     tct --help cli                   All FLAGS and COMMANDS
     tct --help examples              Copy-paste example workflow
     tct --help env                   Data directory (STORAGE) and ENVIRONMENT variables
-    tct --help readme                The README (installation, storage, CLI usage, PDF export)
+    tct --help readme                The README (overview, installation, CLI basics, docs)
     tct --help user-guide            The complete user guide (TUI, editor, CLI, workflows, formats)
 
     readme and user-guide are meant for users and AI agents alike: print them in full, or

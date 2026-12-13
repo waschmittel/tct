@@ -116,3 +116,36 @@ fn help_examples_all_run() {
     }
     assert!(ran >= 14, "ran only {ran}");
 }
+
+/// The README's command-line workflow runs as written, in a fresh data dir,
+/// and its export lands under the name its comment promises.
+#[test]
+fn readme_workflow_runs() {
+    let tmp = TempDir::new().unwrap();
+    let readme = include_str!("../../README.md");
+    let block = readme
+        .split("## From the command line")
+        .nth(1)
+        .and_then(|s| s.split("```sh\n").nth(1))
+        .and_then(|s| s.split("```").next())
+        .expect("README has a command-line block");
+    let mut ran = 0;
+    for line in block.lines().filter(|l| l.starts_with("tct ")) {
+        let cmd = line.split_once(" #").map_or(line, |(c, _)| c);
+        let args = words(cmd);
+        let out = Command::new(env!("CARGO_BIN_EXE_tct"))
+            .args(&args[1..])
+            .current_dir(tmp.path())
+            .env("TCT_DATA_DIR", tmp.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{line}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        ran += 1;
+    }
+    assert!(ran >= 8, "ran only {ran}");
+    assert!(tmp.path().join("fix-login-bug.pdf").is_file());
+}

@@ -4,11 +4,30 @@
 
 **Kanban for people who live in the terminal.**
 
-Think Trello, but keyboard-first and made of plain files. One binary, no server, no account — boards sync through **git**, Dropbox or whatever you already use.
+Think Trello, but keyboard-first and made of plain files. Fast, efficient and distraction-free: every action is a keystroke away, and nothing is on screen but your work.
 
-**📖 [Website & user guide](https://waschmittel.github.io/tct/)**
+One binary, no server, no account — boards sync through **git**, Dropbox or whatever you already use.
+
+**📖 [Website](https://waschmittel.github.io/tct/) · [User guide](https://waschmittel.github.io/tct/guide/)**
 
 ![demo](docs/vhs/demo.gif)
+
+## Why tct?
+
+- **Plain files** — every board and card is a readable JSON file. Diff it, grep it, commit it.
+- **Sync-friendly** — one file per card, so edits to different cards never clash, and the board reloads when files change. Works with git, Dropbox, Syncthing or any file sync.
+- **Keyboard-first** — every action is a keystroke away, and `?` always shows the keys that work right now.
+- **Two interfaces, one board** — a TUI for people, a CLI for scripts and AI agents.
+- **Zero infrastructure** — one binary for macOS, Linux and Windows. No database, no server, no account.
+
+## Features
+
+- **Boards, lists and cards** with labels, due dates, checklists, search and label filters; every board in its own accent color. Archive and restore instead of delete, with a change history per card.
+- **Markdown descriptions** with live highlighting, find & replace, lists that continue themselves, tables that realign as you type, matrices, footnotes and alerts.
+- **Focus mode** — read and write a long description full screen, with an outline of its headings and jumps between them.
+- **PDF export** — a card as a PDF/A, in black and gray for monochrome printers or in color, with sensible page breaks ([examples](docs/export-examples/)).
+- **Git integration** — `tct commit` records `.tct/` (and only it) with a message naming what changed; optionally on quit.
+- **Runs anywhere** — looks right in any terminal down to the bare Linux console, or in the browser as a [self-hosted PWA](docs/docker/README.md).
 
 ## Installation
 
@@ -34,222 +53,46 @@ mv tct /usr/local/bin/
 Requires a Rust toolchain.
 
 ```sh
+git clone https://github.com/waschmittel/tct
+cd tct
 cargo install --path .
 ```
 
-Or build and run directly:
+## Getting started
 
 ```sh
-cargo run
+tct           # board selector: n creates a board, ? shows the keys
+tct init      # optional: keep a project's boards next to its code in ./.tct, like git init
 ```
 
-### First steps
+Boards live in `~/.tct/` unless there is a `.tct/` in the current directory or one of its parents — see [where data lives](docs/user-guide.md#where-data-lives) and [sync workflows](docs/user-guide.md#workflows).
+
+## From the command line
+
+Everything you do on a board also works from the command line, for scripts, CI and AI agents. Names match case-insensitively and partially.
 
 ```sh
-tct init     # boards next to your code in ./.tct (or skip it to use ~/.tct)
-tct          # board selector: press n for a new board, ? for help
-```
-
-## Why tct?
-
-- **Files are the API** — every board and card is a standalone JSON file. Human-readable, git-friendly, scriptable.
-- **Sync-friendly by default** — one file per entity, atomic writes, periodic reload. Works with git, Dropbox, Syncthing, or any file sync tool.
-- **Keyboard-first** — every action reachable via keyboard. Modal input (like Vim) keeps bindings contextual and safe.
-- **Dual interface** — interactive TUI for humans, headless CLI for scripts and AI agents. Same data.
-- **Zero infrastructure** — single binary. No database. No server. No account.
-
-## Features
-
-- Multiple boards with named lists and cards, reorderable and archivable
-- Shift+Arrow card movement (within and across lists)
-- Inline markdown description editor with syntax highlighting and word-wrap (80 chars)
-- Markdown syntax highlighting (code blocks, headings, bold/italic/bold-italic, inline code, lists)
-- Unified card detail view — description, checklist, labels, due date in one scrollable view
-- Focus mode — read (`z`) and edit (`e` there, or always with `E`) a description full screen, with an outline of its headings and PgUp/PgDn heading jumps; see [Focus Mode](docs/user-guide.md#focus-mode)
-- Checklist CRUD — add, edit, toggle, delete, reorder items
-- Board-level global labels with auto-generated pastel colors
-- Due dates with overdueness display in both card list and detail view
-- Description indicator (`≡`) in card list when a card has a description
-- Card and board archiving with restore and permanent delete
-- Search with non-matching cards hidden and label filtering
-- Confirmation dialogs for destructive actions
-- Undo/redo in description editor
-- macOS Cmd key support (in supported terminals)
-- Auto-continuing lists in editor
-- Per-board configurable accent color (pastel palette cycle with 'c', or free HSL color picker with 'C')
-- Live reload: watches the data directory (falls back to a 15s poll; `--no-watch` forces it)
-- PDF export of a card (PDF/A, fonts embedded, nothing to install) — black and gray for monochrome printers by default, or in color; long descriptions break across pages sensibly (see below)
-- Full CLI interface for scripting and AI agent use (`tct --help`)
-
-## CLI Usage
-
-tct can be used as a CLI tool without opening the TUI — useful for scripting or AI agent integration.
-
-```
-tct --help                              Overview and help topics (cli, examples, env, readme, user-guide)
-tct --version                           Print the version and exit
-tct --board <name>                      Open TUI directly on a matching board
-tct --no-watch                          Poll every 15s instead of watching files
-```
-
-Commands use the pattern `tct <entity> <board> --<action> [args]`. Board (and card for checklist) always come before the action flag. The default action for each entity is listing.
-
-Name arguments use **case-insensitive partial matching** by default. Pass `--by-id` anywhere in the command to match all identifier arguments by **exact ID** instead of name. IDs are shown in listings as `[xxxxxxxx]`. Multiple name matches produce an error listing all candidates with their IDs.
-
-Entities: `boards`, `lists`, `cards`, `checklist`, `labels`, `search`. Run `tct --help cli` for the full set of actions and flags, `tct --help examples` for a workflow, and `tct --help user-guide [--toc | --section <heading>]` for the complete guide — the README and guide are embedded in the binary for users and AI agents alike.
-
-### Examples
-
-A typical workflow from scratch:
-
-```sh
-# Create a board and lists
 tct boards --create "My Project"
 tct lists "My Project" --create "To Do"
-tct lists "My Project" --create "In Progress"
-tct lists "My Project" --create "Done"
-
-# Add cards
 tct cards "My Project" --create "To Do" "Fix login bug"
-tct cards "My Project" --create "To Do" "Write tests"
-
-# View the board
-tct cards "My Project"
-
-# Edit a card
-tct cards "My Project" --edit "Fix login" --title "Fix login bug" --due 2099-12-31
-
-# Add checklist items
-tct checklist "My Project" "Fix login" --add "Reproduce the bug"
 tct checklist "My Project" "Fix login" --add "Write a failing test"
-tct checklist "My Project" "Fix login" --toggle 1
-
-# Create and assign labels
-tct labels "My Project" --create "bug"
-tct labels "My Project" --assign "Fix login" "bug"
-
-# Archive a finished card
-tct cards "My Project" --archive "Write tests"
-tct cards "My Project" --archived
+tct labels "My Project" --create bug
+tct labels "My Project" --assign "Fix login" bug
+tct cards "My Project" --show "Fix login"
+tct cards "My Project" --export "Fix login" --style color    # fix-login-bug.pdf
 ```
 
-Addressing items by ID (use `--by-id` when name matching is ambiguous):
+`tct --help cli` is the full reference and `tct --help examples` a longer workflow. This README and the user guide are built into the binary: `tct --help user-guide --toc`, then `--section <heading>`.
 
-```sh
-# List boards to find the ID
-tct boards
-# Active boards (1):
-#   [a1b2c3d4]  My Project   3 lists, 1 active card
-
-# Use ID for unambiguous operations (--by-id applies to all identifier args)
-tct lists a1b2c3d4 --by-id
-tct cards a1b2c3d4 --show e5f6a7b8 --by-id
-```
-
-## PDF export
-
-Export the selected card — title, labels, due date, markdown description (tables
-included) and checklist — as a PDF/A document. The fonts are built into the
-binary, so it works the same on any machine.
-
-- In the TUI press `p` for a **black-and-gray** PDF (the default, made for
-  monochrome printers) or `P` for a **color** one, from the board view or the
-  card detail. A small dialog asks where to save: type a path or browse folders
-  with Up/Down and Tab. It starts in the folder you last exported to and
-  suggests the card title as the file name.
-- From the command line:
-
-```sh
-tct cards "My Project" --export "Fix login"                  # ./fix-login-bug.pdf, black and gray
-tct cards "My Project" --export "Fix login" --style color    # same file name, in color
-tct cards "My Project" --export "Fix login" --out ~/Desktop  # into a folder, or give a file name
-```
-
-In the [browser version](docs/docker/README.md) the same keys send the PDF to your
-browser as a download instead of opening the save dialog.
-
-A table whose top-left cell is empty is treated as a *matrix* (labels on the left
-too): its first column is bold like the header and the empty corner is left open.
-In the PDF, heavier lines separate the labels from the contents; matrices with
-more than 3 content columns get thin column lines, and matrices with more than 8
-rows get thin row separators (with thin top and bottom rules); without row
-separators a matrix has no top or bottom border.
-
-Sections, tables, code blocks and the checklist are kept together on a page where
-they fit; long tables repeat their header row. Sample output for awkward inputs is
-in [docs/export-examples](docs/export-examples/). A nicely laid-out example with
-headings, lists, a table, a matrix, labels and a checklist:
-[monochrome](docs/export-examples/00-showcase.pdf) ·
-[color](docs/export-examples/color/00-showcase.pdf).
-
-## Storage and Sync
-
-Data is stored as JSON files. Storage location is resolved in this order:
-
-1. `TCT_DATA_DIR` environment variable (if set) — the complete path of the data directory
-2. A `.tct/` directory in the current working directory or any of its parents (project-local boards)
-3. `~/.tct/` (global default)
-
-This means you can keep project-specific boards alongside your code by running `tct init` in your project root (like `git init`; it also drops a README into `.tct/`).
-
-```
-.tct/  (or ~/.tct/)
-  board_order.json        # Board display order
-  boards/
-    <board-id>/
-      board.json          # Board metadata + ordered list definitions + labels
-      card-<id>.json      # Card data: list_id, position, title, description, labels, ...
-```
-
-Each card owns its own list membership (`list_id`) and order within that list
-(`position`, a fractional rank). Lists are just named entries in `board.json` —
-there are no `list-*.json` files. This keeps a card's archived flag and its list
-membership in a single file, so they cannot diverge.
-
-All writes are atomic (write to `.tmp`, then rename) — no partial files, even on
-crash. A `.version` file records the format; tct refuses to open a directory
-written by a different format version rather than reading it partially.
-
-### Setting up shared boards with git
-
-```sh
-mkdir .tct
-echo ".tct/**/*.tmp" >> .gitignore
-tct boards --create "Sprint Board"
-git add .tct/ && git commit -m "Add project board"
-```
-
-Team members who pull will see the board when they run `tct` from that project directory. Different cards never conflict. tct reloads automatically when files change.
-
-`tct commit` commits `.tct/` (only it) with a message naming the boards and cards that changed; `tct --git enable` also does so when the TUI quits, and `C` in the board view commits at once. `tct init` turns this on by itself inside a git repository.
-
-For detailed sync workflows (git, Dropbox, Syncthing), see the [User Guide](docs/user-guide.md).
-
-All keybindings are discoverable in the TUI via the `?` help overlay, which is contextual to the current mode (or `F1` / `Ctrl+H` when editing a description).
-
-## Using tct with AI agents
-
-tct also works well when an AI agent shares a board with you: you use the TUI, the agent uses the CLI. There is nothing to host and nothing to configure — both sides read and write the same JSON files, and the TUI reloads when files change so an agent's new card appears on your screen.
-
-```sh
-tct cards "Sprint" --show "caching"                     # read the task
-tct checklist "Sprint" "caching" --add "Write tests"    # plan
-tct checklist "Sprint" "caching" --toggle 1             # report progress
-tct commit                                              # record it in git
-```
-
-- Partial, case-insensitive name matching (and `--by-id` when exact); errors go to stderr with exit status 1.
-- The binary documents itself: `tct --help user-guide --toc` and `--section <heading>` print the guide piece by piece.
-- Output is sanitized, and everything under a discovered `.tct/` is treated as untrusted.
-
-More, including a snippet for your `AGENTS.md`: `tct --help user-guide --section "Humans and AI agents"`.
+An AI agent can share a board with you: you work in the TUI, the agent uses the CLI, and its changes show up on your screen as it makes them. See [Humans and AI agents](docs/user-guide.md#humans-and-ai-agents), including a snippet for your `AGENTS.md`.
 
 ## Documentation
 
-- **[User Guide](docs/user-guide.md)** — detailed usage, sync workflows, troubleshooting, data format reference
-- **[Self-Hosting & Browser PWA (Docker)](docs/docker/README.md)** — run `tct` in a browser as an installable PWA with Basic Auth or OAuth
-- **[Architecture (arc42)](docs/arc42.md)** — system context, building blocks, runtime views, ADRs, quality scenarios
-- **[Architecture (source tree)](docs/architecture.md)** — module layout and modal input dispatch overview
+- **[User guide](docs/user-guide.md)** ([on the website](https://waschmittel.github.io/tct/guide/)) — the TUI, the editor, the CLI, workflows, storage and troubleshooting
+- **[Self-hosting & browser PWA (Docker)](docs/docker/README.md)** — run tct in a browser as an installable PWA with Basic Auth or OAuth
+- **[Architecture (arc42)](docs/arc42.md)** — context, building blocks, runtime views, quality scenarios
+- **[Architecture (source tree)](docs/architecture.md)** — module layout and modal input dispatch
+- **[Architecture decisions](docs/adr/)** — the ADRs
 
 ## License
 
