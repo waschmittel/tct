@@ -448,7 +448,7 @@ stateDiagram-v2
     Dialog_ConfirmDeleteLabel --> Dialog_LabelManager: y/n
 
     Insert_EditCardTitle --> CardDetail: Enter/Esc
-    Insert_EditCardDescription --> CardDetail: Ctrl+Q/Esc
+    Insert_EditCardDescription --> CardDetail: Ctrl+W/Ctrl+Q/Esc
     Insert_NewChecklistItem --> CardDetail: Enter/Esc
     Insert_EditChecklistItem --> CardDetail: Enter/Esc
     Insert_EditDueDate --> CardDetail: Enter/Esc
@@ -688,6 +688,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper; display width is per grapheme cluster as ratatui draws, and the caret never stops inside a cluster |
 | [0035](adr/0035-browser-export-failures.md) | The browser export reports failures through the failure policy; the page delivers a transfer only from `%PDF-` to `%%EOF`, so a cut one is never downloaded |
 | [0036](adr/0036-paste-into-a-line-input-is-one-line.md) | A bracketed paste into a line input (title, name, checklist item, export path, search) is inserted as one line and never confirms; line editors take it by default via `line_input_mut` |
+| [0037](adr/0037-editor-close-keys.md) | Description editor: `Ctrl+Q` leaves like `Esc` (asks before discarding, never saves), `Ctrl+W` saves and closes |
 
 Foundational decisions not captured as ADRs:
 

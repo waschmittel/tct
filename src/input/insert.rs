@@ -218,12 +218,12 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_q_saves_description_and_closes_editor() {
+    fn ctrl_w_saves_description_and_closes_editor() {
         with_temp_dir(|| {
             let mut app = app_editing_description();
             handle_input(
                 &mut app,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+                KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
             )
             .unwrap();
 
@@ -234,6 +234,33 @@ mod tests {
             // Card description on the board was updated
             let card_id = app.board().unwrap().current_card().unwrap().id.clone();
             assert_eq!(app.board().unwrap().cards[&card_id].description, "x");
+        });
+    }
+
+    #[test]
+    fn ctrl_q_asks_like_esc_and_discards_without_saving() {
+        with_temp_dir(|| {
+            let mut app = app_editing_description();
+            ctrl(&mut app, 'q');
+            assert!(matches!(app.mode, AppMode::Dialog));
+            press(&mut app, KeyCode::Char('n'));
+            assert!(matches!(app.mode, AppMode::Insert));
+
+            ctrl(&mut app, 'q');
+            press(&mut app, KeyCode::Char('y'));
+            assert!(matches!(app.mode, AppMode::CardDetail));
+            assert!(app.insert.is_none());
+            let id = app.board().unwrap().meta.id.clone();
+            let reloaded = App::new(Some(id)).unwrap();
+            assert_eq!(
+                reloaded
+                    .board()
+                    .unwrap()
+                    .current_card()
+                    .unwrap()
+                    .description,
+                ""
+            );
         });
     }
 
@@ -274,7 +301,7 @@ mod tests {
         with_temp_dir(|| {
             let mut app = app_with_moved_cursor();
             let pos = cursor(&app);
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, 'w');
             let id = app.board().unwrap().meta.id.clone();
             // A new App reads everything back from disk.
             let mut app = App::new(Some(id)).unwrap();
@@ -290,7 +317,7 @@ mod tests {
             let mut app = app_with_moved_cursor();
             let pos = cursor(&app);
             assert_ne!(pos, (3, 1));
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, 'w');
             press(&mut app, KeyCode::Char('e'));
             assert_eq!(cursor(&app), pos);
         });
@@ -329,7 +356,7 @@ mod tests {
             let saved = cursor(&app);
             ctrl(&mut app, 's');
             press(&mut app, KeyCode::Up);
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, 'w');
             press(&mut app, KeyCode::Char('e'));
             assert_eq!(cursor(&app), saved);
         });
@@ -339,12 +366,12 @@ mod tests {
     fn cursor_only_session_writes_nothing() {
         with_temp_dir(|| {
             let mut app = app_with_moved_cursor();
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, 'w');
             let before = app.board().unwrap().current_card().unwrap().clone();
             press(&mut app, KeyCode::Char('e'));
             press(&mut app, KeyCode::Up);
             app.status_message = None;
-            ctrl(&mut app, 'q');
+            ctrl(&mut app, 'w');
             assert!(matches!(app.mode, AppMode::CardDetail));
             assert!(app.status_message.is_none(), "no 'Saved' toast");
             let after = app.board().unwrap().current_card().unwrap();
@@ -414,8 +441,8 @@ mod tests {
             assert_eq!(app.mode, AppMode::Insert);
             assert!(app.dialog.is_none());
 
-            // Save & close (Ctrl+Q), then reload from disk and verify persistence
-            ctrl(&mut app, 'q');
+            // Save & close (Ctrl+W), then reload from disk and verify persistence
+            ctrl(&mut app, 'w');
             assert_eq!(app.mode, AppMode::CardDetail);
             assert!(app.insert.is_none());
 

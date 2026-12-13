@@ -110,7 +110,7 @@ flowchart LR
     BS -->|enter| BV
     BV -->|enter| CD
     CD -->|e| DE
-    DE -->|ctrl+q / esc| CD
+    DE -->|ctrl+w / esc| CD
     CD -->|esc| BV
     BV -->|b| BS
 
@@ -251,7 +251,7 @@ In the PDF, `...` becomes `â€¦` and straight quotes become typographic ones (`â€
 |-----|--------|
 | f1 / ctrl+h | Help |
 | ctrl+s | Save description |
-| ctrl+q | Save and close |
+| ctrl+w | Save and close (write) |
 | ctrl+z | Undo |
 | ctrl+y | Redo |
 | ctrl+c | Copy selected text |
@@ -271,13 +271,13 @@ In the PDF, `...` becomes `â€¦` and straight quotes become typographic ones (`â€
 | enter | Continue bullet / numbered list |
 | tab | Nest list item (or selected lines) |
 | shift+tab | Un-nest list item (or selected lines) |
-| esc | Cancel (confirms if changed) |
+| esc / ctrl+q | Cancel (confirms if changed) |
 
 Inside a fenced code block the text is code, as the read view and the PDF show it: `enter`, `tab` and `shift+tab` type plain text there, and pipe lines are no table.
 
 What looks like one character is one, here and in every text field: an emoji with a skin tone, a flag, a keycap, a family joined by zero-width joiners or a letter with a combining accent takes the columns the terminal draws it in, the cursor steps over it as a whole, and `backspace` / `delete` remove it whole.
 
-Saving (`ctrl+s` / `ctrl+q`) normalizes the text (tables, list indents, numbering; not fenced code) and writes only if something changed, which keeps history and sync free of noise. The cursor position is stored in the card and restored on the next edit.
+Saving (`ctrl+s` / `ctrl+w`) normalizes the text (tables, list indents, numbering; not fenced code) and writes only if something changed, which keeps history and sync free of noise. The cursor position is stored in the card and restored on the next edit.
 
 On macOS, **Cmd** can substitute for `ctrl` in terminals that support it (kitty, Alacritty, WezTerm).
 

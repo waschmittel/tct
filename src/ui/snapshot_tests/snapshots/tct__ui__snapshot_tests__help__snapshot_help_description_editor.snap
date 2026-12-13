@@ -6,8 +6,8 @@ expression: render_to_string(&app)
 ┌ To Do (2) ─────────────────────────────────────┐┌ Done (1) ──────────────────────────────────────┐
 │┏━┌ Help — Description Editor ─────────────────────────────────────────────────────────────────┐─┐│
 │┃F│                      Edit                                         Tables                   │ ││
-│┃[│    ctrl+s / ctrl+q  save / save and close         tab / shift+tab  next/previous cell      │─┘│
-│┃[│                esc  cancel                                  enter  row below / leave       │  │
+│┃[│    ctrl+s / ctrl+w  save / save and close         tab / shift+tab  next/previous cell      │─┘│
+│┃[│       esc / ctrl+q  cancel                                  enter  row below / leave       │  │
 │┗━│    ctrl+z / ctrl+y  undo / redo                          alt+←↑↓→  swap column / row       │  │
 │┌─│     ctrl+c / x / v  copy / cut / paste            alt+shift+→ / ↓  add column / row        │  │
 ││R│         shift+←↑↓→  select text                   alt+shift+← / ↑  delete column / row     │  │

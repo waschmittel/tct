@@ -123,7 +123,7 @@ impl MarkdownEditor {
         InsertOutcome::Save(self.edit_command(self.input.current_text()))
     }
 
-    /// `Ctrl+Q`: save and close.
+    /// `Ctrl+W` (write and close): save and close.
     fn save_and_close(&mut self) -> InsertOutcome {
         if !self.normalize_for_save() {
             return InsertOutcome::Cancel;
@@ -260,8 +260,10 @@ impl MarkdownEditor {
             KeyCode::F(3) => return self.repeat_last_search(!shift),
             KeyCode::Char('p') if ctrl => return self.toggle_paste_mode(),
             KeyCode::Char('s') if ctrl => return self.save(),
-            KeyCode::Char('q') if ctrl => return self.save_and_close(),
+            KeyCode::Char('w') if ctrl => return self.save_and_close(),
+            // `Q` quits everywhere else, so here it leaves like Esc rather than saving.
             KeyCode::Esc => return self.escape(),
+            KeyCode::Char('q') if ctrl => return self.escape(),
             KeyCode::F(1) => return InsertOutcome::Help,
             KeyCode::Char('h' | '?' | '/') if ctrl => return InsertOutcome::Help,
             KeyCode::Char('z') if ctrl && shift => self.redo(),
@@ -307,7 +309,7 @@ impl MarkdownEditor {
         InsertOutcome::Stay
     }
 
-    /// `Esc`: close, but ask first when there are unsaved changes.
+    /// `Esc`/`Ctrl+Q`: close, but ask first when there are unsaved changes.
     fn escape(&self) -> InsertOutcome {
         if self.input.is_modified() {
             InsertOutcome::OpenDialogOverInsert(Box::new(ConfirmCancelEdit))

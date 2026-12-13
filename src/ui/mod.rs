@@ -177,8 +177,8 @@ const DESCRIPTION_EDITOR_LEFT: &[FixedSection] = &[
     (
         "Edit",
         &[
-            ("ctrl+s / ctrl+q", "save / save and close"),
-            ("esc", "cancel"),
+            ("ctrl+s / ctrl+w", "save / save and close"),
+            ("esc / ctrl+q", "cancel"),
             ("ctrl+z / ctrl+y", "undo / redo"),
             ("ctrl+c / x / v", "copy / cut / paste"),
             ("shift+←↑↓→", "select text"),

@@ -19,7 +19,7 @@ fn failed_description_save_keeps_the_editor_and_its_text() {
         assert_eq!(editor_text(&app), "draft");
         assert_eq!(card(&app).description, "");
 
-        ctrl(&mut app, 'q');
+        ctrl(&mut app, 'w');
         assert_mode(&app, AppMode::Insert);
         assert_eq!(editor_text(&app), "draft");
 
@@ -31,7 +31,7 @@ fn failed_description_save_keeps_the_editor_and_its_text() {
 
         blocked.lift();
         assert_matches_disk(&app);
-        ctrl(&mut app, 'q');
+        ctrl(&mut app, 'w');
         assert_mode(&app, AppMode::CardDetail);
         assert_eq!(card(&app).description, "draft");
         assert_matches_disk(&app);

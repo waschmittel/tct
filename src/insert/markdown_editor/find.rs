@@ -571,13 +571,14 @@ impl MarkdownEditor {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Esc => self.close_find(),
+            KeyCode::Char('q') if ctrl => self.close_find(),
             KeyCode::F(1) => return InsertOutcome::Help,
             KeyCode::Char('h' | '?' | '/') if ctrl => return InsertOutcome::Help,
             KeyCode::Char('s') if ctrl => {
                 self.close_find();
                 return self.save();
             }
-            KeyCode::Char('q') if ctrl => {
+            KeyCode::Char('w') if ctrl => {
                 self.close_find();
                 return self.save_and_close();
             }

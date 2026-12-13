@@ -314,6 +314,23 @@ fn esc_closes_bar_without_triggering_discard_prompt_and_f3_repeats() {
     assert!(matches!(out, InsertOutcome::OpenDialogOverInsert(_)));
 }
 
+/// `Ctrl+Q` is Esc: the first closes the bar, the second leaves the editor
+/// (asking first, as the text changed); neither saves.
+#[test]
+fn ctrl_q_closes_bar_then_editor_like_esc() {
+    let mut e = make_editor("hello world");
+    plain(&mut e, '!');
+    ctrl(&mut e, 'f');
+    type_str(&mut e, "o");
+    assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Stay));
+    assert!(e.find_state().is_none());
+    assert!(e.input.textarea.search_pattern().is_none());
+    assert!(matches!(
+        ctrl_out(&mut e, 'q'),
+        InsertOutcome::OpenDialogOverInsert(_)
+    ));
+}
+
 #[test]
 fn bracketed_paste_routes_into_focused_find_input() {
     let mut e = make_editor("hello world");
@@ -326,7 +343,7 @@ fn bracketed_paste_routes_into_focused_find_input() {
 }
 
 #[test]
-fn ctrl_s_and_ctrl_q_from_find_bar_close_bar_and_save() {
+fn ctrl_s_and_ctrl_w_from_find_bar_close_bar_and_save() {
     let mut e = make_editor("hello world");
     cursor_at(&mut e, 0, 0);
     ctrl(&mut e, 'r');
@@ -345,9 +362,9 @@ fn ctrl_s_and_ctrl_q_from_find_bar_close_bar_and_save() {
     type_str(&mut e, "!");
     press(&mut e, KeyCode::Tab);
     press(&mut e, KeyCode::Tab);
-    // Now test Ctrl+Q after another change
+    // Now test Ctrl+W after another change
     ctrl(&mut e, 'f');
-    let out = ctrl_out(&mut e, 'q');
+    let out = ctrl_out(&mut e, 'w');
     // No change since Ctrl+S -> Cancel
     assert!(matches!(out, InsertOutcome::Cancel));
     assert!(e.find_state().is_none());

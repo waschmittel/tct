@@ -28,12 +28,12 @@ fn ctrl_s_returns_save_and_a_landed_save_resets_is_modified() {
 }
 
 #[test]
-fn ctrl_q_returns_confirm() {
+fn ctrl_w_returns_confirm() {
     let mut e = make_editor("initial");
     press(&mut e, KeyCode::Char('!'));
 
     let out = e.handle_key(
-        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
         None,
     );
     match out {
@@ -46,11 +46,27 @@ fn ctrl_q_returns_confirm() {
 }
 
 #[test]
-fn typing_bare_s_and_q_inserts_characters() {
+fn typing_bare_s_q_and_w_inserts_characters() {
     let mut e = make_editor("hello ");
     press(&mut e, KeyCode::Char('s'));
     press(&mut e, KeyCode::Char('q'));
-    assert_eq!(editor_lines(&e), vec!["hello sq".to_string()]);
+    press(&mut e, KeyCode::Char('w'));
+    assert_eq!(editor_lines(&e), vec!["hello sqw".to_string()]);
+}
+
+/// `Ctrl+Q` leaves like Esc: closes untouched text, asks before discarding
+/// changes, and never saves.
+#[test]
+fn ctrl_q_closes_like_esc_and_never_saves() {
+    let mut e = make_editor("initial");
+    assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Cancel));
+    plain(&mut e, '!');
+    assert!(matches!(
+        ctrl_out(&mut e, 'q'),
+        InsertOutcome::OpenDialogOverInsert(_)
+    ));
+    assert_eq!(editor_lines(&e), ["initial!"]);
+    assert!(e.input.is_modified());
 }
 
 #[test]
@@ -214,12 +230,12 @@ fn saving_reports_the_cursor() {
         })
     ));
     plain(&mut e, '?');
-    let quit = e.handle_key(
-        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+    let close = e.handle_key(
+        KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
         None,
     );
     assert!(matches!(
-        quit,
+        close,
         InsertOutcome::Confirm(Command::EditCardDescription {
             cursor: Some((0, 3)),
             ..
@@ -232,7 +248,7 @@ fn nothing_is_saved_when_only_the_cursor_moved() {
     let mut e = make_editor("one\ntwo");
     cursor_at(&mut e, 0, 2);
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Stay));
-    assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Cancel));
+    assert!(matches!(ctrl_out(&mut e, 'w'), InsertOutcome::Cancel));
 }
 
 #[test]
@@ -250,7 +266,7 @@ fn second_save_without_edits_is_a_noop() {
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Save(_)));
     e.saved();
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Stay));
-    assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Cancel));
+    assert!(matches!(ctrl_out(&mut e, 'w'), InsertOutcome::Cancel));
 }
 
 /// A save the dispatcher did not confirm (it failed) is offered again, and
@@ -294,10 +310,10 @@ fn every_save_normalizes_without_paste_mode() {
 }
 
 #[test]
-fn ctrl_q_normalizes_too_and_in_one_undo_step() {
+fn ctrl_w_normalizes_too_and_in_one_undo_step() {
     let mut e = make_editor("1. a\n  - b");
     plain(&mut e, 'x');
-    let out = ctrl_out(&mut e, 'q');
+    let out = ctrl_out(&mut e, 'w');
     assert!(matches!(
         out,
         InsertOutcome::Confirm(Command::EditCardDescription { ref body, .. }) if body == "1. a\n   - bx"
@@ -330,7 +346,7 @@ fn tilde_and_indented_fences_are_text_on_save_as_in_the_read_view() {
 fn untouched_text_is_not_normalized_or_saved() {
     let mut e = make_editor("5. a\n9. b");
     assert!(matches!(ctrl_out(&mut e, 's'), InsertOutcome::Stay));
-    assert!(matches!(ctrl_out(&mut e, 'q'), InsertOutcome::Cancel));
+    assert!(matches!(ctrl_out(&mut e, 'w'), InsertOutcome::Cancel));
     assert_eq!(editor_lines(&e), ["5. a", "9. b"]);
 }
 

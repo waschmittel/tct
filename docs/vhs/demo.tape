@@ -313,10 +313,10 @@ Sleep 1s
 Escape
 Sleep 600ms
 
-# Save without closing (Ctrl+S), then save and close (Ctrl+Q)
+# Save without closing (Ctrl+S), then save and close (Ctrl+W)
 Ctrl+S
 Sleep 1.2s
-Ctrl+Q
+Ctrl+W
 Sleep 1.5s
 
 # Date stamps in the detail frame (also toggled from the board view later)
