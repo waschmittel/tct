@@ -264,7 +264,7 @@ impl Table {
         Edit::Place(0)
     }
 
-    /// Cycle a column through no hint → left → center → right.
+    /// Cycle a column through no hint → right → center → left.
     pub fn cycle_align(&mut self, col: usize) {
         self.aligns[col] = self.aligns[col].next();
     }
@@ -478,7 +478,7 @@ mod tests {
             .collect();
         assert_eq!(
             seen,
-            [Align::Left, Align::Center, Align::Right, Align::None]
+            [Align::Right, Align::Center, Align::Left, Align::None]
         );
     }
 

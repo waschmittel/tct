@@ -240,10 +240,10 @@ fn chord_adds_and_deletes_rows_and_columns() {
 fn chord_cycles_alignment_and_swaps() {
     let mut e = editor(T, 0, 3);
     chord(&mut e, KeyCode::Char('a'));
-    assert_eq!(lines(&e)[1], "| :-- | --- |");
+    assert_eq!(lines(&e)[1], "| --: | --- |");
     chord(&mut e, KeyCode::Right);
     assert_eq!(lines(&e)[0], "|  b  |  a  |");
-    assert_eq!(lines(&e)[1], "| --- | :-- |");
+    assert_eq!(lines(&e)[1], "| --- | --: |");
     assert_eq!(cursor(&e), (0, 10));
 }
 

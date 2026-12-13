@@ -316,7 +316,7 @@ When a chip is focused, `enter` or `space` activates or toggles it. `esc` closes
 
 #### Tables
 
-A `|` line followed by a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align), and the `|` lines after them, is a table, reformatted on every edit — except in a code block or a `>>>` quote, where pipe lines stay text. Bold, italic and code stay inside their cell. `tab` / `shift+tab` walk the cells (`tab` in the last cell adds a row), `enter` goes down a row, `ctrl+t` inserts a skeleton, `alt+←↑↓→` / `alt+shift+←↑↓→` move and add/delete rows and columns (`f1` lists all).
+A `|` line followed by a delimiter row (`|---|---|`; `:--`, `:-:`, `--:` align), and the `|` lines after them, is a table, reformatted on every edit — except in a code block or a `>>>` quote, where pipe lines stay text. Bold, italic and code stay inside their cell. `tab` / `shift+tab` walk the cells (`tab` in the last cell adds a row), `enter` goes down a row, `ctrl+t` inserts a skeleton, `alt+←↑↓→` / `alt+shift+←↑↓→` move and add/delete rows and columns, `alt+a` cycles the column's alignment (right, center, left, none) (`f1` lists all).
 
 **Matrices.** A table with an empty top-left cell is a *matrix*: labels on the left as well as on top. Its first column is bold like the header and the corner is left open:
 

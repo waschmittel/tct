@@ -17,12 +17,14 @@ pub enum Align {
 }
 
 impl Align {
+    /// The alignment cycle, most used first: no hint (left) → right → center →
+    /// explicit left → no hint.
     pub(crate) fn next(self) -> Self {
         match self {
-            Align::None => Align::Left,
-            Align::Left => Align::Center,
-            Align::Center => Align::Right,
-            Align::Right => Align::None,
+            Align::None => Align::Right,
+            Align::Right => Align::Center,
+            Align::Center => Align::Left,
+            Align::Left => Align::None,
         }
     }
 
