@@ -141,6 +141,29 @@ fn the_title_caret_steps_over_whole_clusters() {
     }
 }
 
+/// A title of clusters grows its popup by their drawn width, as
+/// `DisplayCol` measures them: every one shows whole, none is cut off.
+#[test]
+fn the_title_popup_grows_by_drawn_cluster_width() {
+    for g in CLUSTERS {
+        with_temp_dir(|| {
+            let id = seed_demo_board();
+            let mut app = App::new(Some(id)).unwrap();
+            press(&mut app, KeyCode::Char('t'));
+            let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+            crate::input::handle_input(&mut app, ctrl_u).unwrap();
+            let title = g.repeat(30);
+            crate::input::handle_paste(&mut app, title.clone()).unwrap();
+            let buffer = render_to_buffer(&app);
+            let popup = popup_titled(&buffer, " Edit Card Title ");
+            let want = 50.max(DisplayCol::of(&title).to_u16() + 3);
+            assert_eq!(popup.width, want, "{g:?}");
+            let shown = row_text(&buffer, popup.y + 1, popup.x + 1..popup.right() - 1);
+            assert_eq!(ink(&shown), ink(&title), "{g:?}");
+        });
+    }
+}
+
 /// A line of words `a<g>` per cluster, each wrapping.
 fn cluster_lines() -> String {
     CLUSTERS

@@ -12,6 +12,7 @@ use crate::model::card::Card;
 use crate::plural::count;
 use crate::text_units::{Cursor, DisplayCol};
 
+use super::fit::fit_width;
 use super::markdown;
 use super::widgets::{card_widget, labels, text_field};
 
@@ -23,7 +24,7 @@ const LEFT_PAD: u16 = 1;
 const DIVIDER_H: u16 = 3;
 /// Width of `"» [x] "`: wrapped checklist items continue under their text.
 const CHECKLIST_ITEM_INDENT: DisplayCol = DisplayCol::new(6);
-/// Width of a line editor's input popup over the detail.
+/// Width of a line editor's input popup over the detail, grown for longer text.
 const INPUT_POPUP_WIDTH: u16 = 50;
 
 fn placeholder(text: &'static str) -> Vec<Line<'static>> {
@@ -90,8 +91,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         && let Some(handler) = app.insert.as_deref()
         && handler.surface() == InsertSurface::CardDetail
     {
-        let input_width = INPUT_POPUP_WIDTH.min(popup.width.saturating_sub(2));
-        super::render_insert_popup(frame, popup, handler, input_width, accent);
+        // Short text fits the detail popup; longer text may outgrow it up
+        // to the screen, as a wide table does.
+        let base_width = INPUT_POPUP_WIDTH.min(popup.width.saturating_sub(2));
+        super::render_insert_popup(frame, area, popup, handler, base_width, accent);
     }
 }
 
@@ -104,12 +107,8 @@ pub(super) fn popup_rect(area: Rect, description: &str) -> Rect {
     let table_width = markdown::widest_table_line(description)
         .to_u16()
         .saturating_add(frame_w);
-    let screen_max = area.width.saturating_sub(2);
-    let width = four_fifths(area.width)
-        .max(40)
-        .min(max_width)
-        .max(table_width.min(screen_max))
-        .min(screen_max);
+    let base = four_fifths(area.width).max(40).min(max_width);
+    let width = fit_width(base, table_width, area.width);
     let height = four_fifths(area.height)
         .max(20)
         .min(area.height.saturating_sub(2));

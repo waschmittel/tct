@@ -312,7 +312,8 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `widgets/card_widget.rs` | Individual card rendering (title, labels, due, checklist progress) |
 | `widgets/list_widget.rs` | List column with card stack |
 | `widgets/date_picker.rs` | Calendar grid for the due-date picker |
-| `widgets/text_field.rs` | Scrolled single-line input and centered input popup |
+| `widgets/text_field.rs` | Scrolled single-line input and centered input popup, grown to its text (ADR-0038) |
+| `fit.rs` | The popup width rule shared by the card detail (wide tables) and line inputs |
 
 ---
 
@@ -689,6 +690,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0035](adr/0035-browser-export-failures.md) | The browser export reports failures through the failure policy; the page delivers a transfer only from `%PDF-` to `%%EOF`, so a cut one is never downloaded |
 | [0036](adr/0036-paste-into-a-line-input-is-one-line.md) | A bracketed paste into a line input (title, name, checklist item, export path, search) is inserted as one line and never confirms; line editors take it by default via `line_input_mut` |
 | [0037](adr/0037-editor-close-keys.md) | Description editor: `Ctrl+Q` leaves like `Esc` (asks before discarding, never saves), `Ctrl+W` saves and closes |
+| [0038](adr/0038-line-inputs-grow-like-wide-tables.md) | Line inputs grow to their text like the detail popup to a wide table (`ui::fit`): base width while it fits, up to the terminal width, scrolling beyond |
 
 Foundational decisions not captured as ADRs:
 

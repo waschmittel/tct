@@ -16,7 +16,7 @@ What follows from taking the editor's rules:
 - A no-break space (U+00A0, U+2007, U+202F) never breaks; other whitespace, U+3000 included, does.
 - A hanging indent applies only while it leaves two columns for text; it is not capped otherwise.
 
-The documented exceptions: tables (re-aligned, one row per source row, never wrapped; the popup widens for them up to the terminal width, beyond which the editor soft-wraps them) and code lines (indented by two and never wrapped, ADR-0028). A CRLF is a line break to the read view but leaves a `\r` in the editor's line (typing and pasting never put one there).
+The documented exceptions: tables (re-aligned, one row per source row, never wrapped; the popup widens for them up to the terminal width, beyond which the editor soft-wraps them; line inputs share this width rule, ADR-0038) and code lines (indented by two and never wrapped, ADR-0028). A CRLF is a line break to the read view but leaves a `\r` in the editor's line (typing and pasting never put one there).
 
 `ui::snapshot_tests::line_breaks` pins this: it renders each description of a corpus (prose with rows ending at, before and after the edge for every width, hanging indents, markup, clusters, the variants fixture, the user guide, README and the random `markdown_corpus`) through the real card-detail popup in both views at terminal widths from 12 to 130, maps the editor's rows back to source bytes (a marker highlight on every text cell) and compares the read view row by row — tables and code lines against their own rule.
 

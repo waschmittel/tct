@@ -72,7 +72,8 @@ fn snapshot_board_view_search_typing_wide_chars() {
     });
 }
 
-/// A title wider than the input scrolls by columns, caret at its end.
+/// A title wider than the screen scrolls by columns, caret at its end (the
+/// input grows up to the screen first: `snapshot_tests::line_inputs`).
 #[test]
 fn snapshot_title_edit_scrolls_wide_chars() {
     with_temp_dir(|| {
@@ -81,8 +82,8 @@ fn snapshot_title_edit_scrolls_wide_chars() {
         press(&mut app, KeyCode::Char('t'));
         let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
         crate::input::handle_input(&mut app, ctrl_u).unwrap();
-        for ch in "日本語のタイトルはとても長くて入力欄には収まらない".chars()
-        {
+        let title = "日本語のタイトルはとても長くて入力欄には収まらない";
+        for ch in format!("{title}、{title}").chars() {
             press(&mut app, KeyCode::Char(ch));
         }
         let (screen, before_caret) = render_with_caret(&app, 2);

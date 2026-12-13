@@ -9,7 +9,7 @@ use crate::insert::InsertSurface;
 
 use super::widgets::text_field;
 
-/// Width of the board-name input popup.
+/// Width of the board-name input popup, grown for longer names.
 const INPUT_POPUP_WIDTH: u16 = 40;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
@@ -77,11 +77,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         && handler.surface() == InsertSurface::BoardSelector
         && let (Some(buf), Some(cursor)) = (handler.line_buffer(), handler.line_cursor())
     {
-        let width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
+        let base_width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
         text_field::render_popup(
             frame,
             area,
-            width,
+            base_width,
             handler.title(),
             buf,
             cursor,

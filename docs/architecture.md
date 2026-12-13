@@ -133,6 +133,7 @@ src/
     dialog.rs        # Dialog frame helpers
     search_bar.rs    # Search input bar
     status_bar.rs    # Mode + hints + status messages
+    fit.rs           # Popup width rule: base, grown to the content up to the screen (detail tables, line inputs; ADR-0038)
     markdown/        # Markdown read view; never moves characters (ADR-0015)
       mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution)
       classify.rs    # Syntax tree line -> styled byte ranges (`Run`, `Glyph`, `Layout`); also drives editor highlighting
@@ -144,7 +145,7 @@ src/
       card_widget.rs # Individual card rendering
       list_widget.rs # List column rendering and viewport scroll reconciliation (ADR-0010)
       date_picker.rs # Calendar grid for the due-date picker
-      text_field.rs  # Scrolled single-line input + centered input popup (line editors, find bar)
+      text_field.rs  # Scrolled single-line input + centered input popup grown to its text (line editors, find bar)
 ```
 
 Modal input dispatch: the `AppMode` enum (`app.rs`) selects the active input

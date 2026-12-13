@@ -84,15 +84,15 @@ Sleep 400ms
 Enter
 Sleep 1.5s
 
-# Checklist: toggle the second item, add a new one
+# Checklist: toggle the second item, add a new one (the input grows to fit it)
 Down
 Sleep 400ms
 Space
 Sleep 700ms
 Type "a"
 Sleep 500ms
-Type "Ship it"
-Sleep 300ms
+Type "Ship it once CI is green and the changelog has been reviewed"
+Sleep 600ms
 Enter
 Sleep 1s
 

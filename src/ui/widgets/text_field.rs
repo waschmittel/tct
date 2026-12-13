@@ -7,7 +7,14 @@ use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
-use crate::text_units::caret_view;
+use crate::text_units::{DisplayCol, caret_view};
+use crate::ui::fit::fit_width;
+
+/// Columns a popup needs to show all of `text`: the text, a column for the
+/// caret behind it and the two borders.
+fn popup_width_for(text: &str) -> u16 {
+    (DisplayCol::of(text) + DisplayCol::new(3)).to_u16()
+}
 
 /// Draw `text` scrolled into the one-row `area` and, if `place_cursor`, put
 /// the terminal cursor on the caret at byte `cursor`.
@@ -27,18 +34,21 @@ pub fn render(
     }
 }
 
-/// A bordered, three-row popup of `width` columns centered in `area`, titled
-/// `title`, holding a text field with the cursor on its caret.
+/// A bordered, three-row popup centered in `area`, titled `title`, holding a
+/// text field with the cursor on its caret: `base_width` columns wide, grown
+/// to fit `text` up to the width of `area` (the detail popup's rule for wide
+/// tables, [`fit_width`]); longer text scrolls.
 pub fn render_popup(
     frame: &mut Frame,
     area: Rect,
-    width: u16,
+    base_width: u16,
     title: &str,
     text: &str,
     cursor: usize,
     border: Color,
 ) {
     const HEIGHT: u16 = 3;
+    let width = fit_width(base_width, popup_width_for(text), area.width);
     let x = area.x + (area.width.saturating_sub(width)) / 2;
     let y = area.y + (area.height.saturating_sub(HEIGHT)) / 2;
     let popup = Rect::new(x, y, width, HEIGHT);
@@ -56,7 +66,6 @@ pub fn render_popup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text_units::DisplayCol;
 
     /// The text a `width`-column field shows and the caret's column.
     fn scrolled(text: &str, cursor: usize, width: usize) -> (String, usize) {
@@ -80,6 +89,16 @@ mod tests {
         assert_eq!(scrolled("日本語", 3, 4), ("日本".into(), 2));
         // A combining mark takes none.
         assert_eq!(scrolled("e\u{301}x", 3, 3), ("e\u{301}x".into(), 1));
+    }
+
+    #[test]
+    fn popup_width_fits_text_caret_and_borders() {
+        assert_eq!(popup_width_for(""), 3);
+        assert_eq!(popup_width_for("abc"), 6);
+        // Display columns per cluster, not chars or bytes.
+        assert_eq!(popup_width_for("日本"), 7);
+        assert_eq!(popup_width_for("👨‍👩‍👧"), 5);
+        assert_eq!(popup_width_for(&"x".repeat(70_000)), u16::MAX);
     }
 
     #[test]

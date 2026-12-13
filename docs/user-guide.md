@@ -120,6 +120,8 @@ flowchart LR
     style DE fill:#8b5e3c,stroke:#fff,color:#fff
 ```
 
+A one-line input popup widens as its text grows, like the card detail does for a wide table, up to the terminal width; longer text scrolls sideways.
+
 Pasting into a one-line input (card title, board/list/label name, checklist item, export path, search) inserts the text at the cursor as one line: line breaks become spaces and tabs become spaces. A paste never confirms the input; press `enter` for that.
 
 ### Board Selector

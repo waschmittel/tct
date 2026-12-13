@@ -10,7 +10,7 @@ use crate::plural::count;
 
 use super::widgets::list_widget;
 
-/// Width of the title input popup.
+/// Width of the line-input popups, grown for longer text.
 const INPUT_POPUP_WIDTH: u16 = 50;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App) {
@@ -80,8 +80,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App) {
         && let Some(handler) = app.insert.as_deref()
         && handler.surface() == InsertSurface::BoardView
     {
-        let input_width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
-        super::render_insert_popup(frame, area, handler, input_width, accent);
+        let base_width = INPUT_POPUP_WIDTH.min(area.width.saturating_sub(4));
+        super::render_insert_popup(frame, area, area, handler, base_width, accent);
     }
 
     super::status_bar::render(frame, chunks[2], app);

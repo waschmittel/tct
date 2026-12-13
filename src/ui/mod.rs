@@ -2,6 +2,7 @@ pub mod board_selector;
 pub mod board_view;
 pub mod card_detail;
 pub mod dialog;
+mod fit;
 pub mod markdown;
 pub mod search_bar;
 #[cfg(test)]
@@ -113,19 +114,22 @@ pub fn render(frame: &mut Frame, app: &App) {
     app.caps.adapt_buffer(frame.buffer_mut());
 }
 
-/// The popup of an insert handler drawn over a view: the date picker, or a
-/// line editor's input popup `input_width` columns wide.
+/// The popup of an insert handler drawn over a view: the date picker,
+/// centered in `picker_area`, or a line editor's input popup, centered in
+/// `area` and `base_width` columns wide unless its text needs more
+/// ([`fit::fit_width`]).
 fn render_insert_popup(
     frame: &mut Frame,
     area: Rect,
+    picker_area: Rect,
     handler: &dyn InsertHandler,
-    input_width: u16,
+    base_width: u16,
     accent: Color,
 ) {
     if let Some(picker) = handler.as_any().downcast_ref::<DatePicker>() {
         widgets::date_picker::render(
             frame,
-            area,
+            picker_area,
             &picker.buffer,
             picker.cursor,
             picker.picker_date,
@@ -135,7 +139,7 @@ fn render_insert_popup(
         widgets::text_field::render_popup(
             frame,
             area,
-            input_width,
+            base_width,
             handler.title(),
             text,
             cursor,
