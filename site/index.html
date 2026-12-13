@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tct — Terminal Card Tracker</title>
-<meta name="description" content="A keyboard-driven Kanban board for your terminal. Plain JSON files, git-friendly, scriptable CLI, PDF export. One binary, no server.">
+<meta name="description" content="A fast, efficient, distraction-free Kanban board for your terminal. Plain JSON files, git-friendly, scriptable, PDF export. One program, no server.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafbfc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="tct — Terminal Card Tracker">
-<meta property="og:description" content="Keyboard-driven Kanban in your terminal. Plain JSON files, git-friendly, scriptable, PDF export.">
+<meta property="og:description" content="Fast, distraction-free Kanban in your terminal. Plain JSON files, git-friendly, scriptable, PDF export.">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -31,7 +31,8 @@
   <img class="logo" src="icon.svg" alt="tct logo: a Kanban board with three columns" width="96" height="96">
   <p class="eyebrow">Terminal Card Tracker</p>
   <h1>Kanban for people who <em>live in the terminal</em>.</h1>
-  <p class="lead">Think Trello, but keyboard-first and made of plain files. One binary, no server, no account — boards sync through git, Dropbox or whatever you already use.</p>
+  <p class="lead">Think Trello, but keyboard-first and made of plain files. Fast, efficient and distraction-free: every action is a keystroke away, and nothing is on screen but your work.</p>
+  <p class="lead">One binary, no server, no account — boards sync through git, Dropbox or whatever you already use.</p>
   <ul class="pills"><li>Rust</li><li>single binary</li><li>kanban</li><li>local first</li><li>TUI + CLI</li><li>MIT</li></ul>
   </div>
   <div class="carousel" aria-roledescription="carousel" aria-label="tct screenshots">
@@ -42,19 +43,19 @@
       <button type="button" class="next" aria-label="Next screenshot">→</button>
     </div>
     <div class="track" tabindex="0">
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img class="gif" src="demo.gif" alt="Animated demo of tct: navigating a board, moving cards, editing a card with a markdown description, reading a long description full screen" width="1200" height="700" loading="eager"></div><figcaption><b>Demo</b> Navigating a board, moving cards, editing a card with a markdown description, reading a runbook in focus mode.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-board.webp" width="1200" height="700" loading="lazy" alt="Board view with four lists: Backlog, Doing, Review and Done, cards with colored labels, due date and checklist progress"></div><figcaption><b>Board view</b> Lists as columns, labels, due dates and checklist progress at a glance. <kbd>Shift</kbd>+arrows move cards.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail.webp" width="1200" height="700" loading="lazy" alt="Card detail view showing a markdown description with a warning alert, goals list, checklist, labels and due date"></div><figcaption><b>Card detail</b> Description, checklist, labels and due date in one view. Alerts like <code>[!warning]</code> get their own color.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-scrolled.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a schedule table and a matrix table with row and column labels"></div><figcaption><b>Tables &amp; matrices</b> Pipe tables are aligned and drawn with box lines. An empty top-left cell makes a <em>matrix</em> with labels on both axes.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-end.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a code block, a tip alert and two footnote definitions"></div><figcaption><b>Code, alerts &amp; footnotes</b> Fenced code, multiline alerts and footnotes (<kbd>Ctrl</kbd>+<kbd>N</kbd> inserts one) in the read view.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-editor.webp" width="1200" height="700" loading="lazy" alt="Markdown description editor with tables, a code block and footnotes"></div><figcaption><b>Markdown editor</b> Tables reformat as you type, lists continue themselves, <kbd>Tab</kbd> walks cells, and every operation is one undo step.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus.webp" width="1200" height="700" loading="lazy" alt="Focus view: a runbook description full screen in a centered column, its outline of headings pinned on the left with the current heading highlighted"></div><figcaption><b>Focus mode</b> <kbd>z</kbd> reads a description full screen. <kbd>PgUp</kbd>/<kbd>PgDn</kbd> jump between headings; the outline shows where you are.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus-editor.webp" width="1200" height="700" loading="lazy" alt="Focus editor: the runbook's markdown source full screen with the cursor in it, the outline on the left and dimmed lines above the view"></div><figcaption><b>Full-screen editor</b> <kbd>e</kbd> edits right where you were reading, with the same keys. Lines just beyond the view stay visible, dimmed.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-search.webp" width="1200" height="700" loading="lazy" alt="Board filtered by the search term login, showing a single matching card"></div><figcaption><b>Search</b> <kbd>/</kbd> hides every card that does not match; navigation skips the rest.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-filter.webp" width="1200" height="700" loading="lazy" alt="Label filter dialog listing the labels feature, bug and docs"></div><figcaption><b>Label filters</b> <kbd>f</kbd> filters by one or more labels; <kbd>F</kbd> clears everything.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-pdf-dialog.webp" width="1200" height="700" loading="lazy" alt="PDF export dialog with a path input and a folder listing"></div><figcaption><b>PDF export</b> <kbd>p</kbd> (mono) or <kbd>P</kbd> (color) opens a save dialog; type a path or browse with <kbd>Tab</kbd>.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-selector.webp" width="1200" height="700" loading="lazy" alt="Board selector listing three boards, each in its own accent color"></div><figcaption><b>Accent colors</b> Every board has its own accent, so you always know where you are. <kbd>c</kbd> cycles, <kbd>C</kbd> picks.</figcaption></figure>
-      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-help.webp" width="1200" height="700" loading="lazy" alt="Contextual help overlay listing all board view key bindings by section"></div><figcaption><b>Built-in help</b> <kbd>?</kbd> lists every key that works right now, generated from the same table that handles input.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img class="gif" src="demo.gif" alt="Animated demo of tct: navigating a board, moving cards, editing a card with a markdown description, reading a long description full screen" width="1200" height="700" loading="eager"></div><figcaption><b>Demo</b> Navigating a board, moving cards, writing a description and reading it full screen.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-board.webp" width="1200" height="700" loading="lazy" alt="Board view with four lists: Backlog, Doing, Review and Done, cards with colored labels, due date and checklist progress"></div><figcaption><b>Board view</b> Lists as columns, with labels, due dates and checklist progress at a glance.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail.webp" width="1200" height="700" loading="lazy" alt="Card detail view showing a markdown description with a warning alert, goals list, checklist, labels and due date"></div><figcaption><b>Card detail</b> Description, checklist, labels and due date in one view. Notes and warnings stand out in color.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-scrolled.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a schedule table and a matrix table with row and column labels"></div><figcaption><b>Tables &amp; matrices</b> Tables line up by themselves, and a matrix carries labels on both axes.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-detail-end.webp" width="1200" height="700" loading="lazy" alt="Card detail scrolled to a code block, a tip alert and two footnote definitions"></div><figcaption><b>Code, alerts &amp; footnotes</b> Code, highlighted notes and footnotes, right in the terminal.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-editor.webp" width="1200" height="700" loading="lazy" alt="Markdown description editor with tables, a code block and footnotes"></div><figcaption><b>Markdown editor</b> Tables tidy themselves as you type, lists continue on their own, and undo takes back whole steps.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus.webp" width="1200" height="700" loading="lazy" alt="Focus view: a runbook description full screen in a centered column, its outline of headings pinned on the left with the current heading highlighted"></div><figcaption><b>Focus mode</b> A long description full screen, with an outline that shows where you are.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus-editor.webp" width="1200" height="700" loading="lazy" alt="Focus editor: the runbook's markdown source full screen with the cursor in it, the outline on the left"></div><figcaption><b>Full-screen editor</b> Edit right where you were reading.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-search.webp" width="1200" height="700" loading="lazy" alt="Board filtered by the search term login, showing a single matching card"></div><figcaption><b>Search</b> Everything that doesn't match disappears.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-filter.webp" width="1200" height="700" loading="lazy" alt="Label filter dialog listing the labels feature, bug and docs"></div><figcaption><b>Label filters</b> Narrow the board down to one or more labels.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-pdf-dialog.webp" width="1200" height="700" loading="lazy" alt="PDF export dialog with a path input and a folder listing"></div><figcaption><b>PDF export</b> Save a card as a PDF, in black and gray or in color.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-selector.webp" width="1200" height="700" loading="lazy" alt="Board selector listing three boards, each in its own accent color"></div><figcaption><b>Accent colors</b> Every board has its own color, so you always know where you are.</figcaption></figure>
+      <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-help.webp" width="1200" height="700" loading="lazy" alt="Contextual help overlay listing all board view key bindings by section"></div><figcaption><b>Built-in help</b> Always shows the keys that work right now.</figcaption></figure>
     </div>
   </div>
 </div></header>
@@ -82,7 +83,7 @@ cargo install --path .</pre></div>
   <div class="split">
     <div>
       <h3>Your first board</h3>
-      <p>Just run <code>tct</code>: your boards live in <code>~/.tct/</code>. Optionally, run <code>tct init</code> in a project (for example a git repo) to keep its boards next to your code in <code>./.tct/</code>, like <code>git init</code>.</p>
+      <p>Just run <code>tct</code>. To keep a project's boards next to its code, run <code>tct init</code> there first, like <code>git init</code>.</p>
     </div>
     <div class="window"><pre><span class="p">$</span> tct              <span class="c"># open the board selector</span>
 <span class="p">$</span> tct --board sprint  <span class="c"># jump straight into a board</span>
@@ -108,11 +109,11 @@ cargo install --path .</pre></div>
     <h3 class="gh">Write</h3>
     <p class="gd">Everything a task needs, nothing it doesn't.</p>
     <div class="grid g3">
-      <div class="card" style="--h:280"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.3L16.2 4.7a2.1 2.1 0 0 1 3 3L8.3 18.8z"/><path d="M14.5 6.5l3 3"/></svg></span>Markdown descriptions</h3><p>Live highlighting, regex find &amp; replace, auto-continued lists and undo/redo. It remembers where you left off.</p></div>
+      <div class="card" style="--h:280"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.3L16.2 4.7a2.1 2.1 0 0 1 3 3L8.3 18.8z"/><path d="M14.5 6.5l3 3"/></svg></span>Markdown descriptions</h3><p>Live highlighting, find &amp; replace, lists that continue themselves, and undo. It remembers where you left off.</p></div>
       <div class="card" style="--h:120"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 10h7M8.5 14h4.5"/></svg></span>Focus mode</h3><p>Read and write long descriptions <a href="#focus">full screen</a>, with an outline of the headings and jumps between them.</p></div>
-      <div class="card" style="--h:55"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 4.5v15"/></svg></span>Tables &amp; footnotes</h3><p>Tables realign as you type, matrices label both axes, and footnotes and alerts work in the terminal and in the PDF.</p></div>
-      <div class="card" style="--h:145"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l1.8 1.8L9 4.8M3.5 15l1.8 1.8L9 13.3M13 7h8M13 15.5h8"/></svg></span>Checklists</h3><p>Progress shows on the card, e.g. <code>[2/3]</code>. Copy a checklist as Markdown.</p></div>
-      <div class="card" style="--h:0"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span>PDF export</h3><p>Turn a card into a PDF/A. Sections stay together across pages and footnotes sit at the bottom of the page.</p></div>
+      <div class="card" style="--h:55"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 4.5v15"/></svg></span>Tables &amp; footnotes</h3><p>Tables line up as you type, matrices carry labels on both axes, and footnotes and alerts work on screen and on paper.</p></div>
+      <div class="card" style="--h:145"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l1.8 1.8L9 4.8M3.5 15l1.8 1.8L9 13.3M13 7h8M13 15.5h8"/></svg></span>Checklists</h3><p>Progress shows right on the card. Copy a checklist into a note or a chat.</p></div>
+      <div class="card" style="--h:0"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span>PDF export</h3><p>Turn a card into a PDF/A that prints well. Sections stay together and footnotes sit at the bottom of the page.</p></div>
       <div class="card" style="--h:235"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg></span>Built-in help</h3><p>Shows exactly the keys that work on the current screen.</p></div>
     </div>
   </div>
@@ -120,43 +121,42 @@ cargo install --path .</pre></div>
     <h3 class="gh">Own your data</h3>
     <p class="gd">Plain files you control, no service in between.</p>
     <div class="grid g3">
-      <div class="card" style="--h:190"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>Plain files</h3><p>One readable JSON file per card. Diff them, grep them, edit them with any tool.</p></div>
-      <div class="card" style="--h:160"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>Git or any sync</h3><p>Commit <code>.tct/</code> with <code>tct commit</code> or on quit, or use Dropbox or Syncthing. Different cards never conflict, and the board updates live when files change.</p></div>
-      <div class="card" style="--h:255"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>Runs anywhere</h3><p>One binary for macOS, Linux and Windows, with no server or account. Colors adapt to any terminal, down to the bare Linux console.</p></div>
+      <div class="card" style="--h:190"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>Plain files</h3><p>One readable JSON file per card. Compare them, search them, edit them with any tool.</p></div>
+      <div class="card" style="--h:160"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>Git or any sync</h3><p>Keep boards in git, or sync them with Dropbox or Syncthing. Different cards never conflict, and the board updates live when files change.</p></div>
+      <div class="card" style="--h:255"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>Runs anywhere</h3><p>One program for macOS, Linux and Windows, with no server or account. It looks right in any terminal, down to the bare Linux console.</p></div>
     </div>
   </div>
   <div class="group" style="--h:320">
     <h3 class="gh">One tool, three ways to work</h3>
     <div class="grid g3">
       <div class="card" style="--h:200"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><path d="M12 19h8"/></svg></span>Solo developers</h3><p>Keep your tasks in the terminal where you already work. No browser tab, no account, no context switch.</p></div>
-      <div class="card" style="--h:265"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14a4 4 0 0 1 3.5 4v2"/></svg></span>Teams in a repo</h3><p>Commit <code>.tct/</code> and everyone who pulls sees the same board. Cards live in separate files, so merges stay boring.</p></div>
-      <div class="card" style="--h:320"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9 13.5v1.5M15 13.5v1.5"/></svg></span>Scripts &amp; AI agents</h3><p>A complete CLI and a user guide embedded in the binary: <code>tct --help user-guide</code>.</p></div>
+      <div class="card" style="--h:265"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14a4 4 0 0 1 3.5 4v2"/></svg></span>Teams in a repo</h3><p>Keep the board in your repository and everyone who pulls sees the same board. Cards live in separate files, so merges stay boring.</p></div>
+      <div class="card" style="--h:320"><h3><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9 13.5v1.5M15 13.5v1.5"/></svg></span>Scripts &amp; AI agents</h3><p>Everything the board can do also works from the command line, with the user guide built in.</p></div>
     </div>
   </div>
 </div></section>
 
 <section id="focus" style="--h:120"><div class="wrap">
   <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 10h7M8.5 14h4.5"/></svg></span><div><p class="eyebrow">Focus mode</p><h2>Long descriptions, full screen.</h2></div></div>
-  <p class="lead">Press <kbd>z</kbd> on a card and its description fills the terminal: no board, no frame, just the text in a centered column. Made for runbooks, specs and notes that outgrow the card popup.</p>
+  <p class="lead">Open a card full screen and its description fills the terminal, distraction-free: no board, no frame, just the text in a centered column. Made for runbooks, specs and notes that outgrow the card.</p>
   <div class="shots">
     <div class="seg" role="tablist" aria-label="Focus view or focus editor"><button type="button" role="tab" aria-selected="true" data-shot="shot-focus" data-alt="Focus view: a runbook full screen with its outline pinned on the left">Reading</button>
-    <button type="button" role="tab" aria-selected="false" data-shot="shot-focus-editor" data-alt="Focus editor: the runbook's markdown source full screen, the outline on the left, dimmed lines above the view">Writing</button></div>
+    <button type="button" role="tab" aria-selected="false" data-shot="shot-focus-editor" data-alt="Focus editor: the runbook's markdown source full screen, the outline on the left">Writing</button></div>
     <figure><div class="window"><div class="bar"><i></i><i></i><i></i><b>tct</b></div><img src="img/shot-focus.webp" width="1200" height="700" loading="lazy" alt="Focus view: a runbook full screen with its outline pinned on the left"></div></figure>
   </div>
   <div class="group">
-    <div class="grid g4">
-      <div class="card" style="--h:120"><h3>Outline</h3><p>The headings, indented by level, the current one highlighted. Pin it beside the text with <kbd>t</kbd>, or open it with <kbd>Ctrl</kbd>+<kbd>O</kbd> to navigate.</p></div>
-      <div class="card" style="--h:120"><h3>Heading jumps</h3><p><kbd>PgUp</kbd> / <kbd>PgDn</kbd> go from heading to heading, in the view and in the editor; <kbd>[</kbd> / <kbd>]</kbd> in the view, too.</p></div>
-      <div class="card" style="--h:120"><h3>Read, then write</h3><p><kbd>e</kbd> edits where you are reading, with the same editor and keys. <kbd>E</kbd> makes full screen the board's way to edit.</p></div>
-      <div class="card" style="--h:120"><h3>Never lose your place</h3><p>The lines just above and below the view stay visible, dimmed, and a scroll bar shows where you are.</p></div>
+    <div class="grid g3">
+      <div class="card" style="--h:120"><h3>Outline</h3><p>The headings beside the text, the current one highlighted. Keep it pinned, or call it up to find your way.</p></div>
+      <div class="card" style="--h:120"><h3>Heading jumps</h3><p>Page from heading to heading, while reading and while writing.</p></div>
+      <div class="card" style="--h:120"><h3>Read, then write</h3><p>Start editing right where you are reading. Or make full screen the board's way to edit.</p></div>
     </div>
   </div>
-  <p class="lead note">All keys in the <a href="guide/#focus-mode">user guide</a>.</p>
+  <p class="lead note">More in the <a href="guide/#focus-mode">user guide</a>.</p>
 </div></section>
 
 <section id="pdf" style="--h:0"><div class="wrap">
   <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span><div><p class="eyebrow">PDF export</p><h2>From card to paper.</h2></div></div>
-  <p class="lead">Press <kbd>p</kbd> for a black-and-gray PDF/A made for monochrome printers, or <kbd>P</kbd> for color. Fonts are embedded, so it looks the same everywhere. Headings, lists, tables, code, footnotes and alerts are laid out with sensible page breaks. The language is detected from the card.</p>
+  <p class="lead">Turn a card into a PDF/A, in black and gray for the office printer or in color. It looks the same everywhere, breaks pages where it makes sense and speaks the card's language.</p>
   <div class="compare" id="compare">
     <div class="pair">
       <div><div class="seg" role="tablist" aria-label="Which part of the card"><button type="button" role="tab" aria-selected="true" data-term="shot-detail" data-pdf="1">Top of the card</button>
@@ -173,7 +173,7 @@ cargo install --path .</pre></div>
 
 <section id="agents" style="--h:320"><div class="wrap">
   <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/></svg></span><div><p class="eyebrow">Also for agents</p><h2>Works for AI agents, too.</h2></div></div>
-  <p class="lead">Because boards are plain files and everything is scriptable, an AI agent can share a board with you: you use the TUI, the agent uses the CLI, and tct reloads from disk when files change so its changes show up on your screen. Nothing to host, nothing to configure.</p>
+  <p class="lead">An AI agent can share a board with you: you work on the board, the agent works from the command line, and its changes show up on your screen as it makes them. Nothing to host, nothing to configure.</p>
   <div class="split">
     <div class="window"><pre><span class="c"># read the task</span>
 <span class="p">$</span> tct cards <span class="s">"Sprint"</span> --show <span class="s">"caching"</span>
@@ -185,12 +185,8 @@ cargo install --path .</pre></div>
 <span class="c"># record it in git (only .tct/ is committed)</span>
 <span class="p">$</span> tct commit</pre></div>
     <div>
-      <p>The binary documents itself (<code>tct --help user-guide --section …</code>), and errors go to stderr with exit status 1. Every card keeps a change history, and output is sanitized so a hostile card title can't inject escape sequences.</p>
-      <p>Tell your agent about it in <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
-      <div class="window copy"><pre>Track work on the tct board in <span class="s">`.tct/`</span> (see
-<span class="s">`tct --help user-guide --section "Humans and AI agents"`</span>).
-Read your card with <span class="s">`tct cards &lt;board&gt; --show &lt;card&gt;`</span>, tick checklist
-items as you go, run <span class="s">`tct commit`</span> when you finish.</pre></div>
+      <p>tct explains itself, so an agent learns it on its own. Every change lands in the card's history, so you can always see what the agent did.</p>
+      <p>Point your agent at the board with one line in its instructions; the user guide has the wording.</p>
       <p class="lead note">More in the <a href="guide/#humans-and-ai-agents">user guide</a>.</p>
     </div>
   </div>
@@ -198,10 +194,10 @@ items as you go, run <span class="s">`tct commit`</span> when you finish.</pre><
 
 <section id="faq" style="--h:235"><div class="wrap">
   <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4z"/></svg></span><div><p class="eyebrow">FAQ</p><h2>Good to know.</h2></div></div>
-  <details><summary>Do I need git?</summary><p>No. Git is optional and strictly opt-in; tct never commits in the background. Any file sync works.</p></details>
+  <details><summary>Do I need git?</summary><p>No. Git is optional, and tct never commits on its own. Any file sync works.</p></details>
   <details><summary>Does tct talk to the network?</summary><p>No. There is no server, telemetry or account. The optional browser version is something you host yourself.</p></details>
-  <details><summary>What if two people edit the same card?</summary><p>Writes are atomic and each card is its own file, so unrelated edits never clash. Concurrent edits to the <em>same</em> card are resolved by your sync tool as for any file.</p></details>
-  <details><summary>Can I add or edit the files by hand?</summary><p>Yes, they are plain JSON. But tct keeps list membership, order and history consistent for you, and an invalid file makes loading fail. The command line is the better tool for changes from scripts.</p></details>
+  <details><summary>What if two people edit the same card?</summary><p>Each card is its own file, so edits to different cards never clash. Edits to the <em>same</em> card are resolved by your sync tool, as for any file.</p></details>
+  <details><summary>Can I add or edit the files by hand?</summary><p>Yes, they are plain JSON. tct keeps order and history consistent for you, though, so the command line is the better tool for changes from scripts.</p></details>
 </div></section>
 
 </main>

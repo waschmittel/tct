@@ -65,7 +65,7 @@ tct          # board selector: press n for a new board, ? for help
 - Inline markdown description editor with syntax highlighting and word-wrap (80 chars)
 - Markdown syntax highlighting (code blocks, headings, bold/italic/bold-italic, inline code, lists)
 - Unified card detail view — description, checklist, labels, due date in one scrollable view
-- Focus mode — read (`z`) and edit (`e` there, or always with `E`) a description full screen, with an outline of its headings, PgUp/PgDn heading jumps and dimmed lines beyond the view; see [Focus Mode](docs/user-guide.md#focus-mode)
+- Focus mode — read (`z`) and edit (`e` there, or always with `E`) a description full screen, with an outline of its headings and PgUp/PgDn heading jumps; see [Focus Mode](docs/user-guide.md#focus-mode)
 - Checklist CRUD — add, edit, toggle, delete, reorder items
 - Board-level global labels with auto-generated pastel colors
 - Due dates with overdueness display in both card list and detail view
