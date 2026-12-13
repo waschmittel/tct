@@ -20,8 +20,8 @@
   <a class="brand" href="#top"><img src="icon.svg" alt="" width="26" height="26"><span>tct<span>_</span></span></a>
   <a class="l" href="#install" style="--h:190" aria-label="Install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 19h16"/></svg><span>Install</span></a>
   <a class="l" href="#features" style="--h:265" aria-label="Features"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Features</span></a>
-  <a class="l" href="#agents" style="--h:320" aria-label="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/></svg><span>Agents</span></a>
   <a class="l" href="#pdf" style="--h:0" aria-label="PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span>PDF</span></a>
+  <a class="l" href="#agents" style="--h:320" aria-label="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/></svg><span>Agents</span></a>
   <a class="l" href="#faq" style="--h:235" aria-label="FAQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4z"/></svg><span>FAQ</span></a>
   <a class="l strong" href="guide/">User guide</a>
 </div></nav>
@@ -154,6 +154,23 @@ cargo install --path .</pre></div>
   <p class="lead note">All keys in the <a href="guide/#focus-mode">user guide</a>.</p>
 </div></section>
 
+<section id="pdf" style="--h:0"><div class="wrap">
+  <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span><div><p class="eyebrow">PDF export</p><h2>From card to paper.</h2></div></div>
+  <p class="lead">Press <kbd>p</kbd> for a black-and-gray PDF/A made for monochrome printers, or <kbd>P</kbd> for color. Fonts are embedded, so it looks the same everywhere. Headings, lists, tables, code, footnotes and alerts are laid out with sensible page breaks. The language is detected from the card.</p>
+  <div class="compare" id="compare">
+    <div class="pair">
+      <div><div class="seg" role="tablist" aria-label="Which part of the card"><button type="button" role="tab" aria-selected="true" data-term="shot-detail" data-pdf="1">Top of the card</button>
+      <button type="button" role="tab" aria-selected="false" data-term="shot-detail-scrolled" data-pdf="1">Tables &amp; matrix</button>
+      <button type="button" role="tab" aria-selected="false" data-term="shot-detail-end" data-pdf="2">Code &amp; alerts</button></div>
+      <figure><div class="window"><img id="cmp-term" src="img/shot-detail.webp" width="1200" height="700" alt="The card in tct's detail view"></div><figcaption>In the terminal</figcaption></figure></div>
+      <div><div class="seg" role="tablist" aria-label="PDF style"><button type="button" role="tab" aria-selected="true" data-style="mono">Monochrome</button>
+      <button type="button" role="tab" aria-selected="false" data-style="color">Color</button></div>
+      <figure><a id="cmp-pdf-link" href="export/showcase-mono.pdf"><img id="cmp-pdf" class="paper" src="img/pdf-mono-1.webp" width="827" height="1170" alt="The same card as a PDF page"></a><figcaption>As a PDF (<a id="cmp-pdf-link2" href="export/showcase-mono.pdf">open</a>)</figcaption></figure></div>
+    </div>
+  </div>
+  <p class="lead note">More samples: <a href="export/color/15-alerts.pdf">alerts</a> · <a href="export/16-footnotes.pdf">footnotes</a> · <a href="export/14-matrix.pdf">matrix tables</a> · <a href="export/00-showcase.pdf">kitchen-sink showcase</a></p>
+</div></section>
+
 <section id="agents" style="--h:320"><div class="wrap">
   <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4M17 18h4"/></svg></span><div><p class="eyebrow">Also for agents</p><h2>Works for AI agents, too.</h2></div></div>
   <p class="lead">Because boards are plain files and everything is scriptable, an AI agent can share a board with you: you use the TUI, the agent uses the CLI, and tct reloads from disk when files change so its changes show up on your screen. Nothing to host, nothing to configure.</p>
@@ -177,23 +194,6 @@ items as you go, run <span class="s">`tct commit`</span> when you finish.</pre><
       <p class="lead note">More in the <a href="guide/#humans-and-ai-agents">user guide</a>.</p>
     </div>
   </div>
-</div></section>
-
-<section id="pdf" style="--h:0"><div class="wrap">
-  <div class="head"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span><div><p class="eyebrow">PDF export</p><h2>From card to paper.</h2></div></div>
-  <p class="lead">Press <kbd>p</kbd> for a black-and-gray PDF/A made for monochrome printers, or <kbd>P</kbd> for color. Fonts are embedded, so it looks the same everywhere. Headings, lists, tables, code, footnotes and alerts are laid out with sensible page breaks. The language is detected from the card.</p>
-  <div class="compare" id="compare">
-    <div class="pair">
-      <div><div class="seg" role="tablist" aria-label="Which part of the card"><button type="button" role="tab" aria-selected="true" data-term="shot-detail" data-pdf="1">Top of the card</button>
-      <button type="button" role="tab" aria-selected="false" data-term="shot-detail-scrolled" data-pdf="1">Tables &amp; matrix</button>
-      <button type="button" role="tab" aria-selected="false" data-term="shot-detail-end" data-pdf="2">Code &amp; alerts</button></div>
-      <figure><div class="window"><img id="cmp-term" src="img/shot-detail.webp" width="1200" height="700" alt="The card in tct's detail view"></div><figcaption>In the terminal</figcaption></figure></div>
-      <div><div class="seg" role="tablist" aria-label="PDF style"><button type="button" role="tab" aria-selected="true" data-style="mono">Monochrome</button>
-      <button type="button" role="tab" aria-selected="false" data-style="color">Color</button></div>
-      <figure><a id="cmp-pdf-link" href="export/showcase-mono.pdf"><img id="cmp-pdf" class="paper" src="img/pdf-mono-1.webp" width="827" height="1170" alt="The same card as a PDF page"></a><figcaption>As a PDF (<a id="cmp-pdf-link2" href="export/showcase-mono.pdf">open</a>)</figcaption></figure></div>
-    </div>
-  </div>
-  <p class="lead note">More samples: <a href="export/color/15-alerts.pdf">alerts</a> · <a href="export/16-footnotes.pdf">footnotes</a> · <a href="export/14-matrix.pdf">matrix tables</a> · <a href="export/00-showcase.pdf">kitchen-sink showcase</a></p>
 </div></section>
 
 <section id="faq" style="--h:235"><div class="wrap">
