@@ -16,6 +16,7 @@ use crossterm::event::KeyEvent;
 use crate::app::LoadedBoard;
 use crate::command::Command;
 use crate::dialog::Dialog;
+use line_input::LineInput;
 
 pub mod alert_edit;
 pub mod date_picker;
@@ -94,8 +95,14 @@ pub trait InsertHandler {
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> InsertOutcome;
 
     /// Process a paste event (bracketed paste). A paste only ever edits the
-    /// buffer, so the handler stays open; single-line inputs ignore it.
-    fn handle_paste(&mut self, _text: &str) {}
+    /// buffer, so the handler stays open. Default: into the
+    /// [`line_input_mut`](Self::line_input_mut) as one line, so a line
+    /// editor cannot forget it; handlers without one ignore it.
+    fn handle_paste(&mut self, text: &str) {
+        if let Some(input) = self.line_input_mut() {
+            input.paste(text);
+        }
+    }
 
     /// The dispatcher's word that the command of the last `Save` landed. A
     /// handler tracking unsaved changes moves its baseline only here, so a
@@ -110,16 +117,25 @@ pub trait InsertHandler {
         ""
     }
 
-    /// Read access to the single-line buffer when present. Returns
-    /// `None` for handlers that don't use a line buffer (markdown
-    /// editor, date picker).
-    fn line_buffer(&self) -> Option<&str> {
+    /// The single-line input, when the handler is a line editor. `None` for
+    /// handlers that don't use one (markdown editor, date picker).
+    fn line_input(&self) -> Option<&LineInput> {
         None
     }
 
-    /// Read access to the single-line cursor position (byte offset).
-    fn line_cursor(&self) -> Option<usize> {
+    /// Mutable access to [`line_input`](Self::line_input) (paste goes there).
+    fn line_input_mut(&mut self) -> Option<&mut LineInput> {
         None
+    }
+
+    /// The single-line buffer, when present.
+    fn line_buffer(&self) -> Option<&str> {
+        self.line_input().map(|input| input.buffer.as_str())
+    }
+
+    /// The single-line cursor position (byte offset), when present.
+    fn line_cursor(&self) -> Option<usize> {
+        self.line_input().map(|input| input.cursor)
     }
 
     /// Down-cast support: the UI and tests read handler-specific state.

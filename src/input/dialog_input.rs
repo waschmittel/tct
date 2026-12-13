@@ -26,6 +26,13 @@ use crate::model::board::NewCardPosition;
 use crate::model::id::CardId;
 use crate::model::label::LabelColor;
 
+/// A paste only edits the dialog's input: no outcome to interpret.
+pub fn handle_paste(app: &mut App, text: &str) {
+    if let Some(dialog) = app.dialog.as_mut() {
+        dialog.handle_paste(text);
+    }
+}
+
 pub fn handle(app: &mut App, key: KeyEvent) -> anyhow::Result<()> {
     // Move the dialog out so it can be borrowed mutably alongside the board.
     let Some(mut dialog) = app.dialog.take() else {

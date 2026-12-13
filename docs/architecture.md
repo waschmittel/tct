@@ -152,7 +152,8 @@ handler. `Insert` and `Dialog` are parameterless — the live handler is a
 `Box<dyn InsertHandler>` / `Box<dyn Dialog>` on `App` (ADR-0003). Other modes
 dispatch through per-mode keymap tables (ADR-0005). Description editing supports
 intra-app clipboard fallback, bracketed paste, and non-destructive shortcut
-help (ADR-0011).
+help (ADR-0011). Line inputs take a bracketed paste as one line, never as a
+confirm (ADR-0036).
 
 Failures: handlers return `anyhow::Result` and use `?`; `input::handle_input` /
 `handle_paste` decide in one place (`settle`, `input/failure/`) that a

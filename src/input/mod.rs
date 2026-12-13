@@ -84,9 +84,15 @@ pub fn handle_paste(app: &mut App, text: String) -> anyhow::Result<()> {
     }
     let result = match &app.mode {
         AppMode::Insert => insert::handle_paste(app, &text),
+        AppMode::Dialog => {
+            dialog_input::handle_paste(app, &text);
+            Ok(())
+        }
         AppMode::Command => {
-            // The search query is a single line.
-            app.search_query.push_str(&text.replace(['\r', '\n'], " "));
+            // The search query is a single line, typed at its end.
+            let column = crate::tabs::columns(&app.search_query);
+            let text = crate::insert::line_input::single_line(&text, column);
+            app.search_query.push_str(&text);
             Ok(())
         }
         _ => Ok(()),
@@ -95,6 +101,9 @@ pub fn handle_paste(app: &mut App, text: String) -> anyhow::Result<()> {
     app.enforce_mode_invariants();
     result
 }
+
+#[cfg(test)]
+mod paste_tests;
 
 #[cfg(test)]
 mod tests {

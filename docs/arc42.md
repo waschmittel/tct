@@ -628,7 +628,7 @@ board switches.
 Clipboard access across terminal sessions follows a resilient multi-tier fallback architecture:
 1. **Application Fallback Buffer:** `app::INTERNAL_CLIPBOARD` maintains a thread-safe `Mutex<Option<String>>` storing the most recently copied or cut text. Any internal copy or cut updates this buffer immediately.
 2. **System Clipboard Synchronization:** Operations attempt to synchronize with the OS desktop clipboard via `arboard` (and terminal OSC 52 escape sequences where supported). If the system clipboard is unavailable (headless Linux, remote SSH, Docker, sandboxes), paste gracefully and transparently retrieves from the internal buffer.
-3. **Bracketed Paste Handling:** Terminal emulators wrapping external multi-line pastes in bracketed escape sequences emit `CrosstermEvent::Paste(text)`. The event loop maps this to `AppEvent::Paste` and routes it through `input::handle_paste` to the active `InsertHandler` (e.g. `MarkdownEditor`) or command search query, avoiding dropped pastes and bypassing single-keystroke interpretation (ADR-0011).
+3. **Bracketed Paste Handling:** Terminal emulators wrapping external multi-line pastes in bracketed escape sequences emit `CrosstermEvent::Paste(text)`. The event loop maps this to `AppEvent::Paste` and routes it through `input::handle_paste` to the active `InsertHandler`, `Dialog` or command search query, avoiding dropped pastes and bypassing single-keystroke interpretation (ADR-0011). The description editor inserts it as typed text; line inputs (line editors by default via `InsertHandler::line_input_mut`, the export dialog's path, the search query) insert it as one line — line breaks become spaces, tabs expand, control characters drop — and never confirm (ADR-0036).
 
 ### 8.10 Description Editor Shortcut Discoverability
 
@@ -687,6 +687,7 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0033](adr/0033-effects-report-their-outcome.md) | Dialog outcomes say what to do: effects report their own toast, listings are re-read after the effect, a dialog holding typed input stays after a failure, nothing is staged |
 | [0034](adr/0034-text-units.md) | Bytes, char columns and display columns are distinct types; they convert only in `text_units`, the textarea is reached through its typed wrapper; display width is per grapheme cluster as ratatui draws, and the caret never stops inside a cluster |
 | [0035](adr/0035-browser-export-failures.md) | The browser export reports failures through the failure policy; the page delivers a transfer only from `%PDF-` to `%%EOF`, so a cut one is never downloaded |
+| [0036](adr/0036-paste-into-a-line-input-is-one-line.md) | A bracketed paste into a line input (title, name, checklist item, export path, search) is inserted as one line and never confirms; line editors take it by default via `line_input_mut` |
 
 Foundational decisions not captured as ADRs:
 

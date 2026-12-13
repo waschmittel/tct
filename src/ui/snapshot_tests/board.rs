@@ -91,6 +91,23 @@ fn snapshot_title_edit_scrolls_wide_chars() {
     });
 }
 
+/// A multi-line paste with a tab lands at the caret as one line.
+#[test]
+fn snapshot_title_edit_after_paste() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        press(&mut app, KeyCode::Char('t'));
+        press(&mut app, KeyCode::Home);
+        crate::input::handle_paste(&mut app, "Urgent:\r\n\tdo\tnow\n".into()).unwrap();
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(app.mode, AppMode::Insert);
+        let (screen, before_caret) = render_with_caret(&app, 1);
+        assert_eq!(before_caret, " ");
+        insta::assert_snapshot!(screen);
+    });
+}
+
 #[test]
 fn snapshot_status_toast() {
     with_temp_dir(|| {

@@ -24,11 +24,11 @@ use crate::model::label::LabelColor;
 /// its `input: LineInput` field.
 macro_rules! line_input_accessors {
     () => {
-        fn line_buffer(&self) -> Option<&str> {
-            Some(&self.input.buffer)
+        fn line_input(&self) -> Option<&LineInput> {
+            Some(&self.input)
         }
-        fn line_cursor(&self) -> Option<usize> {
-            Some(self.input.cursor)
+        fn line_input_mut(&mut self) -> Option<&mut LineInput> {
+            Some(&mut self.input)
         }
         fn as_any(&self) -> &dyn std::any::Any {
             self

@@ -313,6 +313,12 @@ impl Dialog for ExportPdf {
         DialogOutcome::stay()
     }
 
+    fn handle_paste(&mut self, text: &str) {
+        self.notice = None;
+        self.input.paste(text);
+        self.refresh();
+    }
+
     fn help(&self) -> Option<DialogHelp> {
         Some(DialogHelp {
             title: " Help — Export PDF ",

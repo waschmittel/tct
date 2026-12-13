@@ -241,6 +241,10 @@ pub trait Dialog {
     /// the currently selected card id at confirm time).
     fn handle_key(&mut self, key: KeyEvent, board: Option<&LoadedBoard>) -> DialogOutcome;
 
+    /// Process a paste event (bracketed paste). A paste only ever edits what
+    /// the dialog holds, so it stays open. Default: ignored (no text input).
+    fn handle_paste(&mut self, _text: &str) {}
+
     /// Background layer this dialog overlays. Default: `Auto`.
     fn background(&self) -> DialogBackground {
         DialogBackground::Auto

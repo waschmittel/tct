@@ -271,3 +271,18 @@ fn card_detail_shows_date_stamps_in_accent_color() {
         assert_eq!(buf[(x, y)].fg, app.accent_color());
     });
 }
+
+/// A pasted multi-line text becomes one checklist item line, not several
+/// confirms.
+#[test]
+fn snapshot_checklist_item_after_paste() {
+    with_temp_dir(|| {
+        let id = seed_demo_board();
+        let mut app = App::new(Some(id)).unwrap();
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('a'));
+        crate::input::handle_paste(&mut app, "Write\n  release notes\n".into()).unwrap();
+        assert_eq!(app.mode, AppMode::Insert);
+        insta::assert_snapshot!(render_to_string(&app));
+    });
+}
