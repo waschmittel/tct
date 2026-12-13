@@ -17,17 +17,19 @@ One binary, no server, no account — boards sync through **git**, Dropbox or wh
 - **Plain files** — every board and card is a readable JSON file. Diff it, grep it, commit it.
 - **Sync-friendly** — one file per card, so edits to different cards never clash, and the board reloads when files change. Works with git, Dropbox, Syncthing or any file sync.
 - **Keyboard-first** — every action is a keystroke away, and `?` always shows the keys that work right now.
+- **Safe to share** — open a board from someone else's repository without worry: its files can't reach outside the board or garble your terminal.
 - **Two interfaces, one board** — a TUI for people, a CLI for scripts and AI agents.
 - **Zero infrastructure** — one binary for macOS, Linux and Windows. No database, no server, no account.
 
 ## Features
 
-- **Boards, lists and cards** with labels, due dates, checklists, search and label filters; every board in its own accent color. Archive and restore instead of delete, with a change history per card.
+- **Boards, lists and cards** with labels (rename or merge them in one go), due dates, checklists, search and label filters; every board in its own accent color. Archive and restore instead of delete, with a change history per card.
 - **Markdown descriptions** with live highlighting, find & replace, lists that continue themselves, tables that realign as you type, matrices, footnotes and alerts.
 - **Focus mode** — read and write a long description full screen, with an outline of its headings and jumps between them.
-- **PDF export** — a card as a PDF/A, in black and gray for monochrome printers or in color, with sensible page breaks ([examples](docs/export-examples/)).
-- **Git integration** — `tct commit` records `.tct/` (and only it) with a message naming what changed; optionally on quit.
-- **Runs anywhere** — looks right in any terminal down to the bare Linux console, or in the browser as a [self-hosted PWA](docs/docker/README.md).
+- **PDF export** — a card as a PDF/A, in black and gray for monochrome printers or in color, with sensible page breaks and quotes and dashes set for the card's language ([examples](docs/export-examples/)).
+- **Git integration** — `tct commit` records `.tct/` (and only it) and writes the message for you, naming what changed; optionally on quit.
+- **Runs anywhere** — looks right in any terminal down to the bare Linux console, with emoji, flags and wide characters lined up.
+- **In your browser** — [host it yourself](docs/docker/README.md) and reach your boards from any browser, installable as an app on phone and desktop; PDFs arrive as downloads.
 
 ## Installation
 
