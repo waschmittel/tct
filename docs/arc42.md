@@ -319,7 +319,7 @@ path for board-collection operations (ADR-0001/0002/0004).
 | `search_bar.rs` | Search input bar |
 | `status_bar.rs` | Mode indicators + keyboard hints |
 | `markdown/` | Markdown classifier (the syntax tree as styled byte ranges per source line, shared with the editor highlighting, ADR-0028) + read-view layout; `EditorRows`, the editor's rows as the textarea draws them |
-| `focus/` | Focus mode (ADR-0039): the focus view and focus editor full screen — title row, centered text column, dimmed fringe rows, scroll bar, hint row; `toc.rs` the table of contents (pinned or a temporary panel) |
+| `focus/` | Focus mode (ADR-0039): the focus view and focus editor full screen — title row, centered text column, dimmed fringe rows, scroll bar, hint row, the view's find bar, match marks and notes (ADR-0040); `toc.rs` the table of contents (pinned or a temporary panel, in the viewport rows with fringes) |
 | `widgets/card_widget.rs` | Individual card rendering (title, labels, due, checklist progress) |
 | `widgets/list_widget.rs` | List column with card stack |
 | `widgets/date_picker.rs` | Calendar grid for the due-date picker |
@@ -712,7 +712,8 @@ The numbered, dated decision records live in [`docs/adr/`](adr/). Summary:
 | [0036](adr/0036-paste-into-a-line-input-is-one-line.md) | A bracketed paste into a line input (title, name, checklist item, export path, search) is inserted as one line and never confirms; line editors take it by default via `line_input_mut` |
 | [0037](adr/0037-editor-close-keys.md) | Description editor: `Ctrl+Q` leaves like `Esc` (asks before discarding, never saves), `Ctrl+W` saves and closes |
 | [0038](adr/0038-line-inputs-grow-like-wide-tables.md) | Line inputs grow to their text like the detail popup to a wide table (`ui::fit`): base width while it fits, up to the terminal width, scrolling beyond |
-| [0039](adr/0039-focus-mode.md) | Focus mode: a description read (`z`) or edited (board setting) full screen; three dimmed fringe rows the cursor never enters (dark background assumed), PgUp/PgDn jump between headings (popup editor too, `Ctrl+O` navigator as fallback), outline pinned (focus mode only), popping up on jumps only when pinned without room, else on `Ctrl+O` |
+| [0039](adr/0039-focus-mode.md) | Focus mode: a description read (`z`) or edited (board setting) full screen; three dimmed fringe rows the cursor never enters (dark background assumed), PgUp/PgDn jump between headings (popup editor too, `Ctrl+O` navigator as fallback), outline pinned (focus mode only), popping up on jumps only when pinned without room, else on `Ctrl+O`; the outline scrolls in the text's viewport rows with its own fringes |
+| [0040](adr/0040-find-and-notes-in-the-focus-view.md) | Focus view without a cursor: the editor's Find bar (no Replace) over the laid-out text, matches marked where drawn, the current one the only marker; `Esc` closes the bar, then unmarks; footnotes referenced in the viewport shown as notes at the bottom |
 
 Foundational decisions not captured as ADRs:
 
@@ -792,6 +793,7 @@ mindmap
 | **BoardId / CardId** | Identifier that *is* a location: the board's directory name, the card's file name (ADR-0007). |
 | **ListId / LabelId** | Identifier that is a reference into `board.json`, where Lists and Labels live inline. |
 | **Focus view / focus editor** | A card's description full screen: read (`AppMode::Focus`, `z`) or edited (`MarkdownEditor` drawn full screen, board setting `focus_editor`) (ADR-0039). |
+| **Notes** | In the focus view: the footnotes referenced in the viewport, shown at the bottom under a short rule (ADR-0040). |
 | **Fringe** | The three dimmed rows above and below the focus mode's viewport (fewer on short terminals): neighbouring text the cursor never enters; empty at the text's start and end (ADR-0039). |
 | **Outline** | A description's document-level headings, pinned beside the focus mode's text (board setting `toc_pinned`) or popping up over it (`Ctrl+O`; after jumps only when pinned without room); `toc` in code (ADR-0039). |
 | **Matrix** | A pipe table whose top-left cell is empty: labels on the left as well as on top (ADR-0013). |

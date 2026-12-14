@@ -1,0 +1,20 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: buffer_to_string(&buffer)
+---
+ Fix login flow
+
+
+
+   A paragraph long enough to wrap: the marked words sit   ▌
+   across the break here.                                  ▌
+                                                           ▌
+   │   a    │ bb  │                                        ▌
+   ├────────┼─────┤
+   │ marked │ x   │
+
+   ```
+     let marked = 1;
+   ───────────────────────────────────────────────────────
+    Find: sit across|marked                1/4  [Aa] [.*]
+ F1 / Ctrl+H:help

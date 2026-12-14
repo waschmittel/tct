@@ -1,0 +1,28 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: screen
+---
+ Fix login flow
+
+
+
+   # Notes                                                 ▌
+   A claim[^1] and another[^why], and the first            ▌
+   again[^1].                                              ▌
+   A reference without a note[^none].
+
+   ## Filler
+   - 1
+   - 2
+   - 3
+   - 4
+   - 5
+   - 6
+   - 7
+   ────────────────────
+   [^1]: The first note, long enough to wrap onto a
+   second row at this width.
+   [^why]: Because.
+
+       Its second paragraph.
+ ?:help

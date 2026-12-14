@@ -3,16 +3,16 @@ source: src/ui/snapshot_tests/focus.rs
 expression: render_to_string(&app)
 ---
  Fix login flow
- Release plan     ┊
-   Setup          ┊rew.
-     Linux        ┊
-     macOS        ┊e
-   Release        ┊d, publish.
-   Afterwards     ┊
-   Notes          ┊
-                  ┊h
                   ┊
-                  ┊ards
+                  ┊rew.
+                  ┊
+ Release plan     ┊e
+   Setup          ┊d, publish.
+     Linux        ┊
+     macOS        ┊
+   Release        ┊h
+   Afterwards     ┊
+   Notes          ┊ards
                   ┊it.                                                                             ▌
                   ┊ milestone.                                                                     ▌
                   ┊next one.                                                                       ▌

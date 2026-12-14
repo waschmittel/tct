@@ -867,3 +867,36 @@ fn row_starts_give_the_visual_line_of_every_source_line() {
     assert_eq!(r.row_starts(), [0, 1, 3, 4, 5, 6]);
     assert_eq!(r.lines().len(), 7);
 }
+
+/// `cells` puts source bytes where the view draws them: across a wrapped
+/// paragraph's rows (behind a list item's hanging indent), behind a code
+/// line's indent, in a table's re-aligned text.
+#[test]
+fn cells_map_source_bytes_to_the_columns_they_are_drawn_at() {
+    let text = "- one two three four\n```\ncode\n```\n|a|bb|\n|-|-|\n|ccc|d|";
+    let r = render(text, Color::Cyan, 12);
+    let rows: Vec<String> = r.lines().iter().map(line_text).collect();
+    assert_eq!(rows[..3], ["- one two ", "  three four", "```"]);
+    let c = |n| DisplayCol::new(n);
+    // "two three" crosses the wrap: two pieces (the space ends the first
+    // row), the second behind the hanging indent.
+    let line = &r.texts()[0];
+    let at = line.find("two").unwrap();
+    assert_eq!(
+        r.cells(0, at..at + "two three".len()),
+        [(0, c(6)..c(10)), (1, c(2)..c(7))]
+    );
+    // Code: behind the view's two-column indent.
+    assert_eq!(r.cells(2, 0..4), [(3, c(2)..c(6))]);
+    // Tables: the re-aligned text is what is searched and mapped.
+    assert_eq!(r.texts()[6], "| ccc | d   |");
+    assert_eq!(r.cells(6, 2..5), [(7, c(2)..c(5))]);
+    assert_eq!(rows[7], "│ ccc │ d   │");
+    // An empty range: the place it sits at, also a line's end.
+    assert_eq!(r.cells(0, at..at), [(0, c(6)..c(6))]);
+    assert_eq!(r.cells(0, line.len()..line.len()), [(1, c(12)..c(12))]);
+    // Out of range: clamped, or nothing.
+    assert_eq!(r.cells(2, 2..99), [(3, c(4)..c(6))]);
+    assert!(r.cells(99, 0..1).is_empty());
+    assert_eq!(r.texts().len(), r.row_starts().len());
+}

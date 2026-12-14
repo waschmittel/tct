@@ -1,0 +1,32 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: "styled_region(&buffer, Rect::new(0, 0, 20, 14))"
+---
+ Fix login flow
+    └ 0..16 fg:Rgb(170, 240, 240) BOLD
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(56, 56, 56)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(102, 102, 102)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(153, 153, 153)
+ Release plan    ▌┊
+    └ 1..13 BOLD | 17..18 fg:DarkGray | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+   Setup         ▌┊
+    └ 17..18 fg:DarkGray | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+     Linux       ▌┊o
+    └ 17..18 fg:DarkGray | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+     macOS       ▌┊e
+    └ 17..18 fg:DarkGray | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+   Release       ▌┊
+    └ 17..18 fg:DarkGray | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+   Afterwards     ┊
+    └ 3..13 fg:Rgb(170, 240, 240) BOLD | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:White
+   Notes          ┊
+    └ 1..17 fg:Rgb(125, 125, 125) | 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(153, 153, 153)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(102, 102, 102)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..20 fg:Rgb(56, 56, 56)
+ F1 / Ctrl+H:help
+    └ 1..20 fg:DarkGray

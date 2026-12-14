@@ -3,22 +3,22 @@ source: src/ui/snapshot_tests/focus.rs
 expression: buffer_to_string(&buffer)
 ---
  Fix login flow
-                        Do step 19.
-                        ## Step 20
-                        Do step 20.
+     Step 7             Do step 19.
+     Step 8             ## Step 20
+     Step 9             Do step 20.
      Step 10            ## Step 21
      Step 11            Do step 21.
      Step 12            ## Step 22
      Step 13            Do step 22.
-     Step 14            ## Step 23
+     Step 14          ▌ ## Step 23
      Step 15          ▌ Do step 23.
      Step 16          ▌ ## Step 24
      Step 17          ▌ Do step 24.
      Step 18          ▌ ## Step 25                                                                           ▌
-     Step 19          ▌ Do step 25.                                                                          ▌
-     Step 20          ▌ ## Step 26
-     Step 21          ▌ Do step 26.
-     Step 22          ▌ ## Step 27
+     Step 19            Do step 25.                                                                          ▌
+     Step 20            ## Step 26
+     Step 21            Do step 26.
+     Step 22            ## Step 27
      Step 23            Do step 27.
      Step 24            ## Step 28
  ?:help

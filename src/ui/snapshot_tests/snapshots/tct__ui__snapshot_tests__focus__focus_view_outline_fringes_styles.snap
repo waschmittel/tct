@@ -1,0 +1,38 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: "styled_region(&buffer, Rect::new(0, 0, 40, 20))"
+---
+ Fix login flow
+    └ 0..16 fg:Rgb(170, 240, 240) BOLD
+                     Step 7
+    └ 21..37 fg:Rgb(46, 46, 46)
+                     Step 8
+    └ 21..37 fg:Rgb(83, 83, 83)
+                     Step 9
+    └ 21..37 fg:Rgb(125, 125, 125)
+                     Step 10
+                     Step 11
+                     Step 12
+                     Step 13
+                     Step 14          ▌
+    └ 38..39 fg:DarkGray
+                     Step 15          ▌
+    └ 38..39 fg:DarkGray
+                     Step 16          ▌
+    └ 38..39 fg:DarkGray
+                     Step 17          ▌
+    └ 38..39 fg:DarkGray
+                     Step 18          ▌
+    └ 38..39 fg:DarkGray
+                     Step 19
+                     Step 20
+                     Step 21
+    └ 21..28 fg:Rgb(170, 240, 240) BOLD
+                     Step 22
+    └ 21..37 fg:Rgb(125, 125, 125)
+                     Step 23
+    └ 21..37 fg:Rgb(83, 83, 83)
+                     Step 24
+    └ 21..37 fg:Rgb(46, 46, 46)
+ ?:help
+    └ 1..40 fg:DarkGray

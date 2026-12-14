@@ -1,0 +1,13 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: bottom_rows(&buffer)
+---
+   [^1]: The first note, long enough to wrap onto a
+    └ 3..8 fg:Magenta
+   second row at this width.
+   [^why]: Because.
+    └ 3..10 fg:Magenta
+
+       Its second paragraph.
+ ?:help
+    └ 1..60 fg:DarkGray

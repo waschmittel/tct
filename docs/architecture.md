@@ -17,7 +17,7 @@ src/
     table.rs         # Table line syntax: cells, delimiter rows, pipes, matrix headers
     tests.rs         # Lossless/nesting invariants over a random corpus, outline golden, structure cases
   outline.rs         # A description's headings: heading navigation stops (PgUp/PgDn), outline state `TocPeek` (ADR-0039)
-  focus.rs           # Focus view state (`App.focus`): reading line, return mode, last layout (ADR-0039)
+  focus.rs           # Focus view state (`App.focus`): reading line, return mode, last layout (ADR-0039); find and notes (ADR-0040)
   inline_markup.rs   # Inline spans (`**`, `*`, `~~`, `` ` ``): one matcher for terminal and PDF (ADR-0029)
   main.rs            # Entry point, CLI dispatch, TUI event loop (bracketed paste)
   app.rs             # App state, AppMode, LoadedBoard, on_tick reload
@@ -93,7 +93,7 @@ src/
     shared_actions.rs# Actions several keymaps share (help, title/description, labels, due date, date toggles)
     normal/          # Board view: `bindings.rs` (Action + KEYMAP), `actions.rs` (`run`), `mod.rs` (`handle`)
     card_detail_input.rs   # Card detail keybindings
-    focus_input.rs   # Focus view keybindings (ADR-0039)
+    focus_input.rs   # Focus view keybindings (ADR-0039), its Find bar's keys (ADR-0040)
     board_selector_input.rs# Board selector keybindings
     insert.rs        # Insert-mode dispatch over the active InsertHandler, Help outcome
     dialog_input.rs  # Dialog-mode dispatch + side effects; listings read after the effect (ADR-0033)
@@ -109,7 +109,7 @@ src/
     emphasis.rs        # Bold/italic toggling by XOR on the `*` run around the text (ADR-0012)
     markdown_editor/   # Description editor (over TextAreaInput): copy/cut/paste, selection (ADR-0011)
       mod.rs           # Handler + key dispatch
-      find.rs          # In-editor Find and Find & Replace bar (state + the editor's keys while it is open), Tab-focusable chips, undo-grouped replace (ADR-0025)
+      find.rs          # In-editor Find and Find & Replace bar (state + the editor's keys while it is open), Tab-focusable chips, undo-grouped replace (ADR-0025); the search over plain lines is the focus view's too (ADR-0040)
       lists.rs         # Autocontinue, nest/unnest, renumber
       footnotes.rs     # Footnote insert/jump/renumber (ADR-0017)
       normalize.rs     # Normalization (every save, paste-mode exit)
@@ -138,11 +138,11 @@ src/
     search_bar.rs    # Search input bar
     status_bar.rs    # Mode + hints + status messages
     focus/           # Focus mode: description full screen, read or edited (ADR-0039)
-      mod.rs         # Layout: title row, text column (centered, or beside a pinned outline), three dimmed fringe rows, scroll bar at the right edge, hint row
-      toc.rs         # The outline: pinned beside the text or a panel over the left side, with its scroll bar
+      mod.rs         # Layout: title row, text column (centered, or beside a pinned outline), three dimmed fringe rows, scroll bar at the right edge, hint row; the view's find bar, match marks and notes (ADR-0040)
+      toc.rs         # The outline: pinned beside the text or a panel over the left side, in the viewport rows with fringes, with its scroll bar
     fit.rs           # Popup width rule: base, grown to the content up to the screen (detail tables, line inputs; ADR-0038)
     markdown/        # Markdown read view; never moves characters (ADR-0015)
-      mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution); `EditorRows`: the editor's rows as the textarea draws them (focus fringes)
+      mod.rs         # MarkdownRenderer: layout of classified lines (the editor's soft-wrap rows, glyph substitution), `Rendered::cells` (source bytes → drawn columns, for the focus view's Find); `EditorRows`: the editor's rows as the textarea draws them (focus fringes)
       classify.rs    # Syntax tree line -> styled byte ranges (`Run`, `Glyph`, `Layout`); also drives editor highlighting
       table.rs       # Pipe tables, matrix tables
       wrap.rs        # Span wrapping with hanging indent (checklist items, card titles)

@@ -184,24 +184,20 @@ impl TocPeek {
 }
 
 /// First entry to show of `len` entries in `height` rows so that `current`
-/// stays [`MARGIN`] entries off either edge, moving as little as possible
-/// from `previous`.
+/// stays in view, moving as little as possible from `previous` — as the
+/// editor's viewport follows its cursor; the dimmed fringes around the rows
+/// show what lies beyond (ADR-0039).
 pub fn scroll(previous: usize, current: Option<usize>, len: usize, height: usize) -> usize {
-    const MARGIN: usize = 3;
     if len <= height || height == 0 {
         return 0;
     }
     let last = len - height;
-    let mut top = previous.min(last);
-    if let Some(cur) = current {
-        let margin = MARGIN.min((height - 1) / 2);
-        if cur < top + margin {
-            top = cur.saturating_sub(margin);
-        } else if cur + margin >= top + height {
-            top = cur + margin + 1 - height;
-        }
+    let top = previous.min(last);
+    match current {
+        Some(cur) if cur < top => cur,
+        Some(cur) if cur >= top + height => cur + 1 - height,
+        _ => top,
     }
-    top.min(last)
 }
 
 #[cfg(test)]

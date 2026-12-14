@@ -4,13 +4,13 @@ expression: top_rows(&buffer)
 ---
  Fix login flow
     └ 0..16 fg:Rgb(170, 240, 240) BOLD
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(46, 46, 46)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(83, 83, 83)
+                  ┊
+    └ 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(125, 125, 125)
  Release plan     ┊
-    └ 1..13 BOLD | 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(46, 46, 46)
-   Setup          ┊
-    └ 3..8 BOLD | 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(83, 83, 83)
-     Linux        ┊
-    └ 5..10 fg:Rgb(170, 240, 240) BOLD | 18..19 fg:Rgb(70, 70, 70) | 19..90 fg:Rgb(125, 125, 125)
-     macOS        ┊
-    └ 18..19 fg:Rgb(70, 70, 70)
-   Release        ┊ackage manager of your **distribution**, then check the version.
-    └ 18..19 fg:Rgb(70, 70, 70) | 42..44 fg:DarkGray | 44..56 BOLD | 56..58 fg:DarkGray
+    └ 1..13 BOLD | 18..19 fg:Rgb(70, 70, 70)
+   Setup          ┊ackage manager of your **distribution**, then check the version.
+    └ 3..8 BOLD | 18..19 fg:Rgb(70, 70, 70) | 42..44 fg:DarkGray | 44..56 BOLD | 56..58 fg:DarkGray

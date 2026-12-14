@@ -123,28 +123,30 @@ fn peek_shows_for_a_while_and_the_navigator_until_closed() {
 }
 
 #[test]
-fn scroll_keeps_the_current_entry_off_the_edges() {
+fn scroll_keeps_the_current_entry_in_view_moving_as_little_as_possible() {
     // Fits: never scrolls.
     assert_eq!(scroll(5, Some(3), 4, 10), 0);
-    // Moving down: scrolls once the entry is within 3 of the bottom.
-    assert_eq!(scroll(0, Some(6), 20, 10), 0);
-    assert_eq!(scroll(0, Some(7), 20, 10), 1);
-    assert_eq!(scroll(1, Some(8), 20, 10), 2);
-    // Moving up again keeps the offset until the top margin.
-    assert_eq!(scroll(2, Some(5), 20, 10), 2);
-    assert_eq!(scroll(2, Some(4), 20, 10), 1);
+    // Moving down: scrolls once the entry would leave the last row.
+    assert_eq!(scroll(0, Some(9), 20, 10), 0);
+    assert_eq!(scroll(0, Some(10), 20, 10), 1);
+    assert_eq!(scroll(1, Some(12), 20, 10), 3);
+    // Moving up again keeps the offset until the first row.
+    assert_eq!(scroll(3, Some(3), 20, 10), 3);
+    assert_eq!(scroll(3, Some(2), 20, 10), 2);
     // Clamped at either end.
     assert_eq!(scroll(0, Some(19), 20, 10), 10);
     assert_eq!(scroll(10, Some(0), 20, 10), 0);
     assert_eq!(scroll(50, None, 20, 10), 10);
-    // Tiny heights: the margin shrinks so the entry stays visible.
-    for height in 1..4 {
+    // Any height: the entry stays in view.
+    for height in 1..12 {
         for cur in 0..20 {
-            let top = scroll(0, Some(cur), 20, height);
-            assert!(
-                (top..top + height).contains(&cur),
-                "h{height} cur{cur} top{top}"
-            );
+            for previous in [0, 5, 19] {
+                let top = scroll(previous, Some(cur), 20, height);
+                assert!(
+                    (top..top + height).contains(&cur),
+                    "h{height} cur{cur} prev{previous} top{top}"
+                );
+            }
         }
     }
 }

@@ -7,8 +7,10 @@
 use super::*;
 use crate::command::Command;
 use crate::term_caps::TermCaps;
+use crate::text_units::DisplayCol;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 
 /// Headings on three levels, paragraphs that wrap, more rows than a 30-row
 /// screen shows.
@@ -401,7 +403,8 @@ fn snapshot_focus_view_fringe_styles_per_tier() {
 }
 
 /// No terminal is too small: every size renders without a panic, in the view,
-/// the editor (with its find bar) and with the contents shown.
+/// the editor (with its find bar), with the contents shown, and in the view
+/// with its find bar and footnotes.
 #[test]
 fn focus_mode_renders_at_any_size() {
     with_temp_dir(|| {
@@ -415,8 +418,14 @@ fn focus_mode_renders_at_any_size() {
         apply(&mut editor, Command::SetFocusEditor { on: true });
         plain(&mut editor, KeyCode::Char('e'));
         key(&mut editor, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        // The view with its find bar open and footnotes in view.
+        let mut finding = app_with_doc();
+        set_description(&mut finding, NOTES_DOC);
+        plain(&mut finding, KeyCode::Char('z'));
+        plain(&mut finding, KeyCode::Char('/'));
+        typed(&mut finding, "note");
         for (w, h) in sizes {
-            for app in [&mut view, &mut editor] {
+            for app in [&mut view, &mut editor, &mut finding] {
                 let _ = render_to_buffer_sized(app, w, h);
                 // Jumps between sizes keep the state renderable.
                 plain(app, KeyCode::PageUp);
@@ -486,5 +495,311 @@ fn an_unpinned_outline_shows_only_on_request() {
             key(app, KeyCode::Char('o'), KeyModifiers::CONTROL);
             assert_eq!(separator(app), on_request, "{}", render_to_string(app));
         }
+    });
+}
+
+/// A long outline beside the text scrolls like it: in the viewport's rows,
+/// with the headings beyond shown dimmed in the fringes — none above the
+/// first heading (the overscroll), as none below the text's end.
+#[test]
+fn snapshot_focus_view_outline_fringes() {
+    with_temp_dir(|| {
+        let long: String = (1..=30)
+            .map(|i| format!("## Step {i}\nDo step {i}.\n"))
+            .collect();
+        let mut app = app_with_doc();
+        set_description(&mut app, &long);
+        apply(&mut app, Command::SetTocPinned { pinned: true });
+        plain(&mut app, KeyCode::Char('z'));
+        let buffer = render_to_buffer_sized(&app, 160, 20);
+        let rows = |b: &Buffer| -> Vec<String> {
+            buffer_to_string(b).lines().map(str::to_string).collect()
+        };
+        // At the start: the fringe above the outline is empty.
+        let start = rows(&buffer);
+        assert!(
+            start[1..4].iter().all(|r| r.trim().is_empty()),
+            "{start:#?}"
+        );
+        assert!(start[4].contains("Step 1 "), "{start:#?}");
+        for _ in 0..20 {
+            plain(&mut app, KeyCode::PageDown);
+            let _ = render_to_buffer_sized(&app, 160, 20);
+        }
+        let buffer = render_to_buffer_sized(&app, 160, 20);
+        let screen = rows(&buffer);
+        // The current heading (Step 21) on the viewport's last row; the
+        // headings before and after it in the fringes.
+        assert!(screen[1].contains("Step 7 "), "{screen:#?}");
+        assert!(screen[3].contains("Step 9 "), "{screen:#?}");
+        assert!(
+            screen[15].trim_start().starts_with("Step 21"),
+            "{screen:#?}"
+        );
+        assert!(
+            screen[16].trim_start().starts_with("Step 22"),
+            "{screen:#?}"
+        );
+        insta::assert_snapshot!(screen.join("\n"));
+        insta::assert_snapshot!(
+            "focus_view_outline_fringes_styles",
+            styled_region(&buffer, Rect::new(0, 0, 40, 20))
+        );
+    });
+}
+
+/// The navigator's panel in the focus editor keeps the editor's viewport
+/// and fringes too.
+#[test]
+fn snapshot_focus_editor_navigator_fringes() {
+    with_temp_dir(|| {
+        let mut app = app_with_doc();
+        apply(&mut app, Command::SetFocusEditor { on: true });
+        plain(&mut app, KeyCode::Char('e'));
+        let _ = render_to_buffer_sized(&app, 70, 14);
+        key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        plain(&mut app, KeyCode::Up);
+        plain(&mut app, KeyCode::Up);
+        let buffer = render_to_buffer_sized(&app, 70, 14);
+        insta::assert_snapshot!(buffer_to_string(&buffer));
+        insta::assert_snapshot!(
+            "focus_editor_navigator_fringes_styles",
+            styled_region(&buffer, Rect::new(0, 0, 20, 14))
+        );
+    });
+}
+
+fn typed(app: &mut App, text: &str) {
+    for c in text.chars() {
+        plain(app, KeyCode::Char(c));
+    }
+}
+
+/// The background of the text right after `marker`'s `- ` on screen.
+fn current_match_bg(buffer: &Buffer, marker: &str) -> Option<Color> {
+    let screen = buffer_to_string(buffer);
+    let (y, row) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, r)| r.contains(marker))?;
+    let x = DisplayCol::of(&row[..row.find(marker)? + 2]).to_u16();
+    buffer[(x, u16::try_from(y).ok()?)].bg.into()
+}
+
+fn view_find(app: &App) -> Option<&crate::insert::markdown_editor::find::FindState> {
+    app.focus.as_ref().and_then(|v| v.find())
+}
+
+/// Find in the focus view, as in the editor: the bar docks at the bottom,
+/// every match in the editor's search style, the current one marked; it
+/// scrolls into view. `Esc` closes the bar and keeps the marks for `n`/`N`;
+/// the next `Esc` unmarks them, the one after closes the view.
+#[test]
+fn snapshot_focus_view_find() {
+    with_temp_dir(|| {
+        let mut app = app_with_doc();
+        plain(&mut app, KeyCode::Char('z'));
+        let _ = render_to_buffer(&app);
+        plain(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "note 1");
+        let buffer = render_to_buffer(&app);
+        let screen = buffer_to_string(&buffer);
+        assert!(screen.contains("1/11"), "{screen}");
+        assert!(
+            screen.lines().last().unwrap().contains("F1 / Ctrl+H:help"),
+            "`?` types in the bar:\n{screen}"
+        );
+        // The bar took two rows: the match is still in the viewport, marked.
+        assert_eq!(
+            current_match_bg(&buffer, "- note 1"),
+            Some(Color::Yellow),
+            "{screen}"
+        );
+        insta::assert_snapshot!(screen);
+        insta::assert_snapshot!("focus_view_find_bottom", bottom_rows(&buffer));
+
+        // Enter: the next match; `?` types into the query.
+        plain(&mut app, KeyCode::Enter);
+        assert_eq!(view_find(&app).unwrap().current, Some(1));
+        plain(&mut app, KeyCode::Up);
+        assert_eq!(view_find(&app).unwrap().current, Some(0));
+        plain(&mut app, KeyCode::Char('?'));
+        assert_eq!(app.mode, AppMode::Focus);
+        assert_eq!(view_find(&app).unwrap().query.buffer, "note 1?");
+        plain(&mut app, KeyCode::Backspace);
+
+        // Esc: the bar closes, the marks stay; `n` / `N` step through them.
+        plain(&mut app, KeyCode::Esc);
+        let buffer = render_to_buffer(&app);
+        let screen = buffer_to_string(&buffer);
+        assert!(!screen.contains("1/11"), "{screen}");
+        insta::assert_snapshot!("focus_view_find_closed_styles", bottom_rows(&buffer));
+        plain(&mut app, KeyCode::Char('N'));
+        assert_eq!(view_find(&app).unwrap().current, Some(10), "wraps");
+        plain(&mut app, KeyCode::Char('n'));
+        assert_eq!(view_find(&app).unwrap().current, Some(0));
+        key(&mut app, KeyCode::F(3), KeyModifiers::SHIFT);
+        assert_eq!(view_find(&app).unwrap().current, Some(10));
+
+        // Esc unmarks, the next closes the view; `n` repeats the last search.
+        plain(&mut app, KeyCode::Esc);
+        assert!(view_find(&app).is_none());
+        assert_eq!(app.mode, AppMode::Focus);
+        plain(&mut app, KeyCode::Home);
+        plain(&mut app, KeyCode::Char('n'));
+        assert_eq!(view_find(&app).unwrap().current, Some(0));
+        plain(&mut app, KeyCode::Esc);
+        plain(&mut app, KeyCode::Esc);
+        assert_ne!(app.mode, AppMode::Focus);
+    });
+}
+
+/// The bar's options and states: case, regex (on by default, as in the
+/// editor), an invalid regex, no match; a paste goes into the query.
+#[test]
+fn focus_view_find_options() {
+    with_temp_dir(|| {
+        let mut app = app_with_doc();
+        plain(&mut app, KeyCode::Char('z'));
+        let _ = render_to_buffer(&app);
+        // Nothing searched yet: `n` says so.
+        plain(&mut app, KeyCode::Char('n'));
+        assert_eq!(
+            app.status_message.as_ref().map(|(m, _)| m.as_str()),
+            Some("No matches")
+        );
+        key(&mut app, KeyCode::Char('f'), KeyModifiers::CONTROL);
+        crate::input::handle_paste(&mut app, "Use\nhomebrew".into()).unwrap();
+        assert_eq!(view_find(&app).unwrap().query.buffer, "Use homebrew");
+        assert!(render_to_string(&app).contains("1/1"));
+        key(&mut app, KeyCode::F(4), KeyModifiers::NONE);
+        assert!(render_to_string(&app).contains("0/0"), "case-sensitive");
+        key(&mut app, KeyCode::Char('c'), KeyModifiers::ALT);
+        assert!(render_to_string(&app).contains("1/1"));
+        // A regex; then literal, where it finds nothing.
+        for _ in 0.."Use homebrew".len() {
+            plain(&mut app, KeyCode::Backspace);
+        }
+        typed(&mut app, "(tag|build)");
+        assert!(
+            render_to_string(&app).contains("1/4"),
+            "{}",
+            render_to_string(&app)
+        );
+        key(&mut app, KeyCode::F(5), KeyModifiers::NONE);
+        assert!(render_to_string(&app).contains("0/0"));
+        // Tab to the regex chip, Space toggles it back.
+        plain(&mut app, KeyCode::Tab);
+        plain(&mut app, KeyCode::Tab);
+        plain(&mut app, KeyCode::Char(' '));
+        assert!(render_to_string(&app).contains("1/4"));
+        key(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+        key(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+        typed(&mut app, "(");
+        assert!(render_to_string(&app).contains("invalid"));
+        // F1 is help from the bar; Esc returns to it.
+        plain(&mut app, KeyCode::F(1));
+        assert_eq!(app.mode, AppMode::Help);
+        plain(&mut app, KeyCode::Esc);
+        assert!(app.focus.as_ref().unwrap().find_bar());
+    });
+}
+
+/// Matches across wrapped rows, in tables (re-aligned by the view) and in
+/// code (indented by it) are marked where the view draws them.
+#[test]
+fn snapshot_focus_view_find_marks_where_drawn() {
+    with_temp_dir(|| {
+        let mut app = app_with_doc();
+        set_description(
+            &mut app,
+            "A paragraph long enough to wrap: the marked words sit across the break here.\n\n\
+             |a|bb|\n|-|-|\n|marked|x|\n\n```\nlet marked = 1;\n```",
+        );
+        plain(&mut app, KeyCode::Char('z'));
+        let _ = render_to_buffer_sized(&app, 60, 16);
+        plain(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "sit across|marked");
+        let buffer = render_to_buffer_sized(&app, 60, 16);
+        insta::assert_snapshot!(buffer_to_string(&buffer));
+        insta::assert_snapshot!(
+            "focus_view_find_marks_where_drawn_styles",
+            styled_region(&buffer, Rect::new(0, 4, 60, 9))
+        );
+    });
+}
+
+/// Footnotes referenced in the viewport show under it, as on a printed
+/// page; a note whose definition is in view does not.
+const NOTES_DOC: &str = "\
+# Notes
+A claim[^1] and another[^why], and the first again[^1].
+A reference without a note[^none].
+
+## Filler
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+- 10
+- 11
+- 12
+- 13
+- 14
+- 15
+- 16
+- 17
+- 18
+- 19
+- 20
+
+[^1]: The first note, long enough to wrap onto a second row at this width.
+[^why]: Because.
+
+    Its second paragraph.
+
+";
+
+#[test]
+fn snapshot_focus_view_footnotes() {
+    with_temp_dir(|| {
+        let mut app = app_with_doc();
+        set_description(&mut app, NOTES_DOC);
+        plain(&mut app, KeyCode::Char('z'));
+        let buffer = render_to_buffer_sized(&app, 60, 24);
+        let screen = buffer_to_string(&buffer);
+        insta::assert_snapshot!(screen);
+        insta::assert_snapshot!("focus_view_footnotes_bottom", bottom_rows(&buffer));
+        let rows: Vec<&str> = screen.lines().collect();
+        let rule = rows.iter().position(|r| r.contains("────")).expect(&screen);
+        assert!(rows[rule + 1].contains("[^1]: The first note"), "{screen}");
+        assert!(rows[rule + 3].contains("[^why]: Because."), "{screen}");
+        assert!(!screen.contains("[^none]:"), "{screen}");
+
+        // Scrolled past the references (into the fringe): no notes.
+        for _ in 0..3 {
+            plain(&mut app, KeyCode::Char('j'));
+        }
+        let screen = render_to_string_sized(&app, 60, 24);
+        assert!(!screen.contains('─'), "{screen}");
+        // At the end, the definitions are in view: none either.
+        plain(&mut app, KeyCode::End);
+        let screen = render_to_string_sized(&app, 60, 24);
+        assert!(!screen.contains('─'), "{screen}");
+        assert!(screen.contains("[^1]: The first note"), "{screen}");
+
+        // Little room: the notes are cut, with `…`.
+        plain(&mut app, KeyCode::Home);
+        let screen = render_to_string_sized(&app, 60, 12);
+        let rows: Vec<&str> = screen.lines().collect();
+        assert!(rows[rows.len() - 2].trim() == "…", "{screen}");
+        // Too little: none.
+        let screen = render_to_string_sized(&app, 60, 6);
+        assert!(!screen.contains('─'), "{screen}");
     });
 }

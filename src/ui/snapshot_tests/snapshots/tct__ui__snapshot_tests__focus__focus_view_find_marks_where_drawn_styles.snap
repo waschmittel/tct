@@ -1,0 +1,22 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: "styled_region(&buffer, Rect::new(0, 4, 60, 9))"
+---
+   A paragraph long enough to wrap: the marked words sit   ▌
+    └ 40..46 fg:Black bg:Yellow | 53..57 fg:White bg:Blue | 59..60 fg:DarkGray
+   across the break here.                                  ▌
+    └ 3..9 fg:White bg:Blue | 59..60 fg:DarkGray
+                                                           ▌
+    └ 59..60 fg:DarkGray
+   │   a    │ bb  │                                        ▌
+    └ 3..4 fg:DarkGray | 4..12 BOLD | 12..13 fg:DarkGray | 13..18 BOLD | 18..19 fg:DarkGray | 59..60 fg:DarkGray
+   ├────────┼─────┤
+    └ 3..19 fg:DarkGray
+   │ marked │ x   │
+    └ 3..4 fg:DarkGray | 5..11 fg:White bg:Blue | 12..13 fg:DarkGray | 18..19 fg:DarkGray
+
+    └ 3..57 fg:Rgb(125, 125, 125)
+   ```
+    └ 3..6 fg:Rgb(34, 34, 34) | 6..57 fg:Rgb(83, 83, 83)
+     let marked = 1;
+    └ 3..20 fg:Rgb(0, 37, 0) | 20..57 fg:Rgb(46, 46, 46)

@@ -1,0 +1,16 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: bottom_rows(&buffer)
+---
+          - note 11
+    └ 10..12 fg:Rgb(170, 240, 240) | 12..18 fg:White bg:Blue
+          - note 12
+    └ 10..12 fg:Rgb(170, 240, 240) | 12..18 fg:White bg:Blue
+          - note 13
+    └ 10..12 fg:Rgb(102, 144, 144) | 12..90 fg:Rgb(125, 125, 125)
+          - note 14
+    └ 10..12 fg:Rgb(68, 96, 96) | 12..90 fg:Rgb(83, 83, 83)
+          - note 15
+    └ 10..12 fg:Rgb(37, 53, 53) | 12..90 fg:Rgb(46, 46, 46)
+ ?:help
+    └ 1..100 fg:DarkGray

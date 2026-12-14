@@ -26,8 +26,12 @@ pub fn widest_table_line(description: &str) -> DisplayCol {
 
 /// A pipe table re-aligned to its cells (box pipes are glyph substitutions),
 /// never wrapped, and no extra rows — the delimiter row becomes the rule
-/// under the header.
-pub(super) fn render_table(tree: &Tree, table: NodeId, accent: Color) -> Vec<Line<'static>> {
+/// under the header. Each row with the text it was laid out from.
+pub(super) fn render_table(
+    tree: &Tree,
+    table: NodeId,
+    accent: Color,
+) -> Vec<(Line<'static>, String)> {
     let source: Vec<String> = tree
         .rows_of(table)
         .map(|r| tree.row_str(r).to_string())
@@ -36,12 +40,12 @@ pub(super) fn render_table(tree: &Tree, table: NodeId, accent: Color) -> Vec<Lin
     let rendered = table.render().lines.join("\n");
     let tree = Tree::parse(&rendered);
     (0..tree.row_count())
-        .flat_map(|row| {
-            layout(
-                tree.row_str(row),
-                &styled_line(&tree, row, accent),
-                DisplayCol::ZERO,
-            )
+        .map(|row| {
+            let text = tree.row_str(row);
+            let [line] = layout(text, &styled_line(&tree, row, accent), DisplayCol::ZERO)
+                .try_into()
+                .expect("a table row is one visual line");
+            (line, text.to_string())
         })
         .collect()
 }

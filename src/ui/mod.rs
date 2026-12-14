@@ -272,6 +272,14 @@ pub(crate) const DESCRIPTION_EDITOR_RIGHT: &[FixedSection] = &[
     ),
 ];
 
+/// The focus view's Find bar: the editor's bar without Replace.
+const FOCUS_VIEW_FIND_BAR: &[(&str, &str)] = &[
+    ("enter / ↓ / ↑ (in bar)", "next / previous match"),
+    ("tab / shift+tab", "cycle query & chips"),
+    ("alt+c / alt+x", "case / regex"),
+    ("esc (in bar)", "close, keep matches"),
+];
+
 const DATE_PICKER_LEFT: &[FixedSection] = &[(
     "Calendar",
     &[
@@ -369,10 +377,10 @@ impl HelpPage {
             }
             Self::FocusView => {
                 let map = crate::input::focus_input::KEYMAP;
-                (
-                    keymap_sections(map, &["Read"]),
-                    keymap_sections(map, &["Headings", "App"]),
-                )
+                let mut left = keymap_sections(map, &["Read", "Find"]);
+                // The bar's own keys, which no keymap holds.
+                left[1].1.extend_from_slice(FOCUS_VIEW_FIND_BAR);
+                (left, keymap_sections(map, &["Headings", "App"]))
             }
             Self::BoardView => {
                 let map = crate::input::normal::KEYMAP;
@@ -561,7 +569,7 @@ mod tests {
                 sections(crate::input::board_selector_input::KEYMAP),
             ),
             (
-                &["Read", "Headings", "App"],
+                &["Read", "Find", "Headings", "App"],
                 sections(crate::input::focus_input::KEYMAP),
             ),
         ];

@@ -61,7 +61,7 @@ impl Default for FindHistory {
 
 impl FindHistory {
     /// Take over the bar's current query, replacement and options.
-    fn remember(&mut self, find: &FindState) {
+    pub fn remember(&mut self, find: &FindState) {
         self.query.clone_from(&find.query.buffer);
         self.replace.clone_from(&find.replace.buffer);
         self.case_sensitive = find.case_sensitive;
@@ -152,50 +152,65 @@ impl FindState {
     }
 
     fn toggle_case_sensitive(&mut self, ta: &mut TextArea<'static>) {
-        self.case_sensitive = !self.case_sensitive;
+        self.flip_case_sensitive();
         self.refresh(ta);
     }
 
     fn toggle_regex(&mut self, ta: &mut TextArea<'static>) {
-        self.use_regex = !self.use_regex;
+        self.flip_regex();
         self.refresh(ta);
     }
 
     /// Recompile the pattern, update textarea highlights, recompute all matches,
     /// and jump to the first match at or after `self.anchor` (wrapping around).
     pub fn refresh(&mut self, ta: &mut TextArea<'static>) {
+        let found = self.search(ta.lines());
+        let pattern = self.pattern_string().filter(|_| !self.regex_error);
+        let _ = ta.set_search_pattern(pattern.as_deref().unwrap_or(""));
+        if let Some(span) = found {
+            jump_to_match(ta, span);
+        }
+    }
+
+    /// Recompute all matches in `lines` and make the first at or after
+    /// `self.anchor` (wrapping around) the current one — the search without
+    /// a textarea, which the focus view runs over its text (ADR-0039).
+    pub fn search<S: AsRef<str>>(&mut self, lines: &[S]) -> Option<MatchSpan> {
         let Some(pattern) = self.pattern_string() else {
-            self.clear_matches(ta, false);
-            return;
+            self.clear_matches(false);
+            return None;
         };
         let Ok(re) = Regex::new(&pattern) else {
-            self.clear_matches(ta, true);
-            return;
+            self.clear_matches(true);
+            return None;
         };
-
         self.regex_error = false;
-        let _ = ta.set_search_pattern(&pattern);
-        self.matches = collect_matches(ta.lines(), &re);
-
+        self.matches = collect_matches(lines, &re);
         if self.matches.is_empty() {
             self.current = None;
-            return;
+            return None;
         }
-
         let Pos { row, col } = self.anchor;
-        let anchor_byte = ta.lines().get(row).map_or(0, |l| col.byte_in(l));
+        let anchor_byte = lines.get(row).map_or(0, |l| col.byte_in(l.as_ref()));
         let idx = self
             .matches
             .iter()
             .position(|m| (m.row, m.start_byte) >= (row, anchor_byte))
             .unwrap_or(0);
         self.current = Some(idx);
-        jump_to_match(ta, self.matches[idx]);
+        Some(self.matches[idx])
+    }
+
+    /// The matches of the current query in `lines`, without touching the
+    /// state: none for an empty query or an invalid regex.
+    pub fn matches_in<S: AsRef<str>>(&self, lines: &[S]) -> Vec<MatchSpan> {
+        self.regex()
+            .map(|re| collect_matches(lines, &re))
+            .unwrap_or_default()
     }
 
     /// No matches (`regex_error`: because the regex does not compile).
-    fn clear_matches(&mut self, ta: &mut TextArea<'static>, regex_error: bool) {
-        let _ = ta.set_search_pattern("");
+    fn clear_matches(&mut self, regex_error: bool) {
         self.matches.clear();
         self.current = None;
         self.regex_error = regex_error;
@@ -203,31 +218,54 @@ impl FindState {
 
     /// Jump to the next match (wrapping around). Returns whether a match exists.
     pub fn next_match(&mut self, ta: &mut TextArea<'static>) -> bool {
-        let count = self.matches.len();
-        if count == 0 {
-            return false;
-        }
-        let next = self.current.map_or(0, |i| (i + 1) % count);
-        self.go_to_match(ta, next);
-        true
+        self.step_in(ta, true)
     }
 
     /// Jump to the previous match (wrapping around). Returns whether a match exists.
     pub fn prev_match(&mut self, ta: &mut TextArea<'static>) -> bool {
-        let count = self.matches.len();
-        if count == 0 {
+        self.step_in(ta, false)
+    }
+
+    fn step_in(&mut self, ta: &mut TextArea<'static>, forward: bool) -> bool {
+        let Some(span) = self.step(ta.lines(), forward) else {
             return false;
-        }
-        let prev = self.current.map_or(count - 1, |i| (i + count - 1) % count);
-        self.go_to_match(ta, prev);
+        };
+        jump_to_match(ta, span);
         true
     }
 
-    /// Make match `idx` the current one; the next refresh searches on from it.
-    fn go_to_match(&mut self, ta: &mut TextArea<'static>, idx: usize) {
+    /// Make the next (`forward`) or previous match the current one, wrapping
+    /// around; the next search starts from it.
+    pub fn step<S: AsRef<str>>(&mut self, lines: &[S], forward: bool) -> Option<MatchSpan> {
+        let count = self.matches.len();
+        if count == 0 {
+            return None;
+        }
+        let idx = match (self.current, forward) {
+            (Some(i), true) => (i + 1) % count,
+            (None, true) => 0,
+            (Some(i), false) => (i + count - 1) % count,
+            (None, false) => count - 1,
+        };
+        let span = self.matches[idx];
         self.current = Some(idx);
-        jump_to_match(ta, self.matches[idx]);
-        self.anchor = ta.pos();
+        self.anchor = Pos::new(
+            span.row,
+            lines.get(span.row).map_or(CharCol::ZERO, |l| {
+                CharCol::of_byte(l.as_ref(), span.start_byte)
+            }),
+        );
+        Some(span)
+    }
+
+    /// `Alt+C` / `F4`.
+    pub fn flip_case_sensitive(&mut self) {
+        self.case_sensitive = !self.case_sensitive;
+    }
+
+    /// `Alt+X` / `F5`.
+    pub fn flip_regex(&mut self) {
+        self.use_regex = !self.use_regex;
     }
 
     /// Replace the currently focused match as one undo step, then advance to
@@ -392,12 +430,12 @@ fn selected_single_line(ta: &TextArea<'static>) -> Option<String> {
     Some(line[start.col.byte_in(line)..end.col.byte_in(line)].to_string())
 }
 
-fn collect_matches(lines: &[String], re: &Regex) -> Vec<MatchSpan> {
+fn collect_matches<S: AsRef<str>>(lines: &[S], re: &Regex) -> Vec<MatchSpan> {
     lines
         .iter()
         .enumerate()
         .flat_map(|(row, line)| {
-            re.find_iter(line).map(move |m| MatchSpan {
+            re.find_iter(line.as_ref()).map(move |m| MatchSpan {
                 row,
                 start_byte: m.start(),
                 end_byte: m.end(),

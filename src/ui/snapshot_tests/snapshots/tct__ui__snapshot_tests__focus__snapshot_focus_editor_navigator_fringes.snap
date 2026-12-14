@@ -1,0 +1,18 @@
+---
+source: src/ui/snapshot_tests/focus.rs
+expression: buffer_to_string(&buffer)
+---
+ Fix login flow
+                  ┊
+                  ┊
+                  ┊
+ Release plan    ▌┊
+   Setup         ▌┊
+     Linux       ▌┊one.
+     macOS       ▌┊e.                                                ▌
+   Release       ▌┊
+   Afterwards     ┊
+   Notes          ┊
+                  ┊
+                  ┊
+ F1 / Ctrl+H:help

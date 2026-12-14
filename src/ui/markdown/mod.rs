@@ -39,6 +39,12 @@ pub struct Rendered {
     lines: Vec<Line<'static>>,
     /// The visual line each source line starts at.
     starts: Vec<usize>,
+    /// The text laid out for each source line: the line itself, a table's
+    /// rows re-aligned.
+    texts: Vec<String>,
+    /// Each visual line's origin: the byte of its source line's text it
+    /// starts at, and the column that byte is drawn at.
+    origins: Vec<(usize, DisplayCol)>,
 }
 
 impl<'a> MarkdownRenderer<'a> {
@@ -56,26 +62,37 @@ impl<'a> MarkdownRenderer<'a> {
         // Tabs as the editor shows them; ratatui would drop them.
         let text = crate::tabs::expand(self.text);
         let tree = crate::syntax::Tree::parse(&text);
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        let mut starts = Vec::with_capacity(tree.row_count());
+        let mut out = Rendered {
+            lines: Vec::new(),
+            starts: Vec::with_capacity(tree.row_count()),
+            texts: Vec::with_capacity(tree.row_count()),
+            origins: Vec::new(),
+        };
         let mut row = 0;
         while row < tree.row_count() {
             let table = tree.enclosing(row, |k| matches!(k, crate::syntax::Kind::Table { .. }));
             if let Some(table) = table {
                 // One visual line per table line.
-                let first = lines.len();
-                lines.extend(render_table(&tree, table, self.accent));
-                let rows = tree.rows_of(table);
-                starts.extend((0..rows.len()).map(|i| first + i));
-                row = rows.end;
+                for (line, text) in render_table(&tree, table, self.accent) {
+                    out.starts.push(out.lines.len());
+                    out.lines.push(line);
+                    out.texts.push(text);
+                    out.origins.push((0, DisplayCol::ZERO));
+                }
+                row = tree.rows_of(table).end;
                 continue;
             }
-            starts.push(lines.len());
+            out.starts.push(out.lines.len());
+            let line = tree.row_str(row);
             let styled = styled_line(&tree, row, self.accent);
-            lines.extend(layout(tree.row_str(row), &styled, self.width));
+            let laid_out = layout(line, &styled, self.width);
+            out.origins.extend(origins(line, &styled, self.width));
+            debug_assert_eq!(out.origins.len(), out.lines.len() + laid_out.len());
+            out.lines.extend(laid_out);
+            out.texts.push(line.to_string());
             row += 1;
         }
-        Rendered { lines, starts }
+        out
     }
 }
 
@@ -106,6 +123,22 @@ fn layout(line: &str, styled: &StyledLine, width: DisplayCol) -> Vec<Line<'stati
             .collect(),
     }
 }
+
+/// Where [`layout`]'s visual lines start: the byte and the column it is
+/// drawn at — behind a code line's indent, a wrapped row's hanging indent.
+fn origins(line: &str, styled: &StyledLine, width: DisplayCol) -> Vec<(usize, DisplayCol)> {
+    match styled.layout {
+        Layout::Verbatim => vec![(0, DisplayCol::ZERO)],
+        Layout::Code => vec![(0, CODE_INDENT)],
+        Layout::Wrap => crate::insert::text_area_input::soft_wrap(line, width)
+            .into_iter()
+            .map(|(bytes, indent)| (bytes.start, indent))
+            .collect(),
+    }
+}
+
+/// The read view indents code lines by this much.
+const CODE_INDENT: DisplayCol = DisplayCol::new(2);
 
 /// One span per run within `bytes`, with the read view's glyph substitutions;
 /// a substitute is cut at the columns its source is cut at.
@@ -209,5 +242,52 @@ impl Rendered {
     /// The visual line each source line starts at.
     pub fn row_starts(&self) -> &[usize] {
         &self.starts
+    }
+
+    /// The text laid out for each source line: the line itself (tabs
+    /// expanded), a table's rows re-aligned — what the view draws, but for
+    /// same-width glyph substitutions (ADR-0015).
+    pub fn texts(&self) -> &[String] {
+        &self.texts
+    }
+
+    /// Where bytes `bytes` of source line `row`'s text are drawn: a visual
+    /// line and its columns for each visual line they cross; for an empty
+    /// range, the place it sits at.
+    pub fn cells(&self, row: usize, bytes: Range<usize>) -> Vec<(usize, Range<DisplayCol>)> {
+        let (Some(&first), Some(text)) = (self.starts.get(row), self.texts.get(row)) else {
+            return Vec::new();
+        };
+        let end = self
+            .starts
+            .get(row + 1)
+            .copied()
+            .unwrap_or(self.lines.len());
+        let bytes = bytes.start.min(text.len())..bytes.end.min(text.len());
+        let mut out = Vec::new();
+        for line in first..end {
+            let (from, col) = self.origins[line];
+            let to = self
+                .origins
+                .get(line + 1)
+                .filter(|_| line + 1 < end)
+                .map_or(text.len(), |o| o.0);
+            let last = line + 1 == end;
+            let (start, stop) = (bytes.start.max(from), bytes.end.min(to));
+            let hit = if bytes.is_empty() {
+                (from..to).contains(&bytes.start) || (last && bytes.start == to)
+            } else {
+                start < stop
+            };
+            if hit {
+                let at = |b: usize| col + DisplayCol::of(&text[from..b]);
+                let start = start.min(stop);
+                out.push((line, at(start)..at(stop.max(start))));
+                if bytes.is_empty() {
+                    break;
+                }
+            }
+        }
+        out
     }
 }

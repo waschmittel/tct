@@ -342,17 +342,23 @@ Long descriptions read and write better full screen: no board, no frame, just th
 | home / end, g / G | Start / end |
 | pgup / pgdn, [ / ] | Previous / next heading |
 | o / ctrl+o | Outline: `↑` / `↓` (or `k` / `j`) jump between headings, `enter` / `esc` close |
+| / / ctrl+f | Find |
+| n / N, f3 / shift+f3 | Next / previous match |
 | e | Edit here, full screen |
 | t / f2 | Pin the outline on/off |
 | ? | Help |
-| esc | Close |
+| esc | Unmark the matches; close |
 | q | Quit |
+
+**Find.** `/` or `ctrl+f` opens the editor's Find bar (see [Find & Replace](#find--replace)) without Replace, at the bottom: the same options and keys, searching as you type from the top of the screen. Every match is marked, the current one in yellow, and the text scrolls just enough to show it. `esc` closes the bar and keeps the marks: `n` / `N` (or `f3` / `shift+f3`) go to the next and previous one, the next `esc` unmarks them. Tables are searched as they are shown, aligned.
+
+**Footnotes.** When a footnote reference is on screen, its note shows at the bottom under a short rule, as on a printed page — unless the note itself is on screen. Notes take at most a third of the screen; what does not fit ends in `…`.
 
 **Focus editor.** `e` in the focus view opens the description editor full screen, with the cursor on the line you were reading; leaving it returns to the view at the cursor's line. To always edit full screen — `e` in the board view and card detail too — turn on the board setting with `E`. It is the same editor with the same keys (see [Description Editor](#description-editor)); `F1` / `ctrl+h` shows them.
 
 **Overscroll.** The three rows above and below the text show the lines just outside the view, dimmed (fainter further out); the cursor never goes there. Where they are empty, the text starts or ends. On short terminals there are fewer of them, so the text keeps at least three rows. Dimming assumes a dark terminal background. A scroll bar at the right edge of the terminal shows where you are whenever the text is longer than the screen.
 
-**Outline.** A card whose description has headings gets an outline: its headings (not those inside quotes, footnotes or code), indented by level, the current one in the board's accent color and its parent headings in bold. `ctrl+o` shows it over the left side as a navigator. Pinned, it stays beside the text; where the terminal is too narrow for that, it pops up over the left side while you jump between headings instead, for two seconds after the last jump. Not pinned, it shows only when you ask for it with `ctrl+o`. Pin it with `t` or `f2` in the focus view, or `f2` (or `t` while `ctrl+o` has it open) in the full-screen editor, and it stays beside the text whenever the terminal is wide enough: the text stays centered when the outline fits left of it (about 120 columns), otherwise both move together (from about 102 columns); narrower, it shows only while you navigate. A scroll bar beside it appears when it is taller than the screen.
+**Outline.** A card whose description has headings gets an outline: its headings (not those inside quotes, footnotes or code), indented by level, the current one in the board's accent color and its parent headings in bold. `ctrl+o` shows it over the left side as a navigator. Pinned, it stays beside the text; where the terminal is too narrow for that, it pops up over the left side while you jump between headings instead, for two seconds after the last jump. Not pinned, it shows only when you ask for it with `ctrl+o`. Pin it with `t` or `f2` in the focus view, or `f2` (or `t` while `ctrl+o` has it open) in the full-screen editor, and it stays beside the text whenever the terminal is wide enough: the text stays centered when the outline fits left of it (about 120 columns), otherwise both move together (from about 102 columns); narrower, it shows only while you navigate. It scrolls like the text, in the same rows, with the headings beyond shown dimmed above and below. A scroll bar beside it appears when it is taller than the screen.
 
 `E` and the pinned outline are board settings, stored in `board.json` and shared with everyone who uses the board, like the date stamps (`c` / `d`).
 

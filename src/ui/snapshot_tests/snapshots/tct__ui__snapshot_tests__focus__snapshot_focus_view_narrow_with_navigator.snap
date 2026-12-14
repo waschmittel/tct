@@ -3,16 +3,16 @@ source: src/ui/snapshot_tests/focus.rs
 expression: buffer_to_string(&buffer)
 ---
  Fix login flow
- Release plan     ┊s release, in a paragraph long enough
-   Setup          ┊the read view's width.
-     Linux        ┊
-     macOS        ┊
-   Release        ┊chain.
+                  ┊s release, in a paragraph long enough
+                  ┊the read view's width.
+                  ┊
+ Release plan     ┊
+   Setup          ┊chain.
+     Linux        ┊                                        ▌
+     macOS        ┊                                        ▌
+   Release        ┊                                        ▌
    Afterwards     ┊                                        ▌
-   Notes          ┊                                        ▌
-                  ┊                                        ▌
-                  ┊                                        ▌
-                  ┊manager of your **distribution**, then  ▌
+   Notes          ┊manager of your **distribution**, then  ▌
                   ┊n.
                   ┊
                   ┊

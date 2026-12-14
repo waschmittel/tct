@@ -97,6 +97,10 @@ pub fn handle_paste(app: &mut App, text: String) -> anyhow::Result<()> {
             app.search_query.push_str(&text);
             Ok(())
         }
+        AppMode::Focus => {
+            focus_input::handle_paste(app, &text);
+            Ok(())
+        }
         _ => Ok(()),
     };
     let result = settle(app, result);

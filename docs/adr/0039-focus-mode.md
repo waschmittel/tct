@@ -1,6 +1,6 @@
 # Focus mode: read and write a description full screen
 
-A card's description can be read and edited full screen, without board or frame:
+A card's description can be read and edited full screen, without board or frame (Find and footnote notes in the focus view: ADR-0040):
 
 - **Focus view** (`z` in the board view and card detail): a base mode, `AppMode::Focus`, with its state on `App.focus` (`src/focus.rs`) and its own `KEYMAP` (`input/focus_input.rs`). The description is rendered like the read view; `Esc` returns to where it was opened. `e` always opens the focus editor at the reading line; leaving the editor returns to the view at the editor's cursor line. The view holds its card by id: a reload (which keeps the selection by position) reselects it, and the view closes when the card is gone or archived.
 - **Focus editor**: the same `MarkdownEditor`, drawn full screen when the board setting `focus_editor` is on (`E`). The layout is captured on the handler when it opens, so a reload cannot switch it mid-edit.
@@ -31,7 +31,8 @@ The **outline** (the description's table of contents; `toc` in code) lists docum
 
 - **Pinned** (board setting `toc_pinned`): beside the text. The text stays centered when the outline fits left of it (from about 120 columns at an 80-column text, more for a wide outline); otherwise the outline and the text are centered *together*, the text moving right, which fits from about 102 columns. Narrower, it pops up over the text while jumping.
 - **Popping up**: a panel over the left side while the navigator is open, and — only when the outline is pinned but has no room beside the text — for two seconds after a heading jump (`outline::PEEK_TTL`, `TocPeek::pops_up`). An unpinned outline stays out of the way when jumping: it shows only on request (`Ctrl+O`). The panel is ended by a dashed separator (`┊`, dark gray `Rgb(70,70,70)`; `│` in `DarkGray` on the Linux console, whose font has no dashed line). The outline is focus mode's own: the popup description editor never shows one — `Ctrl+O` does nothing there — though `PgUp`/`PgDn` jump between headings in it too.
-- A thumb-only scroll bar (`DarkGray`) when the outline is taller than its space: in the gap column right of a pinned outline, inside the panel.
+- It scrolls like the text: in the text's viewport rows, the current heading kept in them and moving as little as possible (as the editor's viewport follows its cursor), with the fringe rows around them showing the headings beyond, dimmed alike — empty past either end, the overscroll. A panel spans the body; its list keeps to those rows.
+- A thumb-only scroll bar (`DarkGray`) beside the viewport rows when the outline is taller than them: in the gap column right of a pinned outline, inside the panel.
 
 Pinning is a focus-mode key only: `t` or `F2` in the focus view; `F2`, or `t` while the `Ctrl+O` navigator is open (it stays open, so the change is seen), in the focus editor. The popup editor ignores `F2` and `Ctrl+O`. The editor applies the setting through `InsertOutcome::Apply(Command)`: the command is applied, the handler stays open and nothing counts as saved.
 
@@ -51,6 +52,7 @@ Long descriptions — specs, runbooks — are cramped in an 80 % popup over the 
 - **Asking the terminal for its background (OSC 11)** to dim toward it: a synchronous round trip with a timeout before the event loop, no answer from the Linux console and some tmux setups, and a reply that can interleave with early key input. A possible later step for light themes.
 - **`Ctrl+1`/`Ctrl+2` as fallback heading keys**: in the legacy keyboard encoding `Ctrl+1` arrives as a plain `1` (typed into the text) and `Ctrl+2` as NUL; browsers (the web image) switch tabs on them. They would need the kitty keyboard protocol, which changes how every key is reported. `Ctrl+↑`/`↓` (macOS Mission Control), `Alt+↑`/`↓` (no modifiers on the Linux console; table row swap) and `F7`/`F8` were weaker too.
 - **The popup's width rule unchanged** (with its 80 % cap): wastes a fifth of a narrow terminal for nothing.
+- **An outline with its own height and a margin** (the current heading kept three entries off its edges, over the viewport and the lower fringe): it did not line up with the text and scrolled by other rules; the fringes give the context the margin gave.
 
 ## Consequences
 

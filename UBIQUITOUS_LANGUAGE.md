@@ -45,6 +45,7 @@
 | **Focus editor** | The description editor drawn full screen; chosen per **Board** by the `focus_editor` setting (`E`), always from the **Focus view** (ADR-0039) | Full-screen mode, zen editor |
 | **Focus mode**  | **Focus view** and **Focus editor** together                                                  | Distraction-free mode           |
 | **Outline**     | A description's table of contents: its document-level headings (`outline.rs`), pinned beside the **Focus mode** text (`toc_pinned`; `t`/`F2` in the **Focus view**, `F2`/`Ctrl+O, t` in the **Focus editor**) or popping up over the text (on `Ctrl+O`; after a heading jump only when pinned without room); `toc` in code | Contents, index, sidebar |
+| **Notes**       | In the **Focus view**: the footnotes referenced in the viewport, shown at the bottom under a short rule as their definitions are drawn, unless a definition is wholly in view (ADR-0040) | Footnote panel, footer |
 | **Fringe**      | The three dimmed rows (fewer on short terminals) above and below the **Focus mode** viewport: the neighbouring text, never holding the cursor; empty at the text's start and end (the overscroll) | Margin, overscroll area, shadow rows |
 
 ## Storage

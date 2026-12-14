@@ -369,3 +369,39 @@ fn ctrl_s_and_ctrl_w_from_find_bar_close_bar_and_save() {
     assert!(matches!(out, InsertOutcome::Cancel));
     assert!(e.find_state().is_none());
 }
+
+/// The search without a textarea (the focus view's): matches over plain
+/// lines, the first at or after the anchor, steps that wrap and move the
+/// anchor, flips that need a new search.
+#[test]
+fn find_state_searches_plain_lines() {
+    let lines = ["one Two", "two", "zero"];
+    let mut f = FindState::open(
+        "two",
+        "",
+        false,
+        false,
+        false,
+        false,
+        Pos::new(1, CharCol::ZERO),
+    );
+    let first = f.search(&lines).unwrap();
+    assert_eq!((first.row, first.start_byte), (1, 0), "from the anchor");
+    assert_eq!(f.matches.len(), 2);
+    assert_eq!(f.step(&lines, true).unwrap().row, 0, "wraps");
+    assert_eq!(f.anchor, Pos::new(0, CharCol::new(4)));
+    assert_eq!(f.step(&lines, false).unwrap().row, 1);
+    f.flip_case_sensitive();
+    assert_eq!(f.matches_in(&lines).len(), 1);
+    assert_eq!(f.search(&lines).unwrap().row, 1);
+    // Regex on: "two(" does not compile.
+    f.flip_regex();
+    f.query.paste("(");
+    assert!(f.matches_in(&lines).is_empty());
+    assert!(f.search(&lines).is_none());
+    assert_eq!(f.status_label().as_deref(), Some("invalid"));
+    // Literal: it does, and finds nothing.
+    f.flip_regex();
+    assert!(f.search(&lines).is_none());
+    assert_eq!(f.status_label().as_deref(), Some("0/0"));
+}

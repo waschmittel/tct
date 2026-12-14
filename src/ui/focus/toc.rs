@@ -1,7 +1,9 @@
 //! The outline (ADR-0039): headings indented by level, the current one in
 //! the accent color and bold, its ancestors bold — no background. Pinned
 //! beside the focus mode's text, or as a panel over the left side while
-//! navigating; a thumb-only scroll bar when it is taller than its space.
+//! navigating. It scrolls like the text: in the text's viewport rows, the
+//! dimmed fringes around them showing the headings beyond; a thumb-only
+//! scroll bar when it is taller than the viewport.
 
 use std::cell::Cell;
 
@@ -53,9 +55,11 @@ pub struct Toc<'a> {
 }
 
 impl Toc<'_> {
-    /// The list in `area`, scrolled so the current heading stays in view;
-    /// when it does not fit, a scroll bar in column `bar_x`.
-    pub fn render_list(&self, frame: &mut Frame, area: Rect, bar_x: Option<u16>) {
+    /// The list in the viewport rows `area`, scrolled so the current heading
+    /// stays in them, with `fringe` dimmed rows above and below showing the
+    /// headings beyond — empty past either end, as the text's fringes; when
+    /// it does not fit, a scroll bar in column `bar_x`.
+    pub fn render_list(&self, frame: &mut Frame, area: Rect, fringe: u16, bar_x: Option<u16>) {
         let (headings, current) = (self.headings, self.current);
         let height = usize::from(area.height);
         let top = outline::scroll(self.scroll.get(), current, headings.len(), height);
@@ -66,8 +70,6 @@ impl Toc<'_> {
         let lines: Vec<Line> = headings
             .iter()
             .enumerate()
-            .skip(top)
-            .take(height)
             .map(|(i, h)| {
                 let style = if Some(i) == current {
                     Style::default()
@@ -86,7 +88,16 @@ impl Toc<'_> {
                 ])
             })
             .collect();
-        frame.render_widget(Paragraph::new(lines), area);
+        let shown: Vec<Line> = lines.iter().skip(top).take(height).cloned().collect();
+        frame.render_widget(Paragraph::new(shown), area);
+        super::render_fringes(
+            frame,
+            self.caps,
+            (&lines, Style::default()),
+            top,
+            area,
+            fringe,
+        );
 
         if let Some(x) = bar_x
             && headings.len() > height
@@ -105,16 +116,17 @@ impl Toc<'_> {
     }
 
     /// The list as a panel over the left side of `area`: a cleared column
-    /// one space in, its scroll bar, then a dashed separator.
-    pub fn render_panel(&self, frame: &mut Frame, area: Rect) {
+    /// one space in, its scroll bar, then a dashed separator. The list
+    /// itself takes the rows of `viewport` and the `fringe` rows around it.
+    pub fn render_panel(&self, frame: &mut Frame, area: Rect, viewport: Rect, fringe: u16) {
         let list_w = width(self.headings).min(area.width.saturating_sub(3));
         if list_w == 0 || area.height == 0 {
             return;
         }
         let panel = Rect::new(area.x, area.y, list_w + 3, area.height);
         frame.render_widget(Clear, panel);
-        let list = Rect::new(area.x + 1, area.y, list_w, area.height);
-        self.render_list(frame, list, Some(list.right()));
+        let list = Rect::new(area.x + 1, viewport.y, list_w, viewport.height);
+        self.render_list(frame, list, fringe, Some(list.right()));
         let separator = Rect::new(panel.right() - 1, area.y, 1, area.height);
         // The console font has no dashed line.
         let (glyph, color) = if self.caps.rich_glyphs {

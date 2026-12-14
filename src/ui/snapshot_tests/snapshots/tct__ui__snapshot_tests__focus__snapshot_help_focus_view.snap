@@ -9,21 +9,21 @@ expression: render_to_string(&app)
           Preface before the first heading.                                                        ▌
                                                                                                    ▌
           # Release plan                                                                           ▌
-          The plan for this release, in a paragraph long enough to wrap once at the read           ▌
-          ┌ Help — Focus View ──────────────────────────────────────────────────────────┐          ▌
-          │                Read                                 Headings                │          ▌
-          │       ↑ / ↓  k / j  scroll a line     pgup / pgdn  previous / next heading  │          ▌
-          │          space / b  page down / up          [ / ]  previous / next heading  │          ▌
-          │  home / end  g / G  start / end        o / ctrl+o  outline: ↑/↓ j/k, esc    │          ▌
-          │                                                                             │          ▌
-          │                                                        App                  │
-          │                                                 e  edit here (full screen)  │
-          │                                            t / f2  pin outline on/off       │
-          │                                               esc  close                    │
-          │                                                 ?  help                     │
-          │                                                 q  quit                     │
-          └ Esc:close ─────────────────────────────────────────────────────────── vTEST ┘
-          ## Release
+    ┌ Help — Focus View ──────────────────────────────────────────────────────────────────────┐    ▌
+    │                      Read                                       Headings                │    ▌
+    │            ↑ / ↓  k / j  scroll a line            pgup / pgdn  previous / next heading  │    ▌
+    │               space / b  page down / up                 [ / ]  previous / next heading  │    ▌
+    │       home / end  g / G  start / end               o / ctrl+o  outline: ↑/↓ j/k, esc    │    ▌
+    │                                                                                         │    ▌
+    │                      Find                                          App                  │    ▌
+    │              / / ctrl+f  find                               e  edit here (full screen)  │
+    │                   n / N  next / previous match         t / f2  pin outline on/off       │
+    │           f3 / shift+f3  next / previous match            esc  unmark matches / close   │
+    │  enter / ↓ / ↑ (in bar)  next / previous match              ?  help                     │
+    │         tab / shift+tab  cycle query & chips                q  quit                     │
+    │           alt+c / alt+x  case / regex                                                   │
+    │            esc (in bar)  close, keep matches                                            │
+    └ Esc:close ─────────────────────────────────────────────────────────────────────── vTEST ┘
           Tag, build, publish.
           1. tag
           2. build
